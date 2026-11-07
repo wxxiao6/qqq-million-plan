@@ -2,11 +2,17 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { LogIn, UserRound } from "lucide-react";
+import { BriefcaseBusiness, CalendarDays, LogIn, Radar, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { loginHref } from "@/lib/auth-navigation";
 import { AccountMenu } from "@/components/account-menu";
 import { InstallAppButton } from "@/components/pwa";
+
+const MAIN_NAV = [
+  { href: "/quota", label: "额度雷达", icon: Radar },
+  { href: "/holdings/manage", label: "收益与持仓", icon: BriefcaseBusiness },
+  { href: "/dca", label: "我的定投", icon: CalendarDays },
+] as const;
 
 export function AppNav({ user }: { user: { email: string } | null }) {
   const pathname = usePathname();
@@ -18,6 +24,23 @@ export function AppNav({ user }: { user: { email: string } | null }) {
           <span className="brand-mark" aria-hidden="true" />
           <span>百万纳指计划</span>
         </Link>
+        <nav aria-label="主导航" className="hidden min-w-0 flex-1 items-center justify-center gap-2 lg:flex">
+          {MAIN_NAV.map(({ href, label, icon: Icon }) => {
+            const current = pathname === href || pathname.startsWith(`${href}/`);
+            return <Link
+              key={href}
+              href={href}
+              aria-current={current ? "page" : undefined}
+              className={cn(
+                "inline-flex min-h-10 items-center gap-2 rounded-full px-4 text-sm transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
+                current ? "bg-secondary text-foreground font-medium" : "text-muted-foreground hover:bg-muted/60 hover:text-foreground",
+              )}
+            >
+              <Icon className="size-4" aria-hidden="true" />
+              {label}
+            </Link>;
+          })}
+        </nav>
         <div className="flex shrink-0 items-center justify-end gap-1.5 sm:gap-3">
           <InstallAppButton />
           {user ? <AccountMenu email={user.email} /> : <>
