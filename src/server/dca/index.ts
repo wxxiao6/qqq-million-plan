@@ -80,6 +80,7 @@ export type CellRow = {
   channel_kind: DcaChannelKind;
   status: string;
   daily_limit: number | null;
+  stale?: boolean;
 };
 
 export const DCA_UNIVERSE_SQL = `SELECT code AS symbol, share_class, name
@@ -100,15 +101,17 @@ export function buildDcaCandidates(universe: UniverseRow[], cells: CellRow[]): D
       cell,
     );
   }
+  const currentStatus = (symbol: string, shareClass: string, channel: DcaChannelKind) => {
+    const cell = cellMap.get(`${symbol}:${shareClass}:${channel}`);
+    return cell?.stale ? "stale" : cell?.status ?? null;
+  };
   return universe.map((row) => ({
     symbol: row.symbol,
     shareClass: row.share_class,
     name: row.name,
     key: `${row.symbol}:${row.share_class}`,
-    directStatus:
-      cellMap.get(`${row.symbol}:${row.share_class}:direct`)?.status ?? null,
-    agencyStatus:
-      cellMap.get(`${row.symbol}:${row.share_class}:agency`)?.status ?? null,
+    directStatus: currentStatus(row.symbol, row.share_class, "direct"),
+    agencyStatus: currentStatus(row.symbol, row.share_class, "agency"),
     directDailyLimit: cellMap.get(`${row.symbol}:${row.share_class}:direct`)?.daily_limit ?? null,
     agencyDailyLimit: cellMap.get(`${row.symbol}:${row.share_class}:agency`)?.daily_limit ?? null,
   }));

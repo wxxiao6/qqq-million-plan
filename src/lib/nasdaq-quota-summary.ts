@@ -1,4 +1,5 @@
 import { decimal, roundMoney, sumMoney } from "./decimal";
+import { beijingDateISOFromInstant, beijingTodayISO } from "./format";
 export type QuotaSummaryRow = {
   code: string;
   directStatus: "verified" | "unverified" | "unavailable" | null;
@@ -12,12 +13,25 @@ export type QuotaSummaryRow = {
   agencyScopeSourceUrl?: string | null;
   directQuoteSourceUrl: string | null;
   agencyQuoteSourceUrl: string | null;
+  directQuoteObservedAt?: string | null;
+  agencyQuoteObservedAt?: string | null;
+  directQuoteEffectiveOn?: string | null;
+  agencyQuoteEffectiveOn?: string | null;
 };
 
-export function sumVerifiedQuota(rows: QuotaSummaryRow[], channel: "direct" | "agency") {
+export function isQuotaCurrent(row: QuotaSummaryRow, channel: "direct" | "agency", today = beijingTodayISO()) {
+  const observedKey = channel === "direct" ? "directQuoteObservedAt" : "agencyQuoteObservedAt";
+  const effectiveKey = channel === "direct" ? "directQuoteEffectiveOn" : "agencyQuoteEffectiveOn";
+  const observedAt = row[observedKey];
+  const effectiveOn = row[effectiveKey];
+  return Boolean(observedAt && effectiveOn === today && beijingDateISOFromInstant(observedAt) === today);
+}
+
+export function sumVerifiedQuota(rows: QuotaSummaryRow[], channel: "direct" | "agency", today = beijingTodayISO()) {
   const limits = new Map<string, number>();
   let coveredShares = 0;
   for (const row of rows) {
+    if (!isQuotaCurrent(row, channel, today)) continue;
     const verified = channel === "direct" ? row.directStatus : row.agencyStatus;
     if (verified === "unavailable") continue;
     const status = channel === "direct" ? row.directTradeStatus : row.agencyTradeStatus;
@@ -43,7 +57,7 @@ export function sumVerifiedQuota(rows: QuotaSummaryRow[], channel: "direct" | "a
 }
 
 /** A conservative single-account estimate: shared share-class groups count once across channels. */
-export function estimatePurchasableQuota(rows: QuotaSummaryRow[]) {
+export function estimatePurchasableQuota(rows: QuotaSummaryRow[], today = beijingTodayISO()) {
   const parent = rows.map((_, index) => index);
   const root = (index: number): number => {
     while (parent[index] !== index) index = parent[index];
@@ -71,14 +85,14 @@ export function estimatePurchasableQuota(rows: QuotaSummaryRow[]) {
   });
   let total = 0;
   for (const group of groups.values()) {
-    total = decimal(total).plus(Math.max(sumVerifiedQuota(group, "direct").total, sumVerifiedQuota(group, "agency").total)).toNumber();
+    total = decimal(total).plus(Math.max(sumVerifiedQuota(group, "direct", today).total, sumVerifiedQuota(group, "agency", today).total)).toNumber();
   }
   const coveredShares = rows.filter((row) =>
-    ["direct", "agency"].some((channel) => {
+    (["direct", "agency"] as const).some((channel) => {
       const status = channel === "direct" ? row.directTradeStatus : row.agencyTradeStatus;
       const verified = channel === "direct" ? row.directStatus : row.agencyStatus;
       const limit = channel === "direct" ? row.directDailyLimit : row.agencyDailyLimit;
-      return verified !== "unavailable" && (status === "paused" ||
+      return isQuotaCurrent(row, channel, today) && verified !== "unavailable" && (status === "paused" ||
         (verified === "verified" && status === "limited" && limit != null && Number.isFinite(limit) && limit >= 0));
     })).length;
   return { total: roundMoney(total), coveredShares, totalShares: rows.length };

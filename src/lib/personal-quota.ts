@@ -2,6 +2,7 @@ import { deriveNextDebitDate, type DcaFrequency } from "./dca";
 import { advanceWeekdays, shiftISO } from "./format";
 import { decimal, roundMoney, sumMoney } from "./decimal";
 import type { QuotaSummaryRow } from "./nasdaq-quota-summary";
+import { isQuotaCurrent } from "./nasdaq-quota-summary";
 
 export type PersonalQuotaFund = QuotaSummaryRow & { currency: string; name: string };
 export type QuotaPlan = {
@@ -92,13 +93,16 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     const status = node.channel === "direct" ? node.fund.directTradeStatus : node.fund.agencyTradeStatus;
     const verified = node.channel === "direct" ? node.fund.directStatus : node.fund.agencyStatus;
     const limits = members.flatMap(({ fund, channel }) => {
+      if (!isQuotaCurrent(fund, channel, today)) return [];
       const limit = channel === "direct" ? fund.directDailyLimit : fund.agencyDailyLimit;
       const valid = channel === "direct" ? fund.directStatus : fund.agencyStatus;
       const trade = channel === "direct" ? fund.directTradeStatus : fund.agencyTradeStatus;
       return valid === "verified" && trade === "limited" && limit != null && Number.isFinite(limit) && limit >= 0 ? [limit] : [];
     });
     const ownLimit = node.channel === "direct" ? node.fund.directDailyLimit : node.fund.agencyDailyLimit;
-    const state = status === "paused" ? "paused" : uncertain || verified !== "verified" || status !== "limited" || ownLimit == null || !Number.isFinite(ownLimit) || ownLimit < 0 || !limits.length ? "unknown" : "ready";
+    const fresh = isQuotaCurrent(node.fund, node.channel, today);
+    const sharedPoolStale = members.some(({ fund, channel }) => !isQuotaCurrent(fund, channel, today));
+    const state = fresh && status === "paused" ? "paused" : uncertain || !fresh || sharedPoolStale || verified !== "verified" || status !== "limited" || ownLimit == null || !Number.isFinite(ownLimit) || ownLimit < 0 || !limits.length ? "unknown" : "ready";
     const balance = state === "ready" ? roundMoney(decimal(Math.min(...limits)).minus(recorded).minus(scheduled).toNumber()) : null;
     result[node.key] = { ownPlanCount: poolPlans.filter((plan) => plan.symbol === node.fund.code && plan.channel === node.channel).length,
       shared: members.length > 1, currency: node.fund.currency, state, remaining: balance == null ? null : Math.max(0, balance),

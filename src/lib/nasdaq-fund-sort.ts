@@ -1,4 +1,4 @@
-import { sumVerifiedQuota, type QuotaSummaryRow } from "./nasdaq-quota-summary";
+import { isQuotaCurrent, sumVerifiedQuota, type QuotaSummaryRow } from "./nasdaq-quota-summary";
 
 export type FundSort = "quota" | "quota_asc" | "tracking_asc" | "tracking_desc";
 export type SalesChannel = "agency" | "direct";
@@ -20,6 +20,7 @@ export function isPaused(fund: SortableFund, channel: SalesChannel): boolean {
 }
 
 function quotaRank(fund: SortableFund, channel: SalesChannel): [number, number] {
+  if (!isQuotaCurrent(fund as SortableFund & QuotaSummaryRow, channel)) return [2, 0];
   if (isPaused(fund, channel)) return [3, 0];
   const verified = channel === "agency" ? fund.agencyStatus === "verified" : fund.directStatus === "verified";
   const status = channel === "agency" ? fund.agencyTradeStatus : fund.directTradeStatus;

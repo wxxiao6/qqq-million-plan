@@ -5,7 +5,9 @@ const today = "2026-11-04";
 const fund = (code = "A", override: Partial<PersonalQuotaFund> = {}): PersonalQuotaFund => ({ code, name: code, currency: "CNY",
   directStatus: "verified", agencyStatus: "verified", directTradeStatus: "limited", agencyTradeStatus: "limited",
   directDailyLimit: 100, agencyDailyLimit: 100, directLimitScope: null, agencyLimitScope: null,
-  directQuoteSourceUrl: "https://official.test/notice", agencyQuoteSourceUrl: "https://official.test/notice", ...override });
+  directQuoteSourceUrl: "https://official.test/notice", agencyQuoteSourceUrl: "https://official.test/notice",
+  directQuoteEffectiveOn: today, agencyQuoteEffectiveOn: today,
+  directQuoteObservedAt: `${today}T01:00:00.000Z`, agencyQuoteObservedAt: `${today}T01:00:00.000Z`, ...override });
 const plan = (override: Partial<QuotaPlan> = {}): QuotaPlan => ({ id: 1, symbol: "A", currency: "CNY", channel: "agency", account: "alipay", amount: 20,
   frequency: "daily", weekday: null, monthDay: null, startDate: "2026-11-02", importedThrough: null, cutoff: "before_15", ...override });
 const order = (override: Partial<QuotaOrder> = {}): QuotaOrder => ({ id: 1, symbol: "A", currency: "CNY", account: "alipay", planId: null,
@@ -18,6 +20,11 @@ describe("personal daily quota", () => {
     const result = estimate([plan()]);
     expect(result["A:agency"]).toMatchObject({ remaining: 80, scheduled: 20, recorded: 0 });
     expect(result["A:direct"]).toBeUndefined();
+  });
+  it("does not estimate against stale limits or treat stale pause data as current", () => {
+    const stale = fund("A", { directQuoteEffectiveOn: "2026-11-03", directQuoteObservedAt: "2026-11-03T01:00:00.000Z",
+      agencyQuoteEffectiveOn: "2026-11-03", agencyQuoteObservedAt: "2026-11-03T01:00:00.000Z", agencyTradeStatus: "paused" });
+    expect(estimate([plan()], [], [stale])["A:agency"]).toMatchObject({ state: "unknown", remaining: null });
   });
   it("counts pending/settled actual cash once, replacing the same planned occurrence", () => {
     expect(estimate([plan()], [order({ planId: 1, cash: 18 }), order({ id: 2, cash: 7, status: "settled" })])["A:agency"])

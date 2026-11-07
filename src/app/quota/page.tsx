@@ -1,4 +1,4 @@
-import { formatNav, formatPercent } from "@/lib/format";
+import { beijingTodayISO, formatNav, formatPercent } from "@/lib/format";
 import { fundDatabase } from "@/server/funds/database";
 import { readQuotaDailyStatus } from "@/server/jobs/quota-status";
 import { RefreshMarketButton } from "@/components/quota/refresh-market";
@@ -10,7 +10,7 @@ import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
 import { groupFundsByManager, isPaused, sortOtcFundGroups, type FundSort, type SalesChannel } from "@/lib/nasdaq-fund-sort";
-import { estimatePurchasableQuota, sumVerifiedQuota } from "@/lib/nasdaq-quota-summary";
+import { estimatePurchasableQuota, isQuotaCurrent, sumVerifiedQuota } from "@/lib/nasdaq-quota-summary";
 import type { CatalogRow } from "@/server/funds/catalog";
 import { listNasdaqFundsForRuntime } from "@/server/funds/catalog-runtime";
 import { FUND_THEME_LABELS as THEME } from "@/lib/fund-theme";
@@ -64,9 +64,11 @@ function ChannelTabs({ label, selected, href }: { label: string; selected: Sales
   </nav>;
 }
 
-function amount(row: CatalogRow, channel: Channel) {
+function amount(row: CatalogRow, channel: Channel, today: string) {
   if (channel === "exchange") return "场内交易";
   if (channel === "agency" && row.agencyStatus === "unavailable") return "仅直销";
+  const tradeStatus = channel === "direct" ? row.directTradeStatus : row.agencyTradeStatus;
+  if (tradeStatus && !isQuotaCurrent(row, channel, today)) return "额度数据非今日";
   if (isPaused(row, channel)) return "暂停申购";
   const verified = channel === "direct" ? row.directStatus === "verified" : row.agencyStatus === "verified";
   if (!verified) {
@@ -92,12 +94,12 @@ function percent(value: number | null) {
   return value == null ? "—" : formatPercent(value, true);
 }
 
-function QuotaTotals({ rows }: { rows: CatalogRow[] }) {
+function QuotaTotals({ rows, today }: { rows: CatalogRow[]; today: string }) {
   if (rows.length === 0) return null;
-  const purchasable = estimatePurchasableQuota(rows);
+  const purchasable = estimatePurchasableQuota(rows, today);
   const totals = {
-    direct: sumVerifiedQuota(channelRows(rows, "direct"), "direct"),
-    agency: sumVerifiedQuota(channelRows(rows, "agency"), "agency"),
+    direct: sumVerifiedQuota(channelRows(rows, "direct"), "direct", today),
+    agency: sumVerifiedQuota(channelRows(rows, "agency"), "agency", today),
   };
   return <div className="mb-5 overflow-hidden rounded-2xl border border-border bg-card">
     <dl className="grid grid-cols-2 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)]">
@@ -119,15 +121,16 @@ function QuotaTotals({ rows }: { rows: CatalogRow[] }) {
         </div>;
       })}
     </dl>
-    <p className="border-t border-border px-5 py-2 text-xs text-muted-foreground">同一份额跨渠道的共用限额只计一次；直销、代销小计不可相加。</p>
+    <p className="border-t border-border px-5 py-2 text-xs text-muted-foreground">只统计额度生效日和采集日期均为北京时间今日的数据；过期状态不计入。共用额度只计一次，直销、代销小计不可相加。</p>
   </div>;
 }
 
-function FundTable({ rows, channel, sort, queryChannel, queryUsdChannel, type, typeOptions, personal = {} }: {
+function FundTable({ rows, channel, sort, queryChannel, queryUsdChannel, type, typeOptions, personal = {}, today }: {
   rows: CatalogRow[]; channel: Channel; sort: FundSort;
   queryChannel: SalesChannel; queryUsdChannel: SalesChannel; type: FundTypeFilterValue;
   typeOptions: FundTheme[];
   personal?: Record<string, PersonalQuota>;
+  today: string;
 }) {
   const companyGroups = channel === "exchange"
     ? groupFundsByManager(rows)
@@ -182,7 +185,7 @@ function FundTable({ rows, channel, sort, queryChannel, queryUsdChannel, type, t
         </TableCell>
         <TableCell>{THEME[row.theme]}</TableCell>
         {channel !== "exchange" ? <TableCell>
-          <span>{amount(row, channel)}</span>
+          <span>{amount(row, channel, today)}</span>
           {agencyEvidence ? <EvidenceDialog kind="sales" fundName={row.name} code={row.code} sourceUrl={agencyEvidence}
             sellers={row.agencySellers} /> : null}
           {noticeEvidence ? <EvidenceDialog kind="notice" fundName={row.name} code={row.code} sourceUrl={noticeEvidence} /> : null}
@@ -209,6 +212,7 @@ export default async function QuotaPage({
   searchParams: Promise<{ channel?: string; usdChannel?: string; sort?: string; type?: string }>;
 }) {
   const params = await searchParams;
+  const today = beijingTodayISO();
   const selectedChannel = params.channel === "direct" ? "direct" : "agency";
   const selectedUsdChannel = params.usdChannel === "direct" ? "direct" : "agency";
   const sort: FundSort = params.sort === "quota_asc" || params.sort === "tracking_asc" || params.sort === "tracking_desc" ? params.sort : "quota";
@@ -251,20 +255,20 @@ export default async function QuotaPage({
         <p className="text-xs text-muted-foreground">{quotaStatus.state === "uploaded" ? "每日 06:00 采集 · 北京时间" : "每日 06:00 采集；未更新渠道保留上次核验值"}{quotaStatus.receivedAt ? ` · 最近接收 ${quotaTime(quotaStatus.receivedAt)}` : ""}</p>
       </div>
       {visibleCnyOtc.length > 0 ? <Band label={`人民币场外基金（${visibleCnyOtc.length}）`}>
-        <QuotaTotals rows={cnyOtc} />
+        <QuotaTotals rows={cnyOtc} today={today} />
         <ChannelTabs label="人民币销售渠道" selected={selectedChannel} href={(channel) => quotaHref(channel, selectedUsdChannel, sort, type)} />
-        <FundTable rows={visibleCnyOtc} channel={selectedChannel} sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={cnyOtcTypes} personal={personal} />
+        <FundTable rows={visibleCnyOtc} channel={selectedChannel} sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={cnyOtcTypes} personal={personal} today={today} />
       </Band> : null}
       {cnyExchange.length > 0 ? <Band label={`场内 ETF（${cnyExchange.length}）`}>
-        <FundTable rows={cnyExchange} channel="exchange" sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={cnyExchangeTypes} />
+        <FundTable rows={cnyExchange} channel="exchange" sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={cnyExchangeTypes} today={today} />
       </Band> : null}
       {visibleActiveFunds.length > 0 ? <Band label={`主动管理基金（${visibleActiveFunds.length}）`}>
         <ChannelTabs label="主动管理基金销售渠道" selected={selectedChannel} href={(channel) => quotaHref(channel, selectedUsdChannel, sort, type)} />
-        <FundTable rows={visibleActiveFunds} channel={selectedChannel} sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={activeTypes} personal={personal} />
+        <FundTable rows={visibleActiveFunds} channel={selectedChannel} sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={activeTypes} personal={personal} today={today} />
       </Band> : null}
       {visibleUsd.length > 0 ? <Band label={`美元计价 QDII 份额（${visibleUsd.length}）`}>
         <ChannelTabs label="美元销售渠道" selected={selectedUsdChannel} href={(channel) => quotaHref(selectedChannel, channel, sort, type)} />
-        <FundTable rows={visibleUsd} channel={selectedUsdChannel} sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={usdTypes} personal={personal} />
+        <FundTable rows={visibleUsd} channel={selectedUsdChannel} sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={usdTypes} personal={personal} today={today} />
       </Band> : null}
     </div>
   </>;

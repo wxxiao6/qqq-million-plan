@@ -1,19 +1,35 @@
 import { describe, expect, it } from "vitest";
-import { estimatePurchasableQuota, sumVerifiedQuota, type QuotaSummaryRow } from "./nasdaq-quota-summary";
+import { beijingTodayISO } from "./format";
+import { estimatePurchasableQuota, isQuotaCurrent, sumVerifiedQuota, type QuotaSummaryRow } from "./nasdaq-quota-summary";
 
 const notice = "http://eid.csrc.gov.cn/fund/disclose/instance_show_pdf_id.do?instanceid=1";
 
 function row(code: string, limit: number, scope: string | null = null): QuotaSummaryRow {
+  const today = beijingTodayISO();
   return {
     code, directStatus: "verified", agencyStatus: "verified",
     directTradeStatus: "limited", agencyTradeStatus: "limited",
     directDailyLimit: limit, agencyDailyLimit: limit,
     directLimitScope: scope, agencyLimitScope: scope,
     directQuoteSourceUrl: notice, agencyQuoteSourceUrl: notice,
+    directQuoteEffectiveOn: today, agencyQuoteEffectiveOn: today,
+    directQuoteObservedAt: `${today}T01:00:00.000Z`, agencyQuoteObservedAt: `${today}T01:00:00.000Z`,
   };
 }
 
 describe("人民币场外基金渠道额度合计", () => {
+  it("过期、缺日期或采集日不是北京时间今日的额度不参与可投总额", () => {
+    const today = "2026-11-08";
+    const current = { ...row("A", 100), directQuoteEffectiveOn: today, directQuoteObservedAt: "2026-11-08T01:00:00.000Z", agencyQuoteEffectiveOn: today, agencyQuoteObservedAt: "2026-11-08T01:00:00.000Z" };
+    const stale = { ...row("B", 200), directQuoteEffectiveOn: "2026-11-07", directQuoteObservedAt: "2026-11-08T01:00:00.000Z", agencyQuoteEffectiveOn: "2026-11-07", agencyQuoteObservedAt: "2026-11-08T01:00:00.000Z" };
+    const missing = { ...row("C", 300), directQuoteEffectiveOn: today, directQuoteObservedAt: null, agencyQuoteEffectiveOn: today, agencyQuoteObservedAt: null };
+    expect(isQuotaCurrent(current, "direct", today)).toBe(true);
+    expect(isQuotaCurrent(stale, "direct", today)).toBe(false);
+    expect(isQuotaCurrent(missing, "direct", today)).toBe(false);
+    expect(sumVerifiedQuota([current, stale, missing], "direct", today)).toMatchObject({ total: 100, coveredShares: 1, totalShares: 3 });
+    expect(estimatePurchasableQuota([current, stale, missing], today)).toMatchObject({ total: 100, coveredShares: 1, totalShares: 3 });
+  });
+
   it("同一份额的直销和代销上限不相加，A/C 各自限额仍分别计算", () => {
     const a = row("016452", 10);
     const c = row("016453", 10);

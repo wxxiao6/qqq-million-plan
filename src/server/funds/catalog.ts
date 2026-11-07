@@ -285,6 +285,7 @@ export type CatalogRow = CatalogFund & {
   agencyPurchaseFeePct: number | null;
   agencyQuoteUpdatedAt: string | null;
   agencyQuoteObservedAt?: string | null;
+  agencyQuoteEffectiveOn?: string | null;
   agencyQuoteSourceUrl: string | null;
   directTradeStatus: "open" | "limited" | "paused" | null;
   directDailyLimit: number | null;
@@ -292,6 +293,7 @@ export type CatalogRow = CatalogFund & {
   directPurchaseFeePct: number | null;
   directQuoteUpdatedAt: string | null;
   directQuoteObservedAt?: string | null;
+  directQuoteEffectiveOn?: string | null;
   directQuoteSourceUrl: string | null;
 };
 
@@ -324,6 +326,7 @@ export const CATALOG_ROWS_SQL = `
            qc_agency.purchase_fee_pct AS agencyPurchaseFeePct,
            qc_agency.updated_at AS agencyQuoteUpdatedAt,
            qc_agency.observed_at AS agencyQuoteObservedAt,
+           qc_agency.effective_on AS agencyQuoteEffectiveOn,
            qc_agency.source_url AS agencyQuoteSourceUrl,
            qc_direct.status AS directTradeStatus,
            CASE WHEN qc_direct.status='paused' THEN NULL
@@ -332,6 +335,7 @@ export const CATALOG_ROWS_SQL = `
            qc_direct.purchase_fee_pct AS directPurchaseFeePct,
            qc_direct.updated_at AS directQuoteUpdatedAt,
            qc_direct.observed_at AS directQuoteObservedAt,
+           qc_direct.effective_on AS directQuoteEffectiveOn,
            qc_direct.source_url AS directQuoteSourceUrl
     FROM nasdaq_funds f
     LEFT JOIN nasdaq_fund_sales_channels c ON c.code=f.code

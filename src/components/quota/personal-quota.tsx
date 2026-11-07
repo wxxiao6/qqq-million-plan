@@ -9,7 +9,7 @@ export function PersonalQuotaEstimate({ value }: { value: PersonalQuota }) {
     {value.state === "ready" ? <p className={`font-mono text-sm font-semibold tabular-nums ${value.excess ? "text-limit" : "text-foreground"}`}
       title={value.shared ? "与其他份额或渠道共用额度" : undefined}>
       {money(value.remaining ?? 0)}
-    </p> : <p className="text-sm text-muted-foreground">{value.state === "paused" ? "暂停申购" : "暂无法计算"}</p>}
+    </p> : <p className="text-sm text-muted-foreground">{value.state === "paused" ? "暂停申购" : "额度无法可靠估算（可能已过期或覆盖不全）"}</p>}
     {value.excess > 0 ? <p className="text-xs font-medium text-limit">今日预计超额 {money(value.excess)}</p> : null}
     <p className="text-xs leading-relaxed text-muted-foreground">
       已记录 {money(value.recorded)} · 本工具待执行 {money(value.scheduled)}

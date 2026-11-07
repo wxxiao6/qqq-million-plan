@@ -50,9 +50,11 @@ describe("定投计划", () => {
     const { listNasdaqFunds } = await import("@/server/funds/catalog");
     const { getQuotaBoard } = await import("@/server/quota");
     const { lookupNasdaqFundSync } = await import("@/server/holdings/lookup");
+    const { beijingTodayISO } = await import("@/lib/format");
+    const today = beijingTodayISO();
     db.prepare(`INSERT OR REPLACE INTO quota_current
       (code, share_class, channel_kind, status, daily_limit, currency, quota_scope, effective_on, observed_at, source_url, source_provider, updated_at)
-      VALUES ('016452', 'A', 'agency', 'paused', NULL, 'CNY', '016452:A:agency', '2026-10-10', ?, 'https://example.com/quota', 'test', ?)`).run(new Date().toISOString(), new Date().toISOString());
+      VALUES ('016452', 'A', 'agency', 'paused', NULL, 'CNY', '016452:A:agency', ?, ?, 'https://example.com/quota', 'test', ?)`).run(today, new Date().toISOString(), new Date().toISOString());
     expect(listNasdaqFunds(db).find((row) => row.code === "016452")?.agencyTradeStatus).toBe("paused");
     expect(getQuotaBoard().rows.find((row) => row.symbol === "016452")?.buyableAgency).toBe(false);
     expect(lookupNasdaqFundSync("016452")?.remainingAgency).toEqual({ kind: "amount", value: 0 });
@@ -111,14 +113,16 @@ describe("定投计划", () => {
 
   it("所选渠道暂停则行内标 paused；无格标 no_cell", async () => {
     const { getDb } = await import("@/server/db");
+    const { beijingTodayISO } = await import("@/lib/format");
     const db = getDb();
+    const today = beijingTodayISO();
     const now = new Date().toISOString();
     db.prepare(
       `INSERT OR REPLACE INTO quota_current (
          code, share_class, channel_kind, status, daily_limit, currency,
          quota_scope, effective_on, observed_at, source_url, source_provider, updated_at
-       ) VALUES ('021778', 'F', 'direct', 'paused', NULL, 'CNY', '021778:F:direct', '2026-08-27', ?, 'https://example.com/quota', 'test', ?)`,
-    ).run(now, now);
+       ) VALUES ('021778', 'F', 'direct', 'paused', NULL, 'CNY', '021778:F:direct', ?, ?, 'https://example.com/quota', 'test', ?)`,
+    ).run(today, now, now);
 
     const { getDcaBoard, upsertDcaPlan } = await import("@/server/dca");
     upsertDcaPlan({
@@ -206,7 +210,9 @@ describe("定投计划", () => {
 
   it("选基随渠道联动：只列可申购且有额度的份额", async () => {
     const { getDb } = await import("@/server/db");
+    const { beijingTodayISO } = await import("@/lib/format");
     const db = getDb();
+    const today = beijingTodayISO();
     const { listDcaShareCandidates } = await import("@/server/dca");
     const { candidatesForChannel } = await import("@/lib/dca");
     const all = listDcaShareCandidates();
@@ -219,7 +225,7 @@ describe("定投计划", () => {
     expect(agency.some((item) => item.agencyStatus != null)).toBe(true);
     expect(direct.some((item) => item.symbol === "016452")).toBe(false);
     expect(direct.some((item) => item.symbol === "021778")).toBe(false);
-    db.prepare("INSERT OR REPLACE INTO quota_current (code, share_class, channel_kind, status, daily_limit, currency, quota_scope, effective_on, observed_at, source_url, source_provider, updated_at) VALUES ('016452', 'A', 'direct', 'limited', 10, 'CNY', '016452:A:direct', '2026-08-27', ?, 'test', 'test', ?)").run(new Date().toISOString(), new Date().toISOString());
+    db.prepare("INSERT OR REPLACE INTO quota_current (code, share_class, channel_kind, status, daily_limit, currency, quota_scope, effective_on, observed_at, source_url, source_provider, updated_at) VALUES ('016452', 'A', 'direct', 'limited', 10, 'CNY', '016452:A:direct', ?, ?, 'test', 'test', ?)").run(today, new Date().toISOString(), new Date().toISOString());
     expect(candidatesForChannel(listDcaShareCandidates(), "direct").some((item) => item.symbol === "016452")).toBe(true);
     const { upsertDcaPlan, getDcaBoard } = await import("@/server/dca");
     expect(upsertDcaPlan({ symbol: "016452", shareClass: "A", channelKind: "direct", amount: 10, frequency: "weekly", weekday: 3, startDate: "2026-08-27" }).ok).toBe(true);
@@ -380,7 +386,9 @@ describe("定投计划", () => {
 
   it("定投候选只包含人民币场外份额，D/E 归代销", async () => {
     const { getDb } = await import("@/server/db");
+    const { beijingTodayISO } = await import("@/lib/format");
     const db = getDb();
+    const today = beijingTodayISO();
     const { listDcaShareCandidates } = await import("@/server/dca");
     const candidates = listDcaShareCandidates();
     expect(candidates.every((row) => ["A", "C", "D", "E", "F", "I"].includes(row.shareClass))).toBe(true);
@@ -389,9 +397,9 @@ describe("定投计划", () => {
     const { candidatesForChannel } = await import("@/lib/dca");
     const extra = candidates.find((row) => ["D", "E"].includes(row.shareClass))!;
     expect(candidatesForChannel(candidates, "agency").some((row) => row.key === extra.key)).toBe(false);
-    db.prepare("INSERT OR REPLACE INTO quota_current (code, share_class, channel_kind, status, daily_limit, currency, quota_scope, effective_on, observed_at, source_url, source_provider, updated_at) SELECT ?, share_class, 'agency', 'limited', 10, currency, ?, '2026-08-27', ?, 'test', 'test', ? FROM nasdaq_funds WHERE code=?").run(extra.symbol, `${extra.symbol}:${extra.shareClass}:agency`, new Date().toISOString(), new Date().toISOString(), extra.symbol);
+    db.prepare("INSERT OR REPLACE INTO quota_current (code, share_class, channel_kind, status, daily_limit, currency, quota_scope, effective_on, observed_at, source_url, source_provider, updated_at) SELECT ?, share_class, 'agency', 'limited', 10, currency, ?, ?, ?, 'test', 'test', ? FROM nasdaq_funds WHERE code=?").run(extra.symbol, `${extra.symbol}:${extra.shareClass}:agency`, today, new Date().toISOString(), new Date().toISOString(), extra.symbol);
     expect(candidatesForChannel(listDcaShareCandidates(), "agency").some((row) => row.key === extra.key)).toBe(true);
-    db.prepare("INSERT OR REPLACE INTO quota_current (code, share_class, channel_kind, status, daily_limit, currency, quota_scope, effective_on, observed_at, source_url, source_provider, updated_at) SELECT ?, share_class, 'direct', 'limited', 10, currency, ?, '2026-08-27', ?, 'test', 'test', ? FROM nasdaq_funds WHERE code=?").run(extra.symbol, `${extra.symbol}:${extra.shareClass}:direct`, new Date().toISOString(), new Date().toISOString(), extra.symbol);
+    db.prepare("INSERT OR REPLACE INTO quota_current (code, share_class, channel_kind, status, daily_limit, currency, quota_scope, effective_on, observed_at, source_url, source_provider, updated_at) SELECT ?, share_class, 'direct', 'limited', 10, currency, ?, ?, ?, 'test', 'test', ? FROM nasdaq_funds WHERE code=?").run(extra.symbol, `${extra.symbol}:${extra.shareClass}:direct`, today, new Date().toISOString(), new Date().toISOString(), extra.symbol);
     expect(candidatesForChannel(listDcaShareCandidates(), "direct").some((row) => row.key === extra.key)).toBe(true);
   });
 

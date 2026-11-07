@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
+import { beijingTodayISO } from "./format";
 import { groupFundsByManager, sortOtcFundGroups, sortOtcFunds } from "./nasdaq-fund-sort";
 
+const today = beijingTodayISO();
 const base = {
   agencyStatus: "verified" as const,
   directStatus: "verified" as const,
@@ -13,6 +15,8 @@ const base = {
   directLimitScope: null,
   agencyQuoteSourceUrl: null,
   directQuoteSourceUrl: null,
+  agencyQuoteEffectiveOn: today,
+  agencyQuoteObservedAt: `${today}T01:00:00.000Z`,
   trackingErrorPct: 1,
 };
 

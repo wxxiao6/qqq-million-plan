@@ -4,6 +4,7 @@ import {
   calculateDcaFee,
   candidatesForChannel,
   dcaChannelWarning,
+  dcaChannelWarningLabel,
   dcaFrequencyLabel,
   defaultDcaAccount,
   deriveNextDebitDate,
@@ -159,6 +160,8 @@ describe("dcaFrequencyLabel / dcaChannelWarning", () => {
   it("无格 / 暂停", () => {
     expect(dcaChannelWarning(null)).toBe("no_cell");
     expect(dcaChannelWarning("paused")).toBe("paused");
+    expect(dcaChannelWarning("stale")).toBe("stale");
+    expect(dcaChannelWarningLabel("stale")).toBe("今日额度数据未更新，暂不作可投判断");
     expect(dcaChannelWarning("open")).toBeNull();
     expect(dcaChannelWarning("limited")).toBeNull();
   });

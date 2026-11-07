@@ -27,7 +27,8 @@ it("uses the same read-only, user-scoped SQL for SQLite and D1, excluding paused
   insertOrder.run("owner", 40, 40, 0, "2026-10-30", null);
   // A starting holding snapshot is not a purchase placed today.
   db.prepare("INSERT INTO positions(user_id,account,exposure,symbol,cost,status,recorded_on,t_date,updated_at) VALUES('owner','alipay','nasdaq','016452',1000,'settled','2026-11-04','2026-11-04','2026-11-04')").run();
-  const funds = listNasdaqFunds(db).map((fund) => fund.code === "016452" ? { ...fund, agencyTradeStatus: "limited" as const, agencyStatus: "verified" as const, agencyDailyLimit: 100, agencyLimitScope: null } : fund);
+  const funds = listNasdaqFunds(db).map((fund) => fund.code === "016452" ? { ...fund, agencyTradeStatus: "limited" as const, agencyStatus: "verified" as const, agencyDailyLimit: 100, agencyLimitScope: null,
+    agencyQuoteEffectiveOn: "2026-11-04", agencyQuoteObservedAt: "2026-11-04T01:00:00.000Z" } : fund);
   const changesBefore = db.prepare("SELECT total_changes() AS count").get();
   const local = await readPersonalQuota(localFundDatabase(db), "owner", funds, "2026-11-04");
   const queries: string[] = [];

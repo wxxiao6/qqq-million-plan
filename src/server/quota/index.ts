@@ -132,6 +132,7 @@ type CellRow = {
   source: string | null;
   biz_date: string | null;
   updated_at: string;
+  stale?: boolean;
 };
 
 function loadUniverse(): UniverseRow[] {
@@ -148,7 +149,8 @@ function loadCells(): CellRow[] {
 }
 
 function toQuotaCell(row: CellRow, shareTag: QuotaShareTag, today: string): QuotaCell {
-  const investable = cellInvestable(row.status, row.daily_limit);
+  const stale = Boolean(row.stale || isStaleStamp(row.updated_at, row.biz_date, today));
+  const investable = stale ? { kind: "unknown" as const } : cellInvestable(row.status, row.daily_limit);
   const purchased = 0;
   return {
     symbol: row.symbol,
@@ -165,7 +167,7 @@ function toQuotaCell(row: CellRow, shareTag: QuotaShareTag, today: string): Quot
     source: row.source,
     bizDate: row.biz_date,
     updatedAt: row.updated_at,
-    stale: isStaleStamp(row.updated_at, row.biz_date, today),
+    stale,
     investable,
     purchased,
     remaining: cellRemaining(investable, purchased),
@@ -267,6 +269,7 @@ function channelSummary(
 function buildScopeCells(
   universe: UniverseRow[],
   cellMap: Map<string, CellRow>,
+  today: string,
 ): QuotaScopeCell[] {
   const cells: QuotaScopeCell[] = [];
   for (const fund of universe) {
@@ -281,12 +284,13 @@ function buildScopeCells(
         channel,
         row?.quota_scope,
       );
+      const stale = Boolean(row && (row.stale || isStaleStamp(row.updated_at, row.biz_date, today)));
       cells.push({
         scopeId,
         symbol: fund.symbol,
         shareClass: fund.share_class,
         channelKind: channel,
-        investable: cellInvestable(row?.status, row?.daily_limit),
+        investable: stale ? { kind: "unknown" } : cellInvestable(row?.status, row?.daily_limit),
         purchased: 0,
       });
     }
@@ -296,7 +300,7 @@ function buildScopeCells(
 
 function rowAllPaused(direct: QuotaCell | null, agency: QuotaCell | null): boolean {
   const cells = [direct, agency].filter((cell): cell is QuotaCell => cell != null);
-  return cells.length > 0 && cells.every((cell) => cell.status === "paused");
+  return cells.length > 0 && cells.every((cell) => !cell.stale && cell.status === "paused");
 }
 
 export function getQuotaBoard(): QuotaBoard {
@@ -308,7 +312,7 @@ export function getQuotaBoard(): QuotaBoard {
     cellMap.set(`${row.symbol}:${row.share_class}:${row.channel_kind}`, row);
   }
 
-  const collapsed = collapseScopes(buildScopeCells(universe, cellMap));
+  const collapsed = collapseScopes(buildScopeCells(universe, cellMap, today));
   const shareTagByScope = new Map(
     collapsed.map((scope) => [scope.scopeId, scope.shareTag]),
   );
@@ -385,11 +389,14 @@ export function getQuotaBoard(): QuotaBoard {
   const coverage = coverageOf(investables);
   const remaining = sumQuotaAmounts(remainings);
   const asOf = latestUpdatedAt(rawCells.map((row) => row.updated_at));
+  const hasStaleQuota = rawCells.some((row) => row.stale || isStaleStamp(row.updated_at, row.biz_date, today));
   const freshness =
     quotaJob?.partial
       ? { dataStatus: "部分更新" as const, isStale: true }
       : quotaJob && !quotaJob.ok
       ? { dataStatus: "更新失败" as const, isStale: true }
+      : hasStaleQuota
+      ? { dataStatus: "非今日数据" as const, isStale: true }
       : dataStatusFor(asOf, today);
   const directSummary = channelSummary(
     scopesForChannel(collapsed, "direct"),
@@ -448,6 +455,6 @@ export function allPaused(): boolean {
   if (rows.length === 0) return false;
   return rows.every((row) => {
     const cells = [row.direct, row.agency].filter(Boolean);
-    return cells.length > 0 && cells.every((cell) => cell?.status === "paused");
+    return cells.length > 0 && cells.every((cell) => cell != null && !cell.stale && cell.status === "paused");
   });
 }

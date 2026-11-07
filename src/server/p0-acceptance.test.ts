@@ -61,7 +61,9 @@ describe("纳指雷达看板", () => {
 
   it("无已核验额度时不虚构可投金额；共享额度去重并标注过期", async () => {
     const { getDb } = await import("@/server/db");
+    const { beijingTodayISO } = await import("@/lib/format");
     const db = getDb();
+    const today = beijingTodayISO();
     const { getQuotaBoard } = await import("@/server/quota");
 
     db.prepare("DELETE FROM quota_current").run();
@@ -87,20 +89,25 @@ describe("纳指雷达看板", () => {
       `INSERT INTO quota_current (
          code, share_class, channel_kind, status, daily_limit, currency,
          quota_scope, effective_on, observed_at, source_url, source_provider, updated_at
-       ) VALUES (?, 'A', 'agency', 'limited', 1000, 'CNY', '015299:AC:agency', '2026-10-28', ?, 'https://example.com/quota', 'test', ?)`,
-    ).run("015299", now, now);
+       ) VALUES (?, 'A', 'agency', 'limited', 1000, 'CNY', '015299:AC:agency', ?, ?, 'https://example.com/quota', 'test', ?)`,
+    ).run("015299", today, now, now);
     db.prepare(
       `INSERT INTO quota_current (
          code, share_class, channel_kind, status, daily_limit, currency,
          quota_scope, effective_on, observed_at, source_url, source_provider, updated_at
-       ) VALUES (?, 'C', 'agency', 'limited', 1000, 'CNY', '015299:AC:agency', '2026-10-28', ?, 'https://example.com/quota', 'test', ?)`,
-    ).run("015300", now, now);
+       ) VALUES (?, 'C', 'agency', 'limited', 1000, 'CNY', '015299:AC:agency', ?, ?, 'https://example.com/quota', 'test', ?)`,
+    ).run("015300", today, now, now);
 
     const shared = getQuotaBoard();
     expect(shared.overview.investable).toEqual({ kind: "amount", value: 1000 });
     expect(shared.overview.coverageCovered).toBe(1);
     const sharedRow = shared.rows.find((row) => row.symbol === "015299");
     expect(sharedRow?.agency?.shareTag).toBe("shared");
+
+    db.prepare("UPDATE quota_current SET effective_on = '2026-10-28'").run();
+    const staleEffectiveDate = getQuotaBoard();
+    expect(staleEffectiveDate.overview.dataStatus).toBe("非今日数据");
+    expect(staleEffectiveDate.overview.isStale).toBe(true);
 
     db.prepare(
       `UPDATE quota_current SET updated_at = '2020-01-01T01:00:00.000Z'`,

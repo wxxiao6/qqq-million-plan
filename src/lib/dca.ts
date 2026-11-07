@@ -7,7 +7,7 @@ export type DcaFrequency = "daily" | "weekly" | "biweekly" | "monthly";
 export type DcaPlanStatus = "active" | "paused" | "ended";
 export type DcaChannelKind = "direct" | "agency";
 export type DcaShareClass = "A" | "C" | "D" | "E" | "I" | "F";
-export type DcaChannelWarning = "paused" | "no_cell";
+export type DcaChannelWarning = "paused" | "no_cell" | "stale";
 export type DcaAccount = "alipay" | "gf_direct" | "cmb" | "jd";
 export type DcaFeeKind = "rate" | "fixed";
 export type DcaExecutionStatus = "not_bought" | "bought_before_cutoff" | "bought_after_cutoff";
@@ -343,11 +343,13 @@ export function dcaChannelWarning(
 ): DcaChannelWarning | null {
   if (status == null || status === "") return "no_cell";
   if (status === "paused") return "paused";
+  if (status === "stale") return "stale";
   return null;
 }
 
 export function dcaChannelWarningLabel(warning: DcaChannelWarning | null): string | null {
   if (warning === "paused") return "该渠道当前暂停";
+  if (warning === "stale") return "今日额度数据未更新，暂不作可投判断";
   if (warning === "no_cell") return "该渠道暂无额度记录";
   return null;
 }
