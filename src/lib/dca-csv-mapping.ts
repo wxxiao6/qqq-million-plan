@@ -108,3 +108,26 @@ export function mapDcaTransactionCsv(csv: string, mapping: DcaCsvColumnMapping):
   ].join("\n");
   return { ok: true, csv: normalized };
 }
+
+/** Append already-normalized CSV batches without carrying source headers or storing them beyond the current import session. */
+export function appendDcaTransactionCsv(current: string | null, next: string): { ok: true; csv: string; rows: number } | { ok: false; error: string } {
+  let incoming: string[][];
+  let existing: string[][] = [];
+  try {
+    incoming = parseCsv(next);
+    if (current) existing = parseCsv(current);
+  } catch (error) {
+    return { ok: false, error: error instanceof Error ? error.message : "CSV 格式不合法" };
+  }
+  const canonicalHeader = DCA_TRANSACTION_FIELDS as readonly string[];
+  const validHeader = (row: string[] | undefined) => row?.length === canonicalHeader.length && row.every((field, index) => field === canonicalHeader[index]);
+  if (!validHeader(incoming[0]) || (current && !validHeader(existing[0]))) return { ok: false, error: "流水字段不完整，请重新检查列映射" };
+  const existingRows = existing.slice(1);
+  const incomingRows = incoming.slice(1);
+  const count = existingRows.length + incomingRows.length;
+  if (count === 0) return { ok: false, error: "文件中没有可加入的流水" };
+  if (count > 500) return { ok: false, error: "本次最多核对 500 行，请分成多个批次" };
+  const quote = (value: string) => /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+  const dataRows = [...existingRows, ...incomingRows].map((row) => row.map(quote).join(","));
+  return { ok: true, csv: [canonicalHeader.join(","), ...dataRows].join("\n"), rows: count };
+}

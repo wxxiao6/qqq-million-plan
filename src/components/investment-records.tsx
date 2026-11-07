@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { sumMoney } from "@/lib/decimal";
 import { formatMoney } from "@/lib/format";
 import { parseCsv } from "@/lib/csv";
-import { DCA_TRANSACTION_FIELDS, DCA_TRANSACTION_FIELD_LABELS, dcaCsvHeadersSignature, forgetDcaCsvColumnMapping, isCompleteDcaCsvColumnMapping, loadDcaCsvColumnMapping, mapDcaTransactionCsv, saveDcaCsvColumnMapping, suggestDcaCsvColumnMapping, type DcaCsvColumnMapping } from "@/lib/dca-csv-mapping";
+import { appendDcaTransactionCsv, DCA_TRANSACTION_FIELDS, DCA_TRANSACTION_FIELD_LABELS, dcaCsvHeadersSignature, forgetDcaCsvColumnMapping, isCompleteDcaCsvColumnMapping, loadDcaCsvColumnMapping, mapDcaTransactionCsv, saveDcaCsvColumnMapping, suggestDcaCsvColumnMapping, type DcaCsvColumnMapping } from "@/lib/dca-csv-mapping";
 import { importDcaTransactionCsv, previewDcaTransactionCsv } from "@/server/ledger/actions";
 import type { DcaTransactionPreview } from "@/server/ledger/dca-transaction-import";
 import { FormError } from "@/components/form-error";
@@ -124,6 +124,8 @@ function DcaTransactionImport() {
   const [csv, setCsv] = useState("");
   const [columnOverrides, setColumnOverrides] = useState<DcaCsvColumnMapping>({});
   const [preparedCsv, setPreparedCsv] = useState<string | null>(null);
+  const [stagedCsv, setStagedCsv] = useState<string | null>(null);
+  const [stagedRows, setStagedRows] = useState(0);
   const [preview, setPreview] = useState<CsvPreviewState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
@@ -149,12 +151,31 @@ function DcaTransactionImport() {
   }
   async function previewFile() {
     setBusy(true); setError(null); setSuccess(null);
-    const mapped = mapDcaTransactionCsv(csv, mapping);
-    if (!mapped.ok) { setError(mapped.error); setBusy(false); return; }
-    setPreparedCsv(mapped.csv);
-    try { setPreview(await previewDcaTransactionCsv(mapped.csv)); }
+    let batch = stagedCsv;
+    if (csv.trim()) {
+      const mapped = mapDcaTransactionCsv(csv, mapping);
+      if (!mapped.ok) { setError(mapped.error); setBusy(false); return; }
+      const combined = appendDcaTransactionCsv(batch, mapped.csv);
+      if (!combined.ok) { setError(combined.error); setBusy(false); return; }
+      batch = combined.csv;
+    }
+    if (!batch) { setError("请先选择流水文件或粘贴流水内容。"); setBusy(false); return; }
+    setPreparedCsv(batch);
+    try { setPreview(await previewDcaTransactionCsv(batch)); }
     catch { setError("暂时无法预览，请稍后重试。"); }
     finally { setBusy(false); }
+  }
+  function stageCurrentFile() {
+    const mapped = mapDcaTransactionCsv(csv, mapping);
+    if (!mapped.ok) { setError(mapped.error); return; }
+    const combined = appendDcaTransactionCsv(stagedCsv, mapped.csv);
+    if (!combined.ok) { setError(combined.error); return; }
+    setStagedCsv(combined.csv); setStagedRows(combined.rows); setPreparedCsv(null); setPreview(null); setError(null); setSuccess(null);
+    changeCsv("", true);
+    setSourceKind("file");
+  }
+  function clearStagedFiles() {
+    setStagedCsv(null); setStagedRows(0); setPreparedCsv(null); setPreview(null); setError(null);
   }
   async function applyMatches() {
     if (!preview || "ok" in preview || preview.counts.matched === 0 || !preparedCsv) return;
@@ -163,7 +184,7 @@ function DcaTransactionImport() {
       const result = await importDcaTransactionCsv(preparedCsv, sourceKind);
       if (!result.ok) { setError(result.error); return; }
       setSuccess(`已核对 ${result.updated ?? preview.counts.matched} 笔定投流水，实际扣款、手续费和确认份额已更新。`);
-      changeCsv("", true); router.refresh();
+      clearStagedFiles(); changeCsv("", true); router.refresh();
     } catch { setError("核对未完成，请重新预览后重试。"); }
     finally { setBusy(false); }
   }
@@ -171,18 +192,20 @@ function DcaTransactionImport() {
   return <details className="rounded-xl border border-border bg-card p-4">
     <summary className="cursor-pointer list-none text-sm font-semibold marker:hidden">批量核对定投流水 <span className="ml-2 font-normal text-muted-foreground">从平台导出后，一次核对多笔实际申购</span></summary>
     <div className="mt-4 grid gap-3">
-      <p className="text-sm leading-relaxed text-muted-foreground">导入已确认份额的申购流水。先检查表头映射，再预览匹配结果。购买平台值须为 alipay、jd、cmb、gf_direct 或 other；日期和金额须为标准格式。系统按平台、基金和申购日匹配待确认定投，只有唯一匹配会更新。重复行跳过，冲突和未匹配行不会改动账户记录；失败或撤单记录暂不适用此模板。</p>
+      <p className="text-sm leading-relaxed text-muted-foreground">可逐份加入支付宝、京东、银行等平台导出的流水，分别核对表头映射后统一预览。系统按平台账户、基金和申购日匹配待确认定投，只有唯一匹配会更新；重复行跳过，冲突和未匹配行不会改动账户记录。</p>
       <Label htmlFor="dca-transaction-csv">平台流水 CSV</Label>
       <div className="flex flex-wrap items-center gap-3">
         <Input aria-label="选择平台流水 CSV 文件" type="file" accept=".csv,text/csv" className="max-w-md" onChange={async (event) => {
           const file = event.currentTarget.files?.[0];
           if (!file) return;
-          try { setSourceKind("file"); changeCsv(await file.text()); }
+          const input = event.currentTarget;
+          try { setSourceKind("file"); changeCsv(await file.text()); input.value = ""; }
           catch { setError("无法读取该文件，请确认它是 UTF-8 编码的 CSV。"); }
         }} />
         <a className="text-sm font-medium text-copper hover:underline" href={`data:text/csv;charset=utf-8,${encodeURIComponent(`${DCA_TRANSACTION_CSV_HEADER}\n`)}`} download="定投流水核对模板.csv">下载标准模板</a>
       </div>
-      <Textarea id="dca-transaction-csv" value={csv} onChange={(event) => { setSourceKind("paste"); changeCsv(event.target.value); }} rows={4} className="min-h-24 font-mono text-xs" placeholder={'account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\nalipay,016452,2026-11-05,500,1,432.15,2026-11-06,2026-11-07,before_15'} />
+      {stagedRows > 0 ? <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-sm"><span>本次已加入 {stagedRows} 笔流水；只保存在当前页面，尚未导入。</span><Button type="button" size="sm" variant="outline" onClick={clearStagedFiles}>清空本次批次</Button></div> : null}
+      <Textarea id="dca-transaction-csv" value={csv} disabled={stagedRows > 0} onChange={(event) => { setSourceKind("paste"); changeCsv(event.target.value); }} rows={4} className="min-h-24 font-mono text-xs" placeholder={stagedRows ? "清空本次批次后可粘贴流水" : 'account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\nalipay,016452,2026-11-05,500,1,432.15,2026-11-06,2026-11-07,before_15'} />
       {headers.length ? <fieldset className="grid gap-3 rounded-xl border border-border p-3">
         <legend className="px-1 text-sm font-medium">核对字段对应列</legend>
         <p className="text-xs leading-relaxed text-muted-foreground">系统根据表头预选了可能的对应列，请逐项核对。每个字段必须对应不同列；确认后才会生成标准流水并进行匹配。</p>
@@ -217,11 +240,12 @@ function DcaTransactionImport() {
         </label>
         {mappingNotice ? <p role="status" className="text-xs text-muted-foreground">{mappingNotice}</p> : null}
       </fieldset> : null}
-      <p className="text-xs text-muted-foreground">申购日、T 日、份额确认日和受理时间以平台实际记录为准。导入只核对本系统已有的定投执行，不会创建新定投，也不会连接或修改外部平台。</p>
+      <p className="text-xs text-muted-foreground">申购日、T 日、份额确认日和受理时间以平台实际记录为准。当前批次仅保存在页面内存；确认前可清空。导入只核对本系统已有的定投执行，不会创建新定投，也不会连接或修改外部平台。</p>
       {error ? <FormError error={error} /> : null}
       {success ? <p role="status" className="rounded-lg bg-gain/10 px-3 py-2 text-sm text-gain">{success}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={busy || !csv.trim()} onClick={() => void previewFile()}>{busy ? "处理中…" : "检查列并预览"}</Button>
+        {sourceKind === "file" && csv.trim() ? <Button type="button" variant="outline" size="sm" disabled={busy || !isCompleteDcaCsvColumnMapping(headers, mapping)} onClick={stageCurrentFile}>加入本次批次</Button> : null}
+        <Button type="button" variant="outline" size="sm" disabled={busy || (!csv.trim() && !stagedCsv)} onClick={() => void previewFile()}>{busy ? "处理中…" : stagedRows ? `预览全部批次（${stagedRows}${csv.trim() ? " + 当前文件" : ""} 笔）` : "检查列并预览"}</Button>
         {validPreview?.counts.matched ? <Button type="button" size="sm" disabled={busy} onClick={() => void applyMatches()}>{busy ? "核对中…" : `确认核对 ${validPreview.counts.matched} 笔`}</Button> : null}
       </div>
       {preview && "ok" in preview && !preview.ok ? <p role="alert" className="text-sm text-destructive">{preview.error}</p> : null}
