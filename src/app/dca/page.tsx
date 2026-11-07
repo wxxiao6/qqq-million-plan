@@ -11,7 +11,7 @@ import { readDcaMonthlyBudget } from "@/server/dca/monthly-budget";
 
 export const dynamic = "force-dynamic";
 
-export default async function DcaPage({ searchParams }: { searchParams: Promise<{ record?: string | string[]; symbol?: string; channel?: string; account?: string }> }) {
+export default async function DcaPage({ searchParams }: { searchParams: Promise<{ record?: string | string[]; symbol?: string; channel?: string; account?: string; detail?: string; status?: string }> }) {
   const user = await getCurrentUser();
   if (!user) redirect("/quota");
   const params = await searchParams;
@@ -21,6 +21,8 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
   const initialSymbol = requestedSymbol && /^\d{6}$/.test(requestedSymbol) ? requestedSymbol : null;
   const initialChannel = requestedChannel === "direct" || requestedChannel === "agency" ? requestedChannel : undefined;
   const initialAccount = requestedAccount && ["alipay", "cmb", "jd"].includes(requestedAccount) ? requestedAccount : null;
+  const initialDetail = typeof params.detail === "string" && params.detail.length <= 100 ? params.detail : null;
+  const initialStatus = params.status === "paused" || params.status === "ended" ? params.status : "active";
   let data: Awaited<ReturnType<typeof readDcaDashboardD1>>;
   if (process.env.CLOUDFLARE_RUNTIME === "1") {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
@@ -36,6 +38,6 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
   return <>
     <PageHeader title="定投管理" lead="按计划自动生成记账记录，实际扣款以购买渠道为准。"
       aside={<DcaPlanForm candidates={board.candidates} emptyUniverse={board.emptyUniverse} managers={managers} existingPlans={board.plans} triggerLabel="新增定投" prominent />} />
-    <DcaDashboard key={`${requestedRecordId ?? "overview"}:${initialSymbol ?? "all"}:${initialChannel ?? "all"}:${initialAccount ?? "all"}`} requestedRecordId={requestedRecordId} initialSymbol={initialSymbol} initialChannel={initialChannel} initialAccount={initialAccount} monthlyBudget={monthlyBudget} plans={board.plans} candidates={board.candidates} emptyUniverse={board.emptyUniverse} records={records} managers={managers} syncErrors={[]} today={todayISO()} />
+    <DcaDashboard key={`${requestedRecordId ?? "overview"}:${initialSymbol ?? "all"}:${initialChannel ?? "all"}:${initialAccount ?? "all"}:${initialDetail ?? "all"}:${initialStatus}`} requestedRecordId={requestedRecordId} initialSymbol={initialSymbol} initialChannel={initialChannel} initialAccount={initialAccount} initialDetail={initialDetail} initialStatus={initialStatus} monthlyBudget={monthlyBudget} plans={board.plans} candidates={board.candidates} emptyUniverse={board.emptyUniverse} records={records} managers={managers} syncErrors={[]} today={todayISO()} />
   </>;
 }

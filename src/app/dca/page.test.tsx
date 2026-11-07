@@ -58,6 +58,20 @@ it("opens the requested fund and account filter from the quota radar", async () 
   });
 });
 
+it("restores a selected plan status from a copied URL", async () => {
+  vi.stubEnv("CLOUDFLARE_RUNTIME", "0");
+  renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({ symbol: "012920", channel: "agency", account: "jd", status: "paused" }) }));
+  expect(vi.mocked(DcaDashboard).mock.lastCall?.[0]).toMatchObject({
+    initialSymbol: "012920", initialChannel: "agency", initialAccount: "jd", initialStatus: "paused",
+  });
+});
+
+it("restores a direct-sale detail filter from the URL", async () => {
+  vi.stubEnv("CLOUDFLARE_RUNTIME", "0");
+  renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({ channel: "direct", detail: "大成基金" }) }));
+  expect(vi.mocked(DcaDashboard).mock.lastCall?.[0]).toMatchObject({ initialChannel: "direct", initialDetail: "大成基金" });
+});
+
 it.each(["0", "1"])("anonymous page requests redirect without reading the ledger (runtime %s)", async (runtime) => {
   vi.stubEnv("CLOUDFLARE_RUNTIME", runtime);
   vi.mocked(getCurrentUser).mockResolvedValueOnce(null);
