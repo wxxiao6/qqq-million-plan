@@ -23,6 +23,14 @@ export function filterDcaBySalesChannel<T extends { planId: number }>(
   return { plans: selectedPlans, records: records.filter((record) => planIds.has(record.planId)) };
 }
 
+/** Keeps a quota-radar deep link scoped to one fund in both plans and ledger totals. */
+export function filterDcaToFund<TPlan extends DcaPlanView, TRecord extends { symbol: string }>(
+  plans: TPlan[], records: TRecord[], symbol: string | null | undefined,
+) {
+  if (!symbol) return { plans, records };
+  return { plans: plans.filter((plan) => plan.symbol === symbol), records: records.filter((record) => record.symbol === symbol) };
+}
+
 export function summarizeDcaSchedule(plans: DcaPlanView[], executions: Execution[], today: string) {
   const active = plans.filter((plan) => plan.status === "active");
   const completedIds = new Set(executions

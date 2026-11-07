@@ -49,6 +49,14 @@ it.each(["0", "1"])("opening and revisiting an overdue plan reads data without a
   expect(reconcileDueDcaPlansD1).not.toHaveBeenCalled();
 });
 
+it("opens the requested fund and account filter from the quota radar", async () => {
+  vi.stubEnv("CLOUDFLARE_RUNTIME", "0");
+  renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({ symbol: "012920", channel: "agency", account: "jd" }) }));
+  expect(vi.mocked(DcaDashboard).mock.lastCall?.[0]).toMatchObject({
+    initialSymbol: "012920", initialChannel: "agency", initialAccount: "jd",
+  });
+});
+
 it.each(["0", "1"])("anonymous page requests redirect without reading the ledger (runtime %s)", async (runtime) => {
   vi.stubEnv("CLOUDFLARE_RUNTIME", runtime);
   vi.mocked(getCurrentUser).mockResolvedValueOnce(null);

@@ -8,6 +8,7 @@ export type QuotaPlan = {
   id: number; symbol: string; currency: string; channel: "direct" | "agency";
   account: string | null; amount: number; frequency: DcaFrequency; weekday: number | null;
   monthDay: number | null; startDate: string; importedThrough: string | null;
+  name?: string | null; nextDebitDate?: string | null;
   cutoff: "before_15" | "after_15";
 };
 export type QuotaOrder = {
@@ -20,6 +21,7 @@ export type PersonalQuota = {
   state: "ready" | "paused" | "unknown";
   remaining: number | null; excess: number; recorded: number; scheduled: number;
   details: { symbol: string; name: string; account: string | null; recorded: number; scheduled: number }[];
+  plans: { id: number; symbol: string; name: string | null; channel: "direct" | "agency"; account: string | null; amount: number; frequency: DcaFrequency; weekday: number | null; monthDay: number | null; nextDebitDate: string | null }[];
 };
 
 /** Same weekday convention as the ledger; an actual T date takes precedence. */
@@ -100,7 +102,10 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     const balance = state === "ready" ? roundMoney(decimal(Math.min(...limits)).minus(recorded).minus(scheduled).toNumber()) : null;
     result[node.key] = { ownPlanCount: poolPlans.filter((plan) => plan.symbol === node.fund.code && plan.channel === node.channel).length,
       shared: members.length > 1, currency: node.fund.currency, state, remaining: balance == null ? null : Math.max(0, balance),
-      excess: balance != null && balance < 0 ? -balance : 0, recorded, scheduled, details: [...details.values()] };
+      excess: balance != null && balance < 0 ? -balance : 0, recorded, scheduled, details: [...details.values()],
+      plans: poolPlans.map((plan) => ({ id: plan.id, symbol: plan.symbol, name: plan.name ?? funds.find((fund) => fund.code === plan.symbol)?.name ?? null,
+        channel: plan.channel, account: plan.account, amount: plan.amount, frequency: plan.frequency, weekday: plan.weekday,
+        monthDay: plan.monthDay, nextDebitDate: plan.nextDebitDate ?? null })) };
   }
   return result;
 }

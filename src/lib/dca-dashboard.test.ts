@@ -1,6 +1,12 @@
 import { describe, expect, it } from "vitest";
 import type { DcaPlanView } from "./dca";
-import { filterDcaBySalesChannel, plannedDcaDates, summarizeDcaAmounts, summarizeDcaSchedule, summarizeDcaProgress } from "./dca-dashboard";
+import { filterDcaBySalesChannel, filterDcaToFund, plannedDcaDates, summarizeDcaAmounts, summarizeDcaSchedule, summarizeDcaProgress } from "./dca-dashboard";
+
+it("额度雷达基金链接让计划列表和账本统计使用同一基金范围", () => {
+  const plans = [{ ...plan(1, "2026-11-04"), symbol: "A" }, { ...plan(2, "2026-11-05"), symbol: "B" }];
+  const records = [{ planId: 1, symbol: "A", status: "pending" }, { planId: 2, symbol: "B", status: "settled" }];
+  expect(filterDcaToFund(plans, records, "A")).toEqual({ plans: [plans[0]], records: [records[0]] });
+});
 
 const plan = (id: number, nextDebitDate: string, status: "active" | "paused" = "active") => ({
   id, nextDebitDate, status, amount: 10, frequency: "daily",

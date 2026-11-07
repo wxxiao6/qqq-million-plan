@@ -16,28 +16,30 @@ import { correctDcaExecutionAction, pauseDcaPlan, resumeDcaPlan } from "@/server
 import { Money } from "@/components/money";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { filterDcaBySalesChannel, plannedDcaDates, summarizeDcaAmounts, summarizeDcaSchedule, summarizeDcaProgress } from "@/lib/dca-dashboard";
+import { filterDcaBySalesChannel, filterDcaToFund, plannedDcaDates, summarizeDcaAmounts, summarizeDcaSchedule, summarizeDcaProgress } from "@/lib/dca-dashboard";
 import { SalesChannelFilters } from "@/components/sales-channel-filter";
 import { normalizeManager, UNKNOWN_SALES_DETAIL, type SalesChannelFilter } from "@/lib/sales-channel-filter";
 import { dcaChannelWarningLabel, type DcaPlanView, type DcaShareCandidate } from "@/lib/dca";
 import { runDcaStatusBatch } from "@/lib/dca-bulk-status";
 import type { DcaFeeDetail } from "@/server/dca";
 
-type Props = { syncErrors: string[]; plans: DcaPlanView[]; candidates: DcaShareCandidate[]; emptyUniverse: boolean; records: DcaFeeDetail[]; managers: Record<string, string>; today: string; requestedRecordId?: number | null };
+type Props = { syncErrors: string[]; plans: DcaPlanView[]; candidates: DcaShareCandidate[]; emptyUniverse: boolean; records: DcaFeeDetail[]; managers: Record<string, string>; today: string; requestedRecordId?: number | null; initialSymbol?: string | null; initialChannel?: SalesChannelFilter; initialAccount?: string | null };
 type StatusFilter = "active" | "paused" | "ended";
 
-export function DcaDashboard({ plans, candidates, emptyUniverse, records, managers, syncErrors, today, requestedRecordId }: Props) {
+export function DcaDashboard({ plans, candidates, emptyUniverse, records, managers, syncErrors, today, requestedRecordId, initialSymbol, initialChannel, initialAccount }: Props) {
   const [status, setStatus] = useState<StatusFilter>("active");
-  const [channel, setChannel] = useState<SalesChannelFilter>("all");
-  const [detail, setDetail] = useState("all");
+  const [channel, setChannel] = useState<SalesChannelFilter>(initialChannel ?? "all");
+  const [detail, setDetail] = useState(initialChannel === "agency" && initialAccount ? initialAccount : "all");
+  const [fundCode, setFundCode] = useState(initialSymbol ?? "");
   const [selectedIds, setSelectedIds] = useState<Set<number>>(() => new Set());
   const { plans: accountPlans, records: accountRecords } = filterDcaBySalesChannel(plans, records, managers, channel, detail);
-  const successfulRecords = accountRecords.filter((record) => record.status === "pending" || record.status === "settled");
-  const schedule = summarizeDcaSchedule(accountPlans, successfulRecords, today);
-  const amounts = summarizeDcaAmounts(accountPlans, accountRecords, today);
-  const progress = summarizeDcaProgress(accountRecords, today);
+  const { plans: scopedPlans, records: scopedRecords } = filterDcaToFund(accountPlans, accountRecords, fundCode);
+  const successfulRecords = scopedRecords.filter((record) => record.status === "pending" || record.status === "settled");
+  const schedule = summarizeDcaSchedule(scopedPlans, successfulRecords, today);
+  const amounts = summarizeDcaAmounts(scopedPlans, scopedRecords, today);
+  const progress = summarizeDcaProgress(scopedRecords, today);
   const fees = sumMoney(successfulRecords.map((record) => record.feeAmount));
-  const filtered = accountPlans.filter((plan) => plan.status === status)
+  const filtered = scopedPlans.filter((plan) => plan.status === status)
     .sort((a, b) => (a.nextDebitDate ?? "9999").localeCompare(b.nextDebitDate ?? "9999") || a.id - b.id);
   const selectedCount = filtered.filter((plan) => selectedIds.has(plan.id)).length;
   const togglePlan = (id: number) => setSelectedIds((current) => {
@@ -52,8 +54,8 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
     return next;
   });
   const nearest = schedule.next[0] ?? schedule.pending[0];
-  const counts = { active: schedule.active.length, paused: accountPlans.filter((plan) => plan.status === "paused").length, ended: accountPlans.filter((plan) => plan.status === "ended").length };
-  const rowRecords = (plan: DcaPlanView) => accountRecords.filter((record) => record.planId === plan.id);
+  const counts = { active: schedule.active.length, paused: scopedPlans.filter((plan) => plan.status === "paused").length, ended: scopedPlans.filter((plan) => plan.status === "ended").length };
+  const rowRecords = (plan: DcaPlanView) => scopedRecords.filter((record) => record.planId === plan.id);
   const platform = (plan: DcaPlanView) => plan.channelKind === "direct" ? normalizeManager(managers[plan.symbol] ?? "") || "基金公司待核实" : plan.account ? dcaAccountLabel(plan.account) : "平台待核实";
   const actions = (plan: DcaPlanView) => <div className="flex flex-wrap items-center justify-end gap-1"><PlanDetail plan={plan} candidates={candidates} emptyUniverse={emptyUniverse} records={rowRecords(plan)} today={today} managers={managers} />{plan.status !== "ended" ? <><DcaPlanForm candidates={candidates} emptyUniverse={emptyUniverse} initial={plan} managers={managers} existingPlans={plans} triggerLabel="调整计划" /><DcaStatusButton id={plan.id} status={plan.status} /></> : null}</div>;
 
@@ -63,7 +65,7 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
     </div> : null}
     <section aria-label="定投总览" className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_12px_36px_rgba(70,52,36,.055)]">
       <div className="grid gap-6 bg-foreground px-5 py-6 text-primary-foreground md:grid-cols-[minmax(0,1fr)_minmax(0,1.2fr)] md:px-7">
-        <div className="min-w-0"><p className="text-xs text-primary-foreground/60">投入总览 · {channel === "all" ? "全部渠道" : `${channelLabel(channel)}${detail === "all" ? "" : ` · ${detail === UNKNOWN_SALES_DETAIL ? "待核实" : channel === "agency" ? dcaAccountLabel(detail) : detail}`}`}</p><p className="mt-4 text-sm text-primary-foreground/70">本月预计投入</p><p className="mt-1 break-all font-display text-[clamp(2rem,4vw,3.5rem)] font-semibold leading-tight tracking-tight"><Money value={amounts.monthly} className="font-display whitespace-normal" /></p><p className="mt-2 text-xs leading-relaxed text-primary-foreground/55">含已记账及本月剩余计划，按当前安排估算。</p></div>
+        <div className="min-w-0"><p className="text-xs text-primary-foreground/60">投入总览 · {channel === "all" ? "全部渠道" : `${channelLabel(channel)}${detail === "all" ? "" : ` · ${detail === UNKNOWN_SALES_DETAIL ? "待核实" : channel === "agency" ? dcaAccountLabel(detail) : detail}`}`}{fundCode ? ` · 基金 ${fundCode}` : ""}</p><p className="mt-4 text-sm text-primary-foreground/70">本月预计投入</p><p className="mt-1 break-all font-display text-[clamp(2rem,4vw,3.5rem)] font-semibold leading-tight tracking-tight"><Money value={amounts.monthly} className="font-display whitespace-normal" /></p><p className="mt-2 text-xs leading-relaxed text-primary-foreground/55">含已记账及本月剩余计划，按当前安排估算。</p></div>
         <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-5 border-t border-primary-foreground/15 pt-5 md:border-l md:border-t-0 md:pl-6 md:pt-0">
           <HeroMetric label="本月已确认" value={<Money value={progress.monthlyConfirmed} />} detail="本月申购且已确认份额，含手续费" />
           <HeroMetric label="待确认金额" value={<Money value={progress.pendingAmount} />} detail="全部未确认记录，含历史期次" />
@@ -75,7 +77,7 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
     </section>
     {syncErrors.length ? <section role="alert" className="section-band text-sm text-loss"><p className="font-semibold">部分计划自动记账未完成</p><p className="mt-2 text-xs">{syncErrors.join("；")}</p></section> : null}
     <section className="section-band" aria-label="定投计划">
-      <div><h2 className="text-lg font-semibold tracking-tight">我的定投计划</h2><p className="mt-1 text-xs text-muted-foreground">按下次计划日排序，直接调整金额与节奏，或暂停计划。</p></div>
+      <div><h2 className="text-lg font-semibold tracking-tight">我的定投计划</h2><p className="mt-1 text-xs text-muted-foreground">按下次计划日排序，直接调整金额与节奏，或暂停计划。</p>{fundCode ? <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-copper/10 px-3 py-1.5 text-xs text-copper">额度关联基金：{fundCode}<button type="button" className="underline underline-offset-2" onClick={() => setFundCode("")}>显示全部</button></p> : null}</div>
       <div className="mt-5 space-y-3 border-b border-border pb-4"><div className="flex flex-wrap gap-2" aria-label="计划状态筛选">{(["active", "paused", "ended"] as const).map((item) => <button key={item} type="button" aria-pressed={status === item} onClick={() => { setStatus(item); setSelectedIds(new Set()); }} className={`rounded-lg px-3 py-2 text-sm ${status === item ? "bg-foreground font-medium text-primary-foreground" : "bg-muted/50 text-muted-foreground hover:text-foreground"}`}>{dcaStatusLabel(item)} <span className="ml-1 font-mono text-xs">{counts[item]}</span></button>)}</div><div className="grid grid-cols-2 gap-3 sm:max-w-xl"><SalesChannelFilters rows={plans} managers={managers} channel={channel} detail={detail} onChannelChange={(value) => { setChannel(value); setDetail("all"); setSelectedIds(new Set()); }} onDetailChange={(value) => { setDetail(value); setSelectedIds(new Set()); }} layout="toolbar" /></div></div>
       {filtered.length ? <><div className="flex flex-wrap items-center justify-between gap-3 border-b border-border py-3"><button type="button" onClick={toggleFiltered} className="inline-flex items-center gap-2 text-sm font-medium text-muted-foreground hover:text-foreground">{selectedCount === filtered.length ? <CheckSquare className="size-4" /> : <Square className="size-4" />}选择当前列表（{filtered.length}）</button>{selectedCount ? <BulkPlanStatus plans={filtered.filter((plan) => selectedIds.has(plan.id))} target={status === "active" ? "paused" : "active"} onComplete={(ids) => setSelectedIds((current) => { const next = new Set(current); ids.forEach((id) => next.delete(id)); return next; })} /> : null}</div><div className="hidden overflow-x-auto lg:block"><table className="w-full min-w-[800px] border-collapse text-sm"><thead className="text-left text-xs text-muted-foreground"><tr><th className="w-10 border-b border-border px-2 py-3"><span className="sr-only">选择</span></th>{["基金与购买平台", "每期投入", "下次安排", "执行情况", "操作"].map((title) => <th key={title} className="border-b border-border px-2 py-3 font-medium last:text-right">{title}</th>)}</tr></thead><tbody>{filtered.map((plan) => <tr key={plan.id} className="border-b border-border/70 last:border-b-0"><td className="px-2 py-4"><input type="checkbox" aria-label={`选择 ${plan.name ?? plan.symbol}`} checked={selectedIds.has(plan.id)} onChange={() => togglePlan(plan.id)} /></td><td className="max-w-64 px-2 py-4"><p className="text-sm font-medium leading-relaxed">{plan.name ?? plan.symbol}</p><p className="mt-1 text-xs text-muted-foreground"><span className="font-mono">{plan.symbol}</span> · {platform(plan)}</p></td><td className="px-2 py-4"><Money value={plan.amount} /><p className="mt-1 text-xs text-muted-foreground">{plan.frequencyLabel}</p></td><td className="px-2 py-4"><p className="font-mono text-xs">{plan.status === "active" ? plan.nextDebitDate ?? "—" : dcaStatusLabel(plan.status)}</p>{plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate <= today ? <p className="mt-1 text-xs text-loss">记账待处理</p> : null}{plan.status === "active" && dcaChannelWarningLabel(plan.channelWarning) ? <p className="mt-1 text-xs text-loss">{dcaChannelWarningLabel(plan.channelWarning)}</p> : null}</td><td className="px-2 py-4"><ExecutionSummary plan={plan} records={rowRecords(plan)} /></td><td className="max-w-60 px-2 py-4">{actions(plan)}</td></tr>)}</tbody></table></div><div className="divide-y divide-border/70 lg:hidden">{filtered.map((plan) => <article key={plan.id} className="py-4"><label className="mb-2 flex items-center gap-2 text-xs text-muted-foreground"><input type="checkbox" aria-label={`选择 ${plan.name ?? plan.symbol}`} checked={selectedIds.has(plan.id)} onChange={() => togglePlan(plan.id)} />选择此计划</label><p className="text-sm font-semibold leading-relaxed">{plan.name ?? plan.symbol}</p><p className="mt-1 text-xs text-muted-foreground"><span className="font-mono">{plan.symbol}</span> · {platform(plan)}</p><div className="mt-4 grid grid-cols-2 gap-4 text-xs"><div><p className="text-muted-foreground">每期投入 · {plan.frequencyLabel}</p><p className="mt-1 text-base font-medium"><Money value={plan.amount} /></p></div><div><p className="text-muted-foreground">下次安排</p><p className="mt-1 font-mono text-sm">{plan.status === "active" ? plan.nextDebitDate ?? "—" : dcaStatusLabel(plan.status)}</p>{plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate <= today ? <p className="mt-1 text-loss">记账待处理</p> : null}</div></div><div className="mt-3"><ExecutionSummary plan={plan} records={rowRecords(plan)} /></div>{plan.status === "active" && dcaChannelWarningLabel(plan.channelWarning) ? <p className="mt-2 text-xs text-loss">{dcaChannelWarningLabel(plan.channelWarning)}</p> : null}<div className="mt-3">{actions(plan)}</div></article>)}</div></> : <div className="py-12 text-center"><p className="text-sm font-medium">{plans.length ? "没有符合条件的计划" : "还没有定投计划"}</p><p className="mt-2 text-xs text-muted-foreground">{plans.length ? "试试切换状态或渠道。" : "点击右上方新增定投，安排第一笔投入。"}</p></div>}
     </section>

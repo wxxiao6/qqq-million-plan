@@ -1,5 +1,7 @@
 import type { PersonalQuota } from "@/lib/personal-quota";
 import { dcaAccountLabel } from "@/components/labels";
+import { dcaFrequencyLabel } from "@/lib/dca";
+import Link from "next/link";
 
 export function PersonalQuotaEstimate({ value }: { value: PersonalQuota }) {
   const money = (amount: number) => new Intl.NumberFormat("zh-CN", { style: "currency", currency: value.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
@@ -16,6 +18,18 @@ export function PersonalQuotaEstimate({ value }: { value: PersonalQuota }) {
       <summary className="cursor-pointer font-medium text-copper outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">查看额度池明细（{value.details.length}）</summary>
       <div className="mt-2 space-y-2 rounded-lg border border-border bg-card p-3">
         <p className="text-muted-foreground">{value.shared ? "共用额度范围内各基金与账户的今日金额" : "该基金渠道内各账户的今日金额"}</p>
+        {value.plans.length ? <div className="space-y-1 border-t border-border/70 pt-2">
+          <p className="font-medium">该额度范围下的进行中计划（不限于今日执行）</p>
+          {value.plans.map((plan) => {
+            const query = new URLSearchParams({ symbol: plan.symbol, channel: plan.channel });
+            if (plan.channel === "agency" && plan.account) query.set("account", plan.account);
+            return <Link key={plan.id} href={`/dca?${query.toString()}`} className="flex items-start justify-between gap-3 rounded-md py-1 text-foreground no-underline hover:bg-muted/40">
+              <span className="min-w-0"><span className="block truncate font-medium" title={plan.name ?? plan.symbol}>{plan.name ?? plan.symbol}</span>
+                <span className="mt-0.5 block text-muted-foreground">{plan.symbol} · {plan.account ? dcaAccountLabel(plan.account) : "账户待核实"} · {dcaFrequencyLabel(plan.frequency, plan.weekday, plan.monthDay)} · 下次 {plan.nextDebitDate ?? "待计算"}</span></span>
+              <span className="shrink-0 text-right"><span className="block">{money(plan.amount)}/期</span><span className="text-copper">查看计划 →</span></span>
+            </Link>;
+          })}
+        </div> : <p className="border-t border-border/70 pt-2 text-muted-foreground">当前额度范围没有进行中的计划。</p>}
         {value.details.map((detail) => <div key={`${detail.symbol}:${detail.account}`} className="flex items-start justify-between gap-3 border-t border-border/70 pt-2">
           <div className="min-w-0"><p className="truncate font-medium" title={detail.name}>{detail.name}</p><p className="mt-0.5 text-muted-foreground">{detail.symbol} · {detail.account ? dcaAccountLabel(detail.account) : "账户待核实"}</p></div>
           <div className="shrink-0 text-right"><p>本工具待执行 {money(detail.scheduled)}</p><p className="mt-0.5 text-muted-foreground">已记录 {money(detail.recorded)}</p></div>

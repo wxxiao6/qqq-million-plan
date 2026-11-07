@@ -16,15 +16,15 @@ it("uses the same read-only, user-scoped SQL for SQLite and D1, excluding paused
   for (const id of ["owner", "other-user"]) db.prepare("INSERT INTO users(id,email,password_hash,role,created_at) VALUES(?,?,?,'member','2026-11-04')").run(id, id, "test");
   const insertPlan = db.prepare(`INSERT INTO dca_plans(user_id,symbol,share_class,channel_kind,account,amount,frequency,start_date,status,ended_at,updated_at)
     VALUES(?,'016452','A','agency','alipay',?,'daily','2026-11-04',?,?,'2026-11-04')`);
-  insertPlan.run("owner", 20, "active", null);
+  const ownerPlanId = Number(insertPlan.run("owner", 20, "active", null).lastInsertRowid);
   insertPlan.run("other-user", 90, "active", null);
   insertPlan.run("owner", 30, "paused", null);
   insertPlan.run("owner", 40, "active", "2026-11-03");
-  const insertOrder = db.prepare(`INSERT INTO positions(user_id,account,exposure,symbol,shares,cost,cash_debited,fee_amount,status,execution_on,cutoff_period,updated_at)
-    VALUES(?,'alipay','nasdaq','016452',NULL,?,?,?,'pending',?,'before_15','2026-11-04')`);
-  insertOrder.run("owner", 9, 10, 1, "2026-11-04");
-  insertOrder.run("other-user", 50, 50, 0, "2026-11-04");
-  insertOrder.run("owner", 40, 40, 0, "2026-10-30");
+  const insertOrder = db.prepare(`INSERT INTO positions(user_id,account,exposure,symbol,shares,cost,cash_debited,fee_amount,status,execution_on,cutoff_period,updated_at,dca_plan_id)
+    VALUES(?,'alipay','nasdaq','016452',NULL,?,?,?,'pending',?,'before_15','2026-11-04',?)`);
+  insertOrder.run("owner", 9, 10, 1, "2026-11-04", ownerPlanId);
+  insertOrder.run("other-user", 50, 50, 0, "2026-11-04", null);
+  insertOrder.run("owner", 40, 40, 0, "2026-10-30", null);
   // A starting holding snapshot is not a purchase placed today.
   db.prepare("INSERT INTO positions(user_id,account,exposure,symbol,cost,status,recorded_on,t_date,updated_at) VALUES('owner','alipay','nasdaq','016452',1000,'settled','2026-11-04','2026-11-04','2026-11-04')").run();
   const funds = listNasdaqFunds(db).map((fund) => fund.code === "016452" ? { ...fund, agencyTradeStatus: "limited" as const, agencyStatus: "verified" as const, agencyDailyLimit: 100, agencyLimitScope: null } : fund);
@@ -33,8 +33,9 @@ it("uses the same read-only, user-scoped SQL for SQLite and D1, excluding paused
   const queries: string[] = [];
   const binding = { prepare(sql: string) { queries.push(sql); return localFundDatabase(db).prepare(sql); }, batch: localFundDatabase(db).batch };
   expect(await readPersonalQuota(binding, "owner", funds, "2026-11-04")).toEqual(local);
-  expect(local["016452:agency"]).toMatchObject({ ownPlanCount: 1, remaining: 70, recorded: 10, scheduled: 20 });
-  expect(queries).toHaveLength(2);
-  expect(queries.every((sql) => sql.includes("p.user_id=?") && sql.trim().startsWith("SELECT"))).toBe(true);
+  expect(local["016452:agency"]).toMatchObject({ ownPlanCount: 1, remaining: 90, recorded: 10, scheduled: 0,
+    plans: [{ symbol: "016452", channel: "agency", account: "alipay", amount: 20, frequency: "daily", name: expect.any(String), nextDebitDate: "2026-11-05" }] });
+  expect(queries).toHaveLength(3);
+  expect(queries.every((sql) => sql.includes("user_id=?") && sql.trim().startsWith("SELECT"))).toBe(true);
   expect(db.prepare("SELECT total_changes() AS count").get()).toEqual(changesBefore);
 });
