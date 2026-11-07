@@ -93,6 +93,12 @@ export function holdingGainLabel(unvaluedCount: number) {
   return unvaluedCount > 0 ? "已估值部分收益" : "持有收益";
 }
 
+/** Return on confirmed invested cost; hide it when any settled holding lacks a valuation. */
+export function holdingReturnRate(cost: number, holdingPnl: number | null, unvaluedCount: number): number | null {
+  if (unvaluedCount > 0 || cost <= 0 || holdingPnl == null) return null;
+  return holdingPnl / cost;
+}
+
 /** 展开基金时按销售渠道汇总实际持有；在途记录保留在对应渠道下。 */
 export function groupHoldingChannels(positions: PositionDetail[]): HoldingChannelGroup[] {
   const byAccount = new Map<PositionDetail["account"], PositionDetail[]>();

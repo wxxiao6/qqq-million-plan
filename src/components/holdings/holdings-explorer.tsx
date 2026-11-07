@@ -8,7 +8,7 @@ import { DeletePositionButton, PositionForm } from "@/components/holdings/holdin
 import { accountLabel } from "@/components/labels";
 import { HoldingsFilters } from "./holdings-filters";
 import { Money, Qty } from "@/components/money";
-import { filterHoldingFundScope, filterHoldingPositions, fundIncomeDate, groupHoldingChannels, groupNasdaqHoldings, holdingGainLabel, marketValueIncludingPending, sortHoldingGroups, summarizeNasdaqHoldings, type HoldingChannelGroup, type HoldingGroup, type HoldingSortOrder } from "@/lib/holdings-dashboard";
+import { filterHoldingFundScope, filterHoldingPositions, fundIncomeDate, groupHoldingChannels, groupNasdaqHoldings, holdingGainLabel, holdingReturnRate, marketValueIncludingPending, sortHoldingGroups, summarizeNasdaqHoldings, type HoldingChannelGroup, type HoldingGroup, type HoldingSortOrder } from "@/lib/holdings-dashboard";
 import { HOLDING_FUND_LABELS, type HoldingFundCategory, type HoldingFundScope } from "@/lib/fund-category";
 import type { PositionDetail } from "@/server/ledger";
 import { filterBySalesChannel, salesDetails, type SalesChannelFilter } from "@/lib/sales-channel-filter";
@@ -21,6 +21,12 @@ import { holdingsFilterHref } from "@/lib/holdings-filter-url";
 
 function incomeLabel(incomeDate: string | null): string {
   return incomeDate ? `${incomeDate} 收益` : "单日收益";
+}
+
+function returnRateLabel(cost: number, pnl: number | null, unvaluedCount: number): string {
+  const rate = holdingReturnRate(cost, pnl, unvaluedCount);
+  if (rate == null) return unvaluedCount ? "净值覆盖不完整，收益率暂不计算" : "暂无已确认成本，收益率不适用";
+  return `收益率 ${new Intl.NumberFormat("zh-CN", { style: "percent", signDisplay: "always", maximumFractionDigits: 2 }).format(rate)}（收益 ÷ 已确认成本）`;
 }
 
 export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCategories = {}, syncErrors = {}, performanceHistory = [], today,
@@ -104,7 +110,7 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
           </div>
           <div className="grid min-w-0 grid-cols-1 gap-x-6 gap-y-6 border-t border-primary-foreground/15 pt-5 @min-[20rem]/overview:grid-cols-2 @min-[64rem]/overview:border-l @min-[64rem]/overview:border-t-0 @min-[64rem]/overview:pl-7 @min-[64rem]/overview:pt-0">
             <OverviewNumber label="持仓成本" value={<OverviewValue visible={showNumbers}><Money value={summary.cost} /></OverviewValue>} detail="仅含已确认持仓" />
-            <OverviewNumber label={holdingGainLabel(summary.unvaluedCount)} value={<OverviewValue visible={showNumbers}><Money value={summary.holdingPnl} signed className={summary.holdingPnl != null && summary.holdingPnl < 0 ? "!text-[#ffc3b8]" : "!text-[#b4e6c7]"} /></OverviewValue>} />
+            <OverviewNumber label={holdingGainLabel(summary.unvaluedCount)} detail={showNumbers ? returnRateLabel(summary.cost, summary.holdingPnl, summary.unvaluedCount) : "收益率已隐藏"} value={<OverviewValue visible={showNumbers}><Money value={summary.holdingPnl} signed className={summary.holdingPnl != null && summary.holdingPnl < 0 ? "!text-[#ffc3b8]" : "!text-[#b4e6c7]"} /></OverviewValue>} />
             <OverviewNumber label={showNumbers ? incomeLabel(summary.incomeDate) : "单日收益"}
               detail={showNumbers && summary.incomeFundCount < summary.fundCount ? `计入该日 ${summary.incomeFundCount} 只基金` : undefined}
               value={<OverviewValue visible={showNumbers}><Money value={summary.today} signed className={summary.today != null && summary.today < 0 ? "!text-[#ffc3b8]" : "!text-[#b4e6c7]"} /></OverviewValue>} />
@@ -227,7 +233,7 @@ function HoldingCard({ group, fundOptions, fundManagers, syncError }: { group: H
       </div>
       <div className="grid w-full min-w-0 grid-cols-2 gap-x-5 gap-y-2 sm:gap-x-8 lg:w-[510px] lg:shrink-0 lg:grid-cols-[repeat(3,minmax(0,1fr))]">
         <CardMetric label={group.unvaluedCount ? "已估值资产" : "资产合计"} value={<Money value={marketValueIncludingPending(group.marketValue, group.pendingCash)} />} />
-        <CardMetric label={holdingGainLabel(group.unvaluedCount)} value={<Money value={group.holdingPnl} signed />} />
+        <CardMetric label={holdingGainLabel(group.unvaluedCount)} detail={returnRateLabel(group.cost, group.holdingPnl, group.unvaluedCount)} value={<Money value={group.holdingPnl} signed />} />
         <CardMetric label={incomeLabel(group.incomeDate)} value={<Money value={group.today} signed />} />
       </div>
       <ChevronDown className="absolute right-5 top-6 size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180 lg:static" aria-hidden="true" />
@@ -256,12 +262,12 @@ function ChannelSummary({ channel, group, fundOptions, fundManagers }: { channel
     </div>
     <div className="hidden space-y-1 pr-3 text-sm @min-[52rem]/channels:block"><p className="font-semibold"><Money value={marketValueIncludingPending(channel.marketValue, channel.pendingCash)} /></p><p className="text-xs text-muted-foreground">已确认 <Money value={channel.marketValue} /></p><p className="text-xs text-muted-foreground">待确认 <Money value={channel.pendingCash} /></p></div>
     <div className="hidden space-y-1 pr-3 text-sm @min-[52rem]/channels:block"><p><Money value={channel.unitCost} fractionDigits={4} /></p><p className="text-xs text-muted-foreground"><Qty value={channel.shares} /> 份</p><p className="text-xs text-muted-foreground">成本 <Money value={channel.cost} /></p></div>
-    <div className="hidden space-y-1 pr-3 text-sm @min-[52rem]/channels:block"><p><Money value={channel.holdingPnl} signed /></p><p className="text-xs text-muted-foreground">{holdingGainLabel(channel.unvaluedCount)}</p><p className="text-xs text-muted-foreground">{incomeLabel(fundIncomeDate(channel.navAsOf, group.isQdii))}</p><p><Money value={channel.today} signed className="text-xs" /></p></div>
+    <div className="hidden space-y-1 pr-3 text-sm @min-[52rem]/channels:block"><p><Money value={channel.holdingPnl} signed /></p><p className="text-xs text-muted-foreground">{holdingGainLabel(channel.unvaluedCount)}</p><p className="text-xs text-muted-foreground">{returnRateLabel(channel.cost, channel.holdingPnl, channel.unvaluedCount)}</p><p className="text-xs text-muted-foreground">{incomeLabel(fundIncomeDate(channel.navAsOf, group.isQdii))}</p><p><Money value={channel.today} signed className="text-xs" /></p></div>
     <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-4 py-4 @min-[52rem]/channels:hidden">
       <CardMetric label="持仓单价" value={<Money value={channel.unitCost} fractionDigits={4} />} />
       <CardMetric label="持有份额" value={<Qty value={channel.shares} />} />
       <CardMetric label="持仓成本" value={<Money value={channel.cost} />} />
-      <CardMetric label={holdingGainLabel(channel.unvaluedCount)} value={<Money value={channel.holdingPnl} signed />} />
+      <CardMetric label={holdingGainLabel(channel.unvaluedCount)} detail={returnRateLabel(channel.cost, channel.holdingPnl, channel.unvaluedCount)} value={<Money value={channel.holdingPnl} signed />} />
       <CardMetric label="已确认市值" value={<Money value={channel.marketValue} />} />
       <CardMetric label={incomeLabel(fundIncomeDate(channel.navAsOf, group.isQdii))} value={<Money value={channel.today} signed />} />
     </div>
@@ -278,9 +284,10 @@ function ChannelActions({ channel, fundOptions, fundManagers }: { channel: Holdi
   return <div className="flex flex-wrap justify-end gap-1">{editable.map((position) => <span key={position.id} className="inline-flex items-center gap-1"><PositionForm initial={position} fundOptions={fundOptions} fundManagers={fundManagers} /><DeletePositionButton id={position.id} isDcaExecution={false} /></span>)}</div>;
 }
 
-function CardMetric({ label, value }: { label: string; value: React.ReactNode }) {
+function CardMetric({ label, value, detail }: { label: string; value: React.ReactNode; detail?: string }) {
   return <div className="min-w-0">
     <p className="whitespace-nowrap text-[11px] text-muted-foreground">{label}</p>
     <p className="mt-1 truncate text-sm font-semibold tabular-nums sm:text-base">{value}</p>
+    {detail ? <p className="mt-0.5 truncate text-[10px] text-muted-foreground" title={detail}>{detail}</p> : null}
   </div>;
 }
