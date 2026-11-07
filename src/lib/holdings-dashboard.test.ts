@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PositionDetail } from "@/server/ledger";
-import { filterHoldingPositions, fundIncomeDate, groupHoldingChannels, groupNasdaqHoldings, isQdiiFund, marketValueIncludingPending, sortHoldingGroups, summarizeNasdaqHoldings } from "./holdings-dashboard";
+import { filterHoldingPositions, fundIncomeDate, groupHoldingChannels, groupNasdaqHoldings, holdingGainLabel, isQdiiFund, marketValueIncludingPending, sortHoldingGroups, summarizeNasdaqHoldings } from "./holdings-dashboard";
 
 function row(input: Partial<PositionDetail> & Pick<PositionDetail, "id" | "symbol" | "status">): PositionDetail {
   return {
@@ -14,6 +14,10 @@ function row(input: Partial<PositionDetail> & Pick<PositionDetail, "id" | "symbo
 }
 
 describe("持仓管理汇总", () => {
+  it("部分持仓缺净值时明确标出收益只覆盖已估值部分", () => {
+    expect(holdingGainLabel(0)).toBe("持有收益");
+    expect(holdingGainLabel(1)).toBe("已估值部分收益");
+  });
   it("组合单日收益按展示日期归集，不混加不同日期的收益", () => {
     const groups = groupNasdaqHoldings([
       row({ id: 1, symbol: "021778", status: "settled", navAsOf: "2026-10-08", today: 242.18 }),

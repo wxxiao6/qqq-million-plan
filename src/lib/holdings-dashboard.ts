@@ -86,7 +86,12 @@ export type HoldingChannelGroup = {
   today: number | null;
   nav: number | null;
   navAsOf: string | null;
+  unvaluedCount: number;
 };
+
+export function holdingGainLabel(unvaluedCount: number) {
+  return unvaluedCount > 0 ? "已估值部分收益" : "持有收益";
+}
 
 /** 展开基金时按销售渠道汇总实际持有；在途记录保留在对应渠道下。 */
 export function groupHoldingChannels(positions: PositionDetail[]): HoldingChannelGroup[] {
@@ -122,6 +127,7 @@ export function groupHoldingChannels(positions: PositionDetail[]): HoldingChanne
       today: dayValued.length ? sumMoney(dayValued.map((row) => row.today!)) : null,
       nav: navs.length > 0 && navs.every((value) => value === navs[0]) ? navs[0] : null,
       navAsOf: navDates.length > 0 && navDates.every((value) => value === navDates[0]) ? navDates[0] : null,
+      unvaluedCount: settledPositions.length - valued.length,
     };
   });
 }
