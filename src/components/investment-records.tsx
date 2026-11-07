@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { accountLabel } from "@/components/labels";
@@ -22,8 +22,32 @@ import type { PositionDetail } from "@/server/ledger";
 import type { DcaImportBatchSummary } from "@/server/ledger/import-batches";
 
 type StatusFilter = "all" | PositionDetail["status"];
+type RecordFilters = { status: StatusFilter; account: string; month: string; importBatch: string | null };
 type CsvPreviewState = DcaTransactionPreview | { ok: false; error: string };
 const DCA_TRANSACTION_CSV_HEADER = DCA_TRANSACTION_FIELDS.join(",");
+const DEFAULT_RECORD_FILTERS: RecordFilters = { status: "all", account: "all", month: "all", importBatch: null };
+
+export function readInvestmentRecordFilters(search: string): RecordFilters {
+  const params = new URLSearchParams(search);
+  const status = params.get("status");
+  return {
+    status: status === "pending" || status === "settled" || status === "failed" || status === "cancelled" ? status : "all",
+    account: params.get("account") || "all",
+    month: params.get("month") || "all",
+    importBatch: params.get("batch") || null,
+  };
+}
+
+export function investmentRecordFilterUrl(filters: RecordFilters, current = "") {
+  const params = new URLSearchParams(current);
+  for (const key of ["status", "account", "month", "batch"]) params.delete(key);
+  if (filters.status !== "all") params.set("status", filters.status);
+  if (filters.account !== "all") params.set("account", filters.account);
+  if (filters.month !== "all") params.set("month", filters.month);
+  if (filters.importBatch) params.set("batch", filters.importBatch);
+  const query = params.toString();
+  return `/records${query ? `?${query}` : ""}`;
+}
 
 function mappingStorage(): Storage | null {
   try { return window.localStorage; } catch { return null; }
@@ -46,10 +70,18 @@ function statusLabel(status: PositionDetail["status"]) {
 }
 
 export function InvestmentRecords({ positions, names, managers = {}, importBatches = [] }: { positions: PositionDetail[]; names: Record<string, string>; managers?: Record<string, string>; importBatches?: DcaImportBatchSummary[] }) {
-  const [status, setStatus] = useState<StatusFilter>("all");
-  const [account, setAccount] = useState("all");
-  const [month, setMonth] = useState("all");
-  const [importBatch, setImportBatch] = useState<string | null>(null);
+  const [filters, setFilters] = useState<RecordFilters>(DEFAULT_RECORD_FILTERS);
+  useEffect(() => {
+    const restore = () => setFilters(readInvestmentRecordFilters(window.location.search));
+    restore();
+    window.addEventListener("popstate", restore);
+    return () => window.removeEventListener("popstate", restore);
+  }, []);
+  function updateFilters(next: RecordFilters) {
+    setFilters(next);
+    window.history.pushState({}, "", investmentRecordFilterUrl(next, window.location.search));
+  }
+  const { status, account, month, importBatch } = filters;
   const months = useMemo(() => [...new Set(positions.map((row) => (row.executionOn ?? row.recordedOn)?.slice(0, 7)).filter((value): value is string => Boolean(value)))].sort().reverse(), [positions]);
   const accounts = useMemo(() => [...new Set(positions.map((row) => row.account))].sort(), [positions]);
   const visible = useMemo(() => positions.filter((row) => (status === "all" || row.status === status) && (account === "all" || row.account === account) && (month === "all" || (row.executionOn ?? row.recordedOn)?.startsWith(month)) && (importBatch == null || row.dcaImportBatchId === importBatch))
@@ -63,13 +95,13 @@ export function InvestmentRecords({ positions, names, managers = {}, importBatch
       <Card className="rounded-xl p-5"><p className="text-sm text-muted-foreground">待确认扣款</p><p className="mt-2 text-2xl font-semibold"><Money value={pending}/></p></Card>
       <Card className="rounded-xl p-5"><p className="text-sm text-muted-foreground">已确认扣款</p><p className="mt-2 text-2xl font-semibold"><Money value={confirmed}/></p></Card>
     </div>
-    {importBatches.length ? <section className="section-band" aria-label="最近导入批次"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">最近导入批次</h2><p className="mt-1 text-sm text-muted-foreground">保留核对结果摘要，不保存原始文件或文件名。</p></div>{importBatch ? <Button type="button" variant="outline" size="sm" onClick={() => setImportBatch(null)}>清除批次筛选</Button> : null}</div><div className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">{importBatches.map((batch) => <article key={batch.id} className={`rounded-xl border p-4 ${importBatch === batch.id ? "border-copper bg-copper/5" : "border-border"}`}><div className="flex items-center justify-between gap-3"><p className="font-medium">{batch.sourceKind === "file" ? "文件导入" : "手动粘贴"}</p><time className="text-xs text-muted-foreground">{new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short" }).format(new Date(batch.importedAt))}</time></div><p className="mt-2 text-sm text-muted-foreground">共 {batch.totalRows} 行 · 更新 {batch.updatedRows} · 重复 {batch.duplicateRows}</p><p className="mt-1 text-xs text-muted-foreground">待核查 {batch.conflictRows} · 未匹配 {batch.unmatchedRows} · 格式错误 {batch.errorRows}</p><Button type="button" variant="link" size="sm" className="mt-2 h-auto px-0" disabled={!batch.linkedRows} onClick={() => { setImportBatch(batch.id); setStatus("all"); setAccount("all"); setMonth("all"); }}>查看本批 {batch.linkedRows} 笔已更新记录</Button></article>)}</div></section> : null}
+    {importBatches.length ? <section className="section-band" aria-label="最近导入批次"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">最近导入批次</h2><p className="mt-1 text-sm text-muted-foreground">保留核对结果摘要，不保存原始文件或文件名。</p></div>{importBatch ? <Button type="button" variant="outline" size="sm" onClick={() => updateFilters({ ...filters, importBatch: null })}>清除批次筛选</Button> : null}</div><div className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">{importBatches.map((batch) => <article key={batch.id} className={`rounded-xl border p-4 ${importBatch === batch.id ? "border-copper bg-copper/5" : "border-border"}`}><div className="flex items-center justify-between gap-3"><p className="font-medium">{batch.sourceKind === "file" ? "文件导入" : "手动粘贴"}</p><time className="text-xs text-muted-foreground">{new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short" }).format(new Date(batch.importedAt))}</time></div><p className="mt-2 text-sm text-muted-foreground">共 {batch.totalRows} 行 · 更新 {batch.updatedRows} · 重复 {batch.duplicateRows}</p><p className="mt-1 text-xs text-muted-foreground">待核查 {batch.conflictRows} · 未匹配 {batch.unmatchedRows} · 格式错误 {batch.errorRows}</p><Button type="button" variant="link" size="sm" className="mt-2 h-auto px-0" disabled={!batch.linkedRows} onClick={() => updateFilters({ status: "all", account: "all", month: "all", importBatch: batch.id })}>查看本批 {batch.linkedRows} 笔已更新记录</Button></article>)}</div></section> : null}
     <section className="section-band" aria-label="投资记录">
       <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">全部投资记录</h2><p className="mt-1 text-sm text-muted-foreground">按申购日期倒序排列；待确认记录需对照购买平台核实。</p></div><Link href="/holdings/manage" className="text-sm font-medium text-copper">查看持仓收益 →</Link></div>
       <div className="mt-5 grid grid-cols-3 gap-3 border-b border-border pb-4">
-        <label className="grid gap-1.5 text-xs text-muted-foreground">记录状态<select aria-label="记录状态筛选" value={status} onChange={(event) => setStatus(event.target.value as StatusFilter)} className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground">{([["all", "全部状态"], ["pending", "待确认"], ["settled", "已确认"], ["failed", "申购失败"], ["cancelled", "已撤单"]] as const).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
-        <label className="grid gap-1.5 text-xs text-muted-foreground">购买平台<select aria-label="购买平台筛选" value={account} onChange={(event) => setAccount(event.target.value)} className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground"><option value="all">全部平台</option>{accounts.map((value) => <option key={value} value={value}>{accountLabel(value)}</option>)}</select></label>
-        <label className="grid gap-1.5 text-xs text-muted-foreground">申购月份<select aria-label="申购月份筛选" value={month} onChange={(event) => setMonth(event.target.value)} className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground"><option value="all">全部月份</option>{months.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
+        <label className="grid gap-1.5 text-xs text-muted-foreground">记录状态<select aria-label="记录状态筛选" value={status} onChange={(event) => updateFilters({ ...filters, status: event.target.value as StatusFilter })} className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground">{([["all", "全部状态"], ["pending", "待确认"], ["settled", "已确认"], ["failed", "申购失败"], ["cancelled", "已撤单"]] as const).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label className="grid gap-1.5 text-xs text-muted-foreground">购买平台<select aria-label="购买平台筛选" value={account} onChange={(event) => updateFilters({ ...filters, account: event.target.value })} className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground"><option value="all">全部平台</option>{accounts.map((value) => <option key={value} value={value}>{accountLabel(value)}</option>)}</select></label>
+        <label className="grid gap-1.5 text-xs text-muted-foreground">申购月份<select aria-label="申购月份筛选" value={month} onChange={(event) => updateFilters({ ...filters, month: event.target.value })} className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground"><option value="all">全部月份</option>{months.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
       </div>
       <p className="py-3 text-xs text-muted-foreground">显示 {visible.length} 笔 · 待确认 <Money value={pending}/> · 已确认扣款 <Money value={confirmed}/></p>
       <div className="overflow-x-auto"><table className="w-full min-w-[1000px] border-collapse text-sm"><thead><tr className="text-left text-xs text-muted-foreground">{["申购 / 录入日期", "基金", "购买平台", "状态", "扣款 / 手续费", "确认份额 / 成本", "操作"].map((item) => <th key={item} className="border-b border-border px-3 py-3 font-medium">{item}</th>)}</tr></thead>

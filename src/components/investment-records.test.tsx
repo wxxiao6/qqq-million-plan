@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { InvestmentRecords, isPurchaseTransaction, summarizeInvestmentTransactions } from "./investment-records";
+import { InvestmentRecords, investmentRecordFilterUrl, isPurchaseTransaction, readInvestmentRecordFilters, summarizeInvestmentTransactions } from "./investment-records";
 import type { PositionDetail } from "@/server/ledger";
 
 vi.mock("next/link", () => ({ default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props}>{children}</a> }));
@@ -18,6 +18,17 @@ const row = (override: Partial<PositionDetail> = {}) => ({
 }) as PositionDetail;
 
 describe("投资记录页", () => {
+  it("把记录筛选编码进可分享链接，并保留其他查询参数", () => {
+    const filters = readInvestmentRecordFilters("?status=pending&account=jd&month=2026-11&batch=batch-7&tab=keep");
+    expect(filters).toEqual({ status: "pending", account: "jd", month: "2026-11", importBatch: "batch-7" });
+    expect(investmentRecordFilterUrl(filters, "?tab=keep&range=180")).toBe("/records?tab=keep&range=180&status=pending&account=jd&month=2026-11&batch=batch-7");
+  });
+
+  it("忽略未知状态并移除全部默认筛选", () => {
+    expect(readInvestmentRecordFilters("?status=unknown&account=&month=all")).toEqual({ status: "all", account: "all", month: "all", importBatch: null });
+    expect(investmentRecordFilterUrl({ status: "all", account: "all", month: "all", importBatch: null }, "?status=pending")).toBe("/records");
+  });
+
   it("按平台、月份和状态提供可理解的账本字段", () => {
     const html = renderToStaticMarkup(<InvestmentRecords positions={[row()]} names={{ "016452": "南方纳指"}}/>);
     expect(html).toContain("全部投资记录");
