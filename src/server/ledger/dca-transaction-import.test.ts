@@ -78,4 +78,24 @@ describe("定投流水批量核对", () => {
       } finally { cloud.close(); }
     } finally { vi.useRealTimers(); }
   });
+
+  it("忽略所有者与计划所属用户不一致的待确认记录", async () => {
+    const db = isolated.db;
+    db.prepare("INSERT INTO users(id,email,password_hash,role,created_at) VALUES('owner','owner@example.com','test','admin','2026-11-01'),('other','other@example.com','test','member','2026-11-01')").run();
+    const { upsertDcaPlan } = await import("../dca");
+    const { createPendingSubscription } = await import("./pending");
+    const plan = upsertDcaPlan({ symbol: "016452", shareClass: "A", channelKind: "agency", account: "jd", amount: 10, frequency: "daily", startDate: "2026-11-07" }, { importPastPending: false }, "owner");
+    if (!plan.ok) throw new Error(plan.error);
+    const pending = createPendingSubscription({ userId: "owner", symbol: "016452", account: "jd", dcaPlanId: plan.id, executionOn: "2026-11-07", cutoffPeriod: "before_15", cashDebited: 10, feeAmount: 0 });
+    if (!pending.ok) throw new Error(pending.error);
+    db.prepare("UPDATE positions SET user_id='other' WHERE id=?").run(pending.id);
+    const csv = "account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\njd,016452,2026-11-07,10,0,9,2026-11-09,2026-11-10,before_15";
+    const local = previewDcaTransactions(csv, "owner");
+    const cloud = binding(db);
+    expect("ok" in local ? local : local.counts).toMatchObject({ matched: 0, unmatched: 1 });
+    expect(await previewDcaTransactionsD1(cloud, csv, "owner")).toEqual(local);
+    expect(importDcaTransactions(csv, "owner")).toMatchObject({ ok: false });
+    expect(await importDcaTransactionsD1(cloud, csv, "owner")).toMatchObject({ ok: false });
+    expect(db.prepare("SELECT user_id,status,shares FROM positions WHERE id=?").get(pending.id)).toEqual({ user_id: "other", status: "pending", shares: null });
+  });
 });
