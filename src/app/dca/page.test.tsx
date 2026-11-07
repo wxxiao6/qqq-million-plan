@@ -3,14 +3,15 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const data = vi.hoisted(() => ({
   db: {},
+  aside: null as unknown,
   board: { plans: [{ id: 7, status: "active", nextDebitDate: "2026-11-02" }], candidates: [], emptyUniverse: false },
   records: [{ id: 42, planId: 7, status: "pending" }],
   managers: { "008971": "大成基金" },
 }));
 
 vi.mock("@/components/dca/dca-dashboard", () => ({ DcaDashboard: vi.fn(() => null) }));
-vi.mock("@/components/holdings/dca-forms", () => ({ DcaPlanForm: () => null }));
-vi.mock("@/components/region", () => ({ PageHeader: () => null }));
+vi.mock("@/components/holdings/dca-forms", () => ({ DcaPlanForm: vi.fn(() => null) }));
+vi.mock("@/components/region", () => ({ PageHeader: (props: { aside?: unknown }) => { data.aside = props.aside ?? null; return null; } }));
 vi.mock("@/server/auth/context", () => ({ getCurrentUser: vi.fn(async () => ({ id: "test-user" })) }));
 vi.mock("@/server/dca", () => ({ getDcaBoard: vi.fn(() => data.board), listDcaExecutionHistory: vi.fn(() => data.records) }));
 vi.mock("@/server/ledger", () => ({ listNasdaqHoldingManagers: vi.fn(() => data.managers) }));
@@ -56,6 +57,9 @@ it("opens the requested fund and account filter from the quota radar", async () 
   expect(vi.mocked(DcaDashboard).mock.lastCall?.[0]).toMatchObject({
     initialSymbol: "012920", initialChannel: "agency", initialAccount: "jd",
   });
+  expect(data.aside).toMatchObject({ props: {
+    defaultSymbol: "012920", defaultChannelKind: "agency", defaultAccount: "jd",
+  } });
 });
 
 it("restores a selected plan status from a copied URL", async () => {

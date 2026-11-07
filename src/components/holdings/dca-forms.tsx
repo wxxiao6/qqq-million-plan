@@ -38,7 +38,6 @@ import {
   dcaChannelWarning,
   dcaChannelWarningLabel,
   defaultDcaAccount,
-  isLegalDcaAccount,
   type DcaAccount,
   type DcaChannelKind,
   type DcaFeeKind,
@@ -49,6 +48,7 @@ import {
 } from "@/lib/dca";
 import { beijingTodayISO, todayISO } from "@/lib/format";
 import { previewDcaCreation, validateDcaCreation, type DcaCreationMode } from "@/lib/dca-creation";
+import { resolveDcaFormDefaults } from "@/lib/dca-form-defaults";
 import { Money } from "@/components/money";
 import { notifySaved } from "@/lib/notify";
 import {
@@ -59,10 +59,6 @@ import {
   saveDcaExecution,
   saveDcaPlan,
 } from "@/server/dca/actions";
-
-function shareKey(symbol: string, shareClass: string) {
-  return `${symbol}:${shareClass}`;
-}
 
 const DCA_PLAN_DRAFT_KEY = "dca-plan-form-draft:v1";
 
@@ -103,22 +99,8 @@ function isDcaFrequency(value: unknown): value is DcaFrequency {
   return typeof value === "string" && DCA_FREQUENCIES.includes(value as DcaFrequency);
 }
 
-function isDcaChannelKind(value: unknown): value is DcaChannelKind {
-  return value === "agency" || value === "direct";
-}
-
 function isDcaFeeKind(value: unknown): value is DcaFeeKind | "none" {
   return value === "none" || value === "rate" || value === "fixed";
-}
-
-function accountForPlan(
-  plan: DcaPlanView | undefined,
-  channelKind: DcaChannelKind,
-): DcaAccount {
-  if (plan?.account && isLegalDcaAccount(channelKind, plan.account)) {
-    return plan.account as DcaAccount;
-  }
-  return defaultDcaAccount(channelKind);
 }
 
 export function DcaPlanForm({
@@ -129,6 +111,9 @@ export function DcaPlanForm({
   prominent = false,
   managers = {},
   existingPlans = [],
+  defaultChannelKind,
+  defaultAccount,
+  defaultSymbol,
 }: {
   candidates: DcaShareCandidate[];
   emptyUniverse: boolean;
@@ -137,6 +122,9 @@ export function DcaPlanForm({
   prominent?: boolean;
   managers?: Record<string, string>;
   existingPlans?: DcaPlanView[];
+  defaultChannelKind?: DcaChannelKind;
+  defaultAccount?: DcaAccount;
+  defaultSymbol?: string;
 }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
@@ -147,15 +135,12 @@ export function DcaPlanForm({
   const [confirmedPreview, setConfirmedPreview] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const today = beijingTodayISO();
+  const creationDefaults = resolveDcaFormDefaults({ candidates, plan: initial, defaultChannelKind, defaultAccount, defaultSymbol });
   const [channelKind, setChannelKind] = useState<DcaChannelKind>(
-    initial?.channelKind ?? "agency",
+    creationDefaults.channelKind,
   );
-  const [share, setShare] = useState(
-    initial ? shareKey(initial.symbol, initial.shareClass) : "",
-  );
-  const [account, setAccount] = useState<DcaAccount>(
-    accountForPlan(initial, initial?.channelKind ?? "agency"),
-  );
+  const [share, setShare] = useState(creationDefaults.share);
+  const [account, setAccount] = useState<DcaAccount>(creationDefaults.account);
   const [frequency, setFrequency] = useState<DcaFrequency>(
     initial?.frequency ?? "weekly",
   );
@@ -230,10 +215,12 @@ export function DcaPlanForm({
 
   function resetFromInitial() {
     const draft = initial ? null : readDraft<DcaPlanDraft>(DCA_PLAN_DRAFT_KEY);
-    const channel = initial?.channelKind ?? (isDcaChannelKind(draft?.channelKind) ? draft.channelKind : "agency");
+    const defaults = resolveDcaFormDefaults({ candidates, plan: initial, defaultChannelKind, defaultAccount, defaultSymbol,
+      draftChannelKind: draft?.channelKind, draftAccount: draft?.account });
+    const channel = defaults.channelKind;
     setChannelKind(channel);
-    setShare(initial ? shareKey(initial.symbol, initial.shareClass) : "");
-    setAccount(initial ? accountForPlan(initial, channel) : draft?.account && isLegalDcaAccount(channel, draft.account) ? draft.account : defaultDcaAccount(channel));
+    setShare(defaults.share);
+    setAccount(defaults.account);
     setFrequency(initial?.frequency ?? (isDcaFrequency(draft?.frequency) ? draft.frequency : "weekly"));
     setWeekday(initial ? String(initial.weekday ?? 3) : typeof draft?.weekday === "string" ? draft.weekday : "3");
     setMonthDay(initial ? String(initial.monthDay ?? 8) : typeof draft?.monthDay === "string" ? draft.monthDay : "8");
