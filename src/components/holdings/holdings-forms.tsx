@@ -27,7 +27,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
-import { formatMoney, formatQty, todayISO } from "@/lib/format";
+import { beijingTodayISO, formatMoney, formatQty, todayISO } from "@/lib/format";
 import { createHoldingDraft, editHoldingDraft, holdingDraftInput, resolveHoldingNumbers } from "@/lib/holding-input";
 import { notifySaved } from "@/lib/notify";
 import {
@@ -69,6 +69,7 @@ export function PositionForm({
     status: string;
     note: string | null;
     exposure?: Exposure;
+    tDate?: string | null;
   };
 }) {
   const router = useRouter();
@@ -122,6 +123,7 @@ export function PositionForm({
     try {
       const result = await savePosition({
         id: initial?.id,
+        asOf: String(data.get("asOf") ?? ""),
         account: (channel === "direct" ? "gf_direct" : account) as AccountKey,
         exposure: initial?.exposure ?? exposure,
         symbol,
@@ -217,8 +219,14 @@ export function PositionForm({
               <a href="/dca" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-copper underline underline-offset-4">核对定投记录<ArrowRight className="size-3" /></a>
             </div> : null}
           </section>
+          <section className="grid gap-2" aria-labelledby={`${formId}-asof-title`}>
+            <EntrySectionTitle id={`${formId}-asof-title`} number="03" title={initial?.tDate ? "这笔申购记录日期" : "这份持仓数据截至哪天"} />
+            <Label htmlFor={`${formId}-asof`}>{initial?.tDate ? "记录日期" : "持仓统计日期"}</Label>
+            <Input id={`${formId}-asof`} name="asOf" type="date" max={beijingTodayISO()} defaultValue={initial?.tDate ?? beijingTodayISO()} required />
+            <p className="text-xs leading-relaxed text-muted-foreground">{initial?.tDate ? `收益仍从已确认 T 日 ${initial.tDate} 起算；此日期用于记录日期，不会把修正后的份额算作新增本金。` : "这是该平台该基金的当前总持仓快照。修改会覆盖当前总额；收益历史从此日期起算，不会把总持仓重复当成新申购。"}</p>
+          </section>
           <section className="grid gap-3" aria-labelledby={`${formId}-amounts-title`}>
-            <EntrySectionTitle id={`${formId}-amounts-title`} number="03" title="填写持仓" />
+            <EntrySectionTitle id={`${formId}-amounts-title`} number="04" title="填写持仓" />
             <div className="grid gap-2">
               <Label htmlFor={`${formId}-entry-mode`} className="text-xs text-muted-foreground">选择手头已有的数据</Label>
               <Select value={entryMode} onValueChange={(value) => changeEntryMode(value as EntryMode)} disabled={pending}>

@@ -46,6 +46,27 @@ describe("动态仓资产类型", () => {
     ]);
   });
 
+  it("更新总持仓时保存统计日期，且不能跨用户改写持仓", async () => {
+    const { getDb } = await import("@/server/db");
+    const { beijingTodayISO } = await import("@/lib/format");
+    const { savePosition } = await import("@/server/ledger/actions");
+    const db = getDb();
+    db.prepare("INSERT OR IGNORE INTO users(id,email,password_hash,role,created_at) VALUES('other-owner','other@example.com','test','member','2026-11-01')").run();
+    const today = beijingTodayISO();
+    const prior = new Date(`${today}T00:00:00Z`);
+    prior.setUTCDate(prior.getUTCDate() - 1);
+    const asOf = prior.toISOString().slice(0, 10);
+    expect(await savePosition({ account: "alipay", symbol: "016452", shares: 10, cost: 20, status: "settled", asOf })).toEqual({ ok: true });
+    const own = db.prepare("SELECT id FROM positions WHERE user_id='test-owner' AND symbol='016452'").get() as { id: number };
+    expect(db.prepare("SELECT recorded_on FROM positions WHERE id=?").get(own.id)).toEqual({ recorded_on: asOf });
+    expect(await savePosition({ account: "alipay", symbol: "016452", shares: 10, cost: 20, status: "settled", asOf: "2999-01-01" })).toEqual({ ok: false, error: "持仓统计日期不能晚于今天" });
+    db.prepare(`INSERT INTO positions(user_id,account,exposure,symbol,shares,cost,status,recorded_on,updated_at)
+      VALUES('other-owner','alipay','nasdaq','016452',10,20,'settled',?,'2026-11-01')`).run(asOf);
+    const other = db.prepare("SELECT id FROM positions WHERE user_id='other-owner' AND symbol='016452'").get() as { id: number };
+    expect(await savePosition({ id: other.id, account: "alipay", symbol: "016452", shares: 99, cost: 999, status: "settled" })).toMatchObject({ ok: false, error: "找不到持仓" });
+    expect(db.prepare("SELECT shares,cost FROM positions WHERE id=?").get(other.id)).toEqual({ shares: 10, cost: 20 });
+  });
+
   beforeEach(async () => {
     vi.resetModules();
     const { getDb } = await import("@/server/db");

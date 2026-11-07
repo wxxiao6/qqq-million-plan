@@ -23,7 +23,7 @@ export default async function HomePage() {
   if (process.env.CLOUDFLARE_RUNTIME === "1") {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     const db = (getCloudflareContext().env as unknown as { DB: ReconcileD1 & ReadD1 }).DB;
-    data = await readHoldingsManagementD1(db, user.id);
+    data = await readHoldingsManagementD1(db, user.id, false);
   } else {
     const positions = listPositionDetails(user.id).filter((position) => position.exposure === "nasdaq" || position.exposure === "fund");
     const funds = getDb().prepare(HOLDING_FUNDS_SQL).all() as Array<{ code: string; name: string; manager: string | null; fundType: string | null; isNasdaq: number }>;
@@ -35,6 +35,7 @@ export default async function HomePage() {
     data = {
       positions, names, managers: dcaFundManagers, syncErrors: {}, pendingNames: {}, plans,
       records: listDcaExecutionHistory(user.id).filter((record) => planIds.has(record.planId)),
+      performanceHistory: [],
       qdiiFunds: Object.fromEntries(funds.map((fund) => [fund.code, isQdiiFund(fund.name, fund.fundType, Boolean(fund.isNasdaq))])),
       fundCategories: Object.fromEntries(funds.map((fund) => [fund.code, classifyHoldingFund(fund.name, fund.fundType, Boolean(fund.isNasdaq))])),
     };

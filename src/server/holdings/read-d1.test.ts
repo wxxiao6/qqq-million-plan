@@ -43,6 +43,7 @@ describe("D1 holdings page read", () => {
           ('owner','alipay','fund','999993',100,800,'settled','2026-10-01','2026-10-01'),
           ('other-user','jd','nasdaq','999991',99,999,'settled','2026-10-01','2026-10-01')`).run();
       db.prepare(`INSERT INTO nav_snapshots (symbol,as_of,nav,source) VALUES ('016452','2026-10-01',10,'auto'),('016452','2026-10-02',11,'auto')`).run();
+      db.prepare(`INSERT INTO nav_snapshots (symbol,as_of,nav,source) VALUES ('008986','2026-10-02',8,'auto'),('999991','2026-10-02',9,'auto')`).run();
       db.pragma("journal_mode = DELETE");
       const cloud = new Database(db.serialize());
       const result = await readHoldingsManagementD1(binding(cloud), "owner");
@@ -61,6 +62,9 @@ describe("D1 holdings page read", () => {
       expect(result.managers).toEqual({ ...ledger.listNasdaqHoldingManagers(), "008986": "广发基金" });
       expect(result.plans).toEqual(listDcaPlans("owner"));
       expect(result.records).toEqual(listDcaExecutionHistory("owner").filter((record) => new Set(result.plans.map((plan) => plan.id)).has(record.planId)));
+      const performanceHistory = db.prepare(ledger.HOLDINGS_PERFORMANCE_HISTORY_SQL).all("2026-10-02", "owner");
+      expect(result.performanceHistory).toEqual(performanceHistory);
+      expect(result.performanceHistory.some((row) => row.symbol === "999991")).toBe(false);
       expect(result.positions.some((position) => position.symbol === "999991")).toBe(false);
       cloud.close();
     } finally { vi.useRealTimers(); }

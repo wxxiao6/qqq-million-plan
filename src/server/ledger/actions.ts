@@ -6,7 +6,7 @@ import { requireUser } from "@/server/auth/context";
 import { revalidatePath } from "next/cache";
 import { roundMoney } from "@/lib/decimal";
 import { resolveHoldingNumbers } from "@/lib/holding-input";
-import { isISODate, todayISO } from "@/lib/format";
+import { beijingTodayISO, isISODate, todayISO } from "@/lib/format";
 import { getDb } from "../db";
 import { createPendingSubscription, resolvePendingSubscription, type PendingInput } from "./pending";
 import {
@@ -87,8 +87,8 @@ async function cloudWriteWithSnapshot(sql: string, values: (string | number | nu
   } catch { return { ok: false, error: "保存失败，请刷新后重试" }; }
 }
 
-function duplicateNasdaqHoldingMessage(db: ReturnType<typeof getDb>, account: string, symbol: string): string | null {
-  const rows = db.prepare("SELECT status FROM positions WHERE exposure IN ('nasdaq','fund') AND account = ? AND symbol = ? AND dca_plan_id IS NULL AND status IN ('pending', 'settled')").all(account, symbol) as { status: string }[];
+function duplicateNasdaqHoldingMessage(db: ReturnType<typeof getDb>, account: string, symbol: string, userId: string): string | null {
+  const rows = db.prepare("SELECT status FROM positions WHERE user_id=? AND exposure IN ('nasdaq','fund') AND account = ? AND symbol = ? AND dca_plan_id IS NULL AND status IN ('pending', 'settled')").all(userId, account, symbol) as { status: string }[];
   if (!rows.length) return null;
   if (rows.some((row) => row.status === "settled")) return "该购买平台已有此基金的持仓，请在持仓管理中编辑已有持仓";
   return "该购买平台已有此基金的待确认申购，请在持仓管理中处理原有记录";
@@ -96,6 +96,7 @@ function duplicateNasdaqHoldingMessage(db: ReturnType<typeof getDb>, account: st
 
 export async function savePosition(input: {
   id?: number;
+  asOf?: string;
   account: Account;
   exposure?: Exposure;
   symbol: string;
@@ -105,7 +106,11 @@ export async function savePosition(input: {
   status: PositionStatus;
   note?: string;
 }): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
+  const asOf = input.asOf?.trim() || beijingTodayISO();
+  if (!isISODate(asOf)) return { ok: false, error: "持仓统计日期格式须为 YYYY-MM-DD" };
+  if (asOf > beijingTodayISO()) return { ok: false, error: "持仓统计日期不能晚于今天" };
+  input = { ...input, asOf };
   if (["nasdaq", "fund"].includes(input.exposure ?? "nasdaq")) {
     const database = await fundDatabase();
     const fund = await readPersonalFund(database, input.symbol.trim());
@@ -115,7 +120,7 @@ export async function savePosition(input: {
   }
 
   if (process.env.CLOUDFLARE_RUNTIME === "1") {
-    const result = await savePositionD1(await cloudDatabase(), input);
+    const result = await savePositionD1(await cloudDatabase(), input, user.id);
     if (result.ok) invalidateViews();
     return result;
   }
@@ -135,21 +140,21 @@ export async function savePosition(input: {
   try {
     db.transaction(() => {
       const existing = input.id ? db.prepare(
-        "SELECT status, dca_plan_id, account, symbol, exposure FROM positions WHERE id = ?",
-      ).get(input.id) as { status: PositionStatus; dca_plan_id: number | null; account: string; symbol: string; exposure: Exposure } | undefined : undefined;
+        "SELECT status, dca_plan_id, account, symbol, exposure FROM positions WHERE id = ? AND user_id = ?",
+      ).get(input.id, user.id) as { status: PositionStatus; dca_plan_id: number | null; account: string; symbol: string; exposure: Exposure } | undefined : undefined;
       if (input.id && !existing) throw new Error("找不到持仓");
       if (existing && (existing.status !== "settled" || existing.dca_plan_id != null)) throw new Error("请使用待确认处理操作；定投持仓不可在此改写");
       const keyChanged = !existing || existing.account !== input.account || existing.symbol !== symbol || existing.exposure !== exposure;
-      const duplicateMessage = (exposure === "nasdaq" || exposure === "fund") && keyChanged ? duplicateNasdaqHoldingMessage(db, input.account, symbol) : null;
+      const duplicateMessage = (exposure === "nasdaq" || exposure === "fund") && keyChanged ? duplicateNasdaqHoldingMessage(db, input.account, symbol, user.id) : null;
       if (duplicateMessage) throw new Error(duplicateMessage);
       if (input.id) {
         db.prepare(`UPDATE positions SET account = ?, exposure = ?, symbol = ?, shares = ?, cost = ?,
-          status = ?, note = ?, updated_at = ? WHERE id = ?`)
-          .run(input.account, exposure, symbol, shares, cost, input.status, input.note?.trim() || null, now, input.id);
+          status = ?, note = ?, recorded_on = ?, updated_at = ? WHERE id = ? AND user_id = ?`)
+          .run(input.account, exposure, symbol, shares, cost, input.status, input.note?.trim() || null, asOf, now, input.id, user.id);
       } else {
-        db.prepare(`INSERT INTO positions (account, exposure, symbol, shares, cost, status, note, recorded_on, updated_at)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-          .run(input.account, exposure, symbol, shares, cost, input.status, input.note?.trim() || null, todayISO(), now);
+        db.prepare(`INSERT INTO positions (user_id,account,exposure,symbol,shares,cost,status,note,recorded_on,updated_at)
+          VALUES (?,?,?,?,?,?,?,?,?,?)`)
+          .run(user.id, input.account, exposure, symbol, shares, cost, input.status, input.note?.trim() || null, asOf, now);
       }
     }).immediate();
   } catch (error) {

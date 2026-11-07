@@ -21,7 +21,10 @@ const record = { code, navDate: "2026-10-30", nav: 1.2, dailyChangePct: 20, sour
   recentHistory: [{ navDate: "2026-10-30", nav: 1.2, dailyChangePct: 20 }, { navDate: "2026-10-29", nav: 1, dailyChangePct: null }] };
 let sqlite: Database.Database;
 
-beforeEach(() => { sqlite = fixture.db; });
+beforeEach(() => {
+  sqlite = fixture.db;
+  sqlite.prepare("INSERT OR IGNORE INTO users(id,email,password_hash,role,created_at) VALUES('test-owner','test-owner@example.com','test','member','2026-10-01')").run();
+});
 
 describe("personal fund lifecycle", () => {
   it("migrates existing financial data and owner linkage without loss", () => {

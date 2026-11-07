@@ -13,12 +13,15 @@ import { HOLDING_FUND_LABELS, type HoldingFundCategory, type HoldingFundScope } 
 import type { PositionDetail } from "@/server/ledger";
 import { filterBySalesChannel, type SalesChannelFilter } from "@/lib/sales-channel-filter";
 import { setOverviewVisibility, useOverviewVisibility } from "@/components/holdings/overview-visibility";
+import { buildHoldingsPerformance, type PerformanceNav } from "@/lib/holdings-performance";
+import { formatMoney } from "@/lib/format";
+import { roundMoney } from "@/lib/decimal";
 
 function incomeLabel(incomeDate: string | null): string {
   return incomeDate ? `${incomeDate} 收益` : "单日收益";
 }
 
-export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCategories = {}, syncErrors = {} }: { positions: PositionDetail[]; names: Record<string, string>; managers: Record<string, string>; qdiiFunds: Record<string, boolean>; fundCategories?: Record<string, HoldingFundCategory>; syncErrors?: Record<string, string> }) {
+export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCategories = {}, syncErrors = {}, performanceHistory = [], today }: { positions: PositionDetail[]; names: Record<string, string>; managers: Record<string, string>; qdiiFunds: Record<string, boolean>; fundCategories?: Record<string, HoldingFundCategory>; syncErrors?: Record<string, string>; performanceHistory?: PerformanceNav[]; today: string }) {
   const [scope, setScope] = useState<HoldingFundScope>("all");
   const [query, setQuery] = useState("");
   const [channel, setChannel] = useState<SalesChannelFilter>("all");
@@ -32,6 +35,7 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
   }, [positions, names, managers, qdiiFunds, fundCategories, query, channel, detail, sort, scope]);
 
   const summary = useMemo(() => summarizeNasdaqHoldings(groups), [groups]);
+  const performance = useMemo(() => buildHoldingsPerformance(groups.flatMap((group) => group.positions), performanceHistory, today), [groups, performanceHistory, today]);
   const isFiltered = channel !== "all" || query.trim().length > 0 || scope !== "all";
   const canReset = query !== "" || scope !== "all" || channel !== "all" || detail !== "all" || sort !== "value";
 
@@ -82,6 +86,8 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
         </div>
       </section>
 
+      <PerformanceTrend performance={performance} today={today} />
+
 
     <section aria-labelledby="holdings-list-title" className="space-y-4">
     <div className="flex flex-wrap items-end justify-between gap-3">
@@ -131,6 +137,45 @@ function OverviewNumber({ label, value, detail }: { label: string; value: React.
     <p className="mt-1 flex h-[1.6em] items-center whitespace-nowrap text-[clamp(1rem,11cqi,1.5rem)] font-semibold leading-snug tracking-tight">{value}</p>
     {detail ? <p className="mt-1 text-xs text-primary-foreground/50">{detail}</p> : null}
   </div>;
+}
+
+function PerformanceTrend({ performance, today }: { performance: ReturnType<typeof buildHoldingsPerformance>; today: string }) {
+  const [range, setRange] = useState<30 | 90 | 180>(90);
+  const rangeStart = new Date(`${today}T00:00:00Z`);
+  rangeStart.setUTCDate(rangeStart.getUTCDate() - range + 1);
+  const visible = performance.points.filter((point) => point.date >= rangeStart.toISOString().slice(0, 10));
+  const complete = visible.filter((point) => point.pnl != null);
+  const first = complete[0] ?? null;
+  const latest = complete.at(-1) ?? null;
+  const periodChange = first && latest ? roundMoney(latest.pnl! - first.pnl!) : null;
+  const width = 840, height = 250, left = 48, right = 18, top = 20, bottom = 36;
+  const values = complete.map((point) => point.pnl!);
+  const low = Math.min(0, ...values), high = Math.max(0, ...values);
+  const pad = high === low ? 1 : (high - low) * 0.12;
+  const min = low - pad, max = high + pad;
+  const x = (index: number) => left + (visible.length <= 1 ? 0 : index / (visible.length - 1)) * (width - left - right);
+  const y = (value: number) => top + (max - value) / (max - min) * (height - top - bottom);
+  const segments: string[] = [];
+  let segment: string[] = [];
+  visible.forEach((point, index) => {
+    if (point.pnl == null) {
+      if (segment.length) segments.push(segment.join(" "));
+      segment = [];
+      return;
+    }
+    segment.push(`${segment.length ? "L" : "M"}${x(index).toFixed(1)},${y(point.pnl).toFixed(1)}`);
+  });
+  if (segment.length) segments.push(segment.join(" "));
+  const mid = visible[Math.floor((visible.length - 1) / 2)];
+
+  return <section aria-labelledby="performance-trend-title" className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_8px_28px_rgba(70,52,36,.04)]">
+    <div className="flex flex-wrap items-end justify-between gap-4 px-5 pt-5 sm:px-6"><div><h2 id="performance-trend-title" className="text-lg font-semibold">持仓收益走势</h2><p className="mt-1 text-sm text-muted-foreground">扣除新增投入后的组合持有收益估算</p></div><div className="flex gap-1 rounded-xl bg-muted/60 p-1" aria-label="收益趋势日期范围">{([30, 90, 180] as const).map((days) => <button key={days} type="button" aria-pressed={range === days} onClick={() => setRange(days)} className={`min-h-9 rounded-lg px-3 text-xs font-medium transition-colors ${range === days ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>近{days === 30 ? "1个月" : days === 90 ? "3个月" : "6个月"}</button>)}</div></div>
+    {complete.length ? <>
+      <div className="grid gap-4 px-5 pb-2 pt-5 sm:grid-cols-2 sm:px-6"><div><p className="text-xs text-muted-foreground">区间末持有收益 · {latest?.date}</p><p className="mt-1 text-2xl font-semibold"><Money value={latest?.pnl} signed /></p></div><div><p className="text-xs text-muted-foreground">区间收益变化 · {first?.date} 至 {latest?.date}</p><p className="mt-1 text-2xl font-semibold"><Money value={periodChange} signed /></p></div></div>
+      {complete.length > 1 && visible.length > 1 ? <div className="px-3 pb-1 sm:px-5"><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby="performance-svg-title performance-svg-desc" className="h-auto w-full overflow-visible"><title id="performance-svg-title">近{range}日组合持有收益走势</title><desc id="performance-svg-desc">收益以已确认份额按当日净值估值，再扣除已确认持仓成本。缺少净值的日期断开显示。</desc><line x1={left} x2={width - right} y1={y(0)} y2={y(0)} stroke="currentColor" strokeOpacity=".18" strokeDasharray="4 5"/><text x="4" y={y(max - pad * .25)} className="fill-muted-foreground" fontSize="11">{new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 }).format(max)}</text><text x="4" y={y(min + pad * .25)} className="fill-muted-foreground" fontSize="11">{new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 }).format(min)}</text>{segments.map((path, index) => <path key={index} d={path} fill="none" stroke="var(--copper)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>)}{visible.map((point, index) => point.pnl == null ? null : <circle key={point.date} cx={x(index)} cy={y(point.pnl)} r={index === visible.length - 1 ? 4 : 1.8} fill="var(--copper)"><title>{`${point.date} · 持有收益 ${formatMoney(point.pnl)} · ${point.valuedFundCount}/${point.activeFundCount} 只基金有净值`}</title></circle>)}<text x={left} y={height - 8} className="fill-muted-foreground" fontSize="11">{visible[0]?.date}</text>{mid ? <text x={x(Math.floor((visible.length - 1) / 2))} y={height - 8} textAnchor="middle" className="fill-muted-foreground" fontSize="11">{mid.date}</text> : null}<text x={width - right} y={height - 8} textAnchor="end" className="fill-muted-foreground" fontSize="11">{visible.at(-1)?.date}</text></svg></div> : <p className="px-5 py-6 text-sm text-muted-foreground">目前不足两个完整估值日，累积更多净值后会显示趋势。</p>}
+      <div className="space-y-1 border-t border-border px-5 py-4 text-xs leading-relaxed text-muted-foreground sm:px-6"><p>计算口径：截至估值日的已确认份额 × 净值 − 当日已确认持仓成本；申购 T 日优先使用交易净值，其他日期最多沿用 10 天内最近公布净值。新增申购按 T 日纳入，期初持仓从录入日开始；待确认资金不计收益。</p><p>净值缺失或超过 10 天未更新时显示断点。{performance.latestDataDate ? `最新净值日期：${performance.latestDataDate}。` : "暂无净值历史。"}{performance.gapCount ? `当前范围有 ${performance.gapCount} 个日期因净值覆盖不足而留空。` : ""}{performance.excludedPositionCount ? `另有 ${performance.excludedPositionCount} 笔持仓缺少份额或起算日期，未纳入历史估算。` : ""}</p></div>
+    </> : <div className="px-5 pb-5 pt-6 sm:px-6"><p className="text-sm font-medium">暂时无法绘制收益走势</p><p className="mt-1 text-sm text-muted-foreground">需要至少一个完整净值日，以及可确认的持仓份额和起算日期。净值更新后会自动补充趋势。</p><p className="mt-3 text-xs leading-relaxed text-muted-foreground">计算口径：截至估值日的已确认份额 × 净值 − 已确认持仓成本；申购 T 日优先使用交易净值，其他日期最多沿用 10 天内最近公布净值；期初持仓从录入日开始，待确认资金不计收益。{performance.excludedPositionCount ? `${performance.excludedPositionCount} 笔持仓缺少份额或起算日期。` : ""}</p></div>}
+  </section>;
 }
 
 function HoldingCard({ group, fundOptions, fundManagers, syncError }: { group: HoldingGroup; fundOptions: Record<string, string>; fundManagers: Record<string, string>; syncError?: string }) {

@@ -152,6 +152,10 @@ export const POSITIONS_SQL = `SELECT id, account, exposure, symbol, shares, cost
               , execution_on, cutoff_period, t_date, order_origin, closed_on, auto_generated
        FROM positions ORDER BY id`;
 export const POSITIONS_FOR_USER_SQL = POSITIONS_SQL.replace("FROM positions ORDER BY", "FROM positions WHERE user_id=? ORDER BY");
+export const HOLDINGS_PERFORMANCE_HISTORY_SQL = `SELECT n.symbol,n.as_of AS asOf,n.nav FROM nav_snapshots n
+  WHERE n.as_of>=date(?,'-179 days') AND EXISTS (
+    SELECT 1 FROM positions p WHERE p.user_id=? AND p.symbol=n.symbol AND p.status='settled' AND p.exposure IN ('nasdaq','fund'))
+  ORDER BY n.as_of,n.symbol`;
 
 export function listPositions(userId?: string): Position[] {
   const statement = getDb().prepare(userId ? POSITIONS_FOR_USER_SQL : POSITIONS_SQL);
