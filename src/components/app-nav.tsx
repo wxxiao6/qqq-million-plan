@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BriefcaseBusiness, CalendarDays, House, LogIn, Radar, UserRound } from "lucide-react";
+import { BriefcaseBusiness, CalendarDays, ClipboardList, House, LogIn, Radar, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { loginHref } from "@/lib/auth-navigation";
 import { AccountMenu } from "@/components/account-menu";
@@ -13,6 +13,7 @@ const MAIN_NAV = [
   { href: "/quota", label: "额度雷达", icon: Radar },
   { href: "/holdings/manage", label: "收益与持仓", icon: BriefcaseBusiness },
   { href: "/dca", label: "我的定投", icon: CalendarDays },
+  { href: "/records", label: "投资记录", icon: ClipboardList },
 ] as const;
 
 export function AppNav({ user }: { user: { email: string } | null }) {

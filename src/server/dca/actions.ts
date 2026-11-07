@@ -26,6 +26,7 @@ function touch() {
   revalidatePath("/holdings/overview");
   revalidatePath("/holdings/manage");
   revalidatePath("/quota");
+  revalidatePath("/records");
 }
 
 function toAction(result: DcaWriteResult): ActionResult {

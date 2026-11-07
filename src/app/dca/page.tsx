@@ -11,7 +11,8 @@ import { readDcaDashboardD1, type ReadD1 } from "@/server/dca/read-d1";
 export const dynamic = "force-dynamic";
 
 export default async function DcaPage({ searchParams }: { searchParams: Promise<{ record?: string | string[]; symbol?: string; channel?: string; account?: string }> }) {
-  if (!await getCurrentUser()) redirect("/quota");
+  const user = await getCurrentUser();
+  if (!user) redirect("/quota");
   const params = await searchParams;
   const { record } = params;
   const requestedRecordId = typeof record === "string" && /^\d+$/.test(record) && Number.isSafeInteger(Number(record)) && Number(record) > 0 ? Number(record) : null;
@@ -23,11 +24,11 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
   if (process.env.CLOUDFLARE_RUNTIME === "1") {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     const db = (getCloudflareContext().env as unknown as { DB: ReadD1 }).DB;
-    data = await readDcaDashboardD1(db);
+    data = await readDcaDashboardD1(db, user.id);
   } else {
-    const board = getDcaBoard();
+    const board = getDcaBoard(user.id);
     const planIds = new Set(board.plans.map((plan) => plan.id));
-    data = { board, records: listDcaExecutionHistory().filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
+    data = { board, records: listDcaExecutionHistory(user.id).filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
   }
   const { board, records, managers } = data;
   return <>

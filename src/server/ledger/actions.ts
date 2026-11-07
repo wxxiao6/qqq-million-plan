@@ -63,6 +63,7 @@ function invalidateViews() {
   revalidatePath("/holdings/manage");
   revalidatePath("/dca");
   revalidatePath("/quota");
+  revalidatePath("/records");
 }
 
 async function cloudDatabase(): Promise<ReconcileD1> {

@@ -14,8 +14,8 @@ import { classifyHoldingFund } from "@/lib/fund-category";
 
 export const dynamic = "force-dynamic";
 
-function readLocalHoldings() {
-  const positions = listPositionDetails().filter((position) => (position.exposure === "nasdaq" || position.exposure === "fund"));
+function readLocalHoldings(userId: string) {
+  const positions = listPositionDetails(userId).filter((position) => (position.exposure === "nasdaq" || position.exposure === "fund"));
   const funds = getDb().prepare(HOLDING_FUNDS_SQL).all() as Array<{ code: string; name: string; manager: string | null; fundType: string | null; isNasdaq: number; syncError: string | null }>;
   const pendingFunds = getDb().prepare(PENDING_FUNDS_SQL).all() as Array<{ code: string; name: string; manager: string | null }>;
   const names = Object.fromEntries(funds.map((fund) => [fund.code, fund.name]));
@@ -23,17 +23,18 @@ function readLocalHoldings() {
   const syncErrors = Object.fromEntries(funds.filter((fund) => fund.syncError).map((fund) => [fund.code, fund.syncError!]));
   const qdiiFunds = Object.fromEntries(funds.map((fund) => [fund.code, isQdiiFund(fund.name, fund.fundType, Boolean(fund.isNasdaq))]));
   const fundCategories = Object.fromEntries(funds.map((fund) => [fund.code, classifyHoldingFund(fund.name, fund.fundType, Boolean(fund.isNasdaq))]));
-  return { positions, names, managers, syncErrors, qdiiFunds, fundCategories, pendingNames: Object.fromEntries(pendingFunds.map((fund) => [fund.code, fund.name])), plans: listDcaPlans() };
+  return { positions, names, managers, syncErrors, qdiiFunds, fundCategories, pendingNames: Object.fromEntries(pendingFunds.map((fund) => [fund.code, fund.name])), plans: listDcaPlans(userId) };
 }
 
 export default async function HoldingsManagePage() {
-  if (!await getCurrentUser()) redirect("/quota");
+  const user = await getCurrentUser();
+  if (!user) redirect("/quota");
   const data = process.env.CLOUDFLARE_RUNTIME === "1"
     ? await (async () => {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-      return readHoldingsManagementD1((getCloudflareContext().env as unknown as { DB: Parameters<typeof readHoldingsManagementD1>[0] }).DB);
+      return readHoldingsManagementD1((getCloudflareContext().env as unknown as { DB: Parameters<typeof readHoldingsManagementD1>[0] }).DB, user.id);
     })()
-    : readLocalHoldings();
+    : readLocalHoldings(user.id);
   const { positions, names, managers, plans } = data;
   return <>
     <PageHeader

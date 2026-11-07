@@ -10,6 +10,7 @@ describe("D1 DCA dashboard read", () => {
   it("matches SQLite's candidates, plans, history and managers", async () => {
     const { getDb } = await import("../db");
     const db = getDb();
+    db.prepare("INSERT INTO users(id,email,password_hash,role,created_at) VALUES('owner','owner@example.com','test','admin','2026-10-01'),('other-user','other@example.com','test','member','2026-10-01')").run();
     const { upsertDcaPlan, getDcaBoard, listDcaExecutionHistory } = await import("./index");
     const { createPendingSubscription } = await import("../ledger/pending");
     const { listNasdaqHoldingManagers } = await import("../ledger");
@@ -19,12 +20,18 @@ describe("D1 DCA dashboard read", () => {
     if (!plan.ok) throw new Error(plan.error);
     expect(createPendingSubscription({ symbol: "019547", account: "alipay", dcaPlanId: plan.id, executionOn: "2026-10-08", cutoffPeriod: "before_15", cashDebited: 10, feeAmount: 0 }).ok).toBe(true);
     const d1 = {
-      prepare(sql: string) { return sql; },
-      async batch(statements: unknown[]) { return db.transaction(() => statements.map((sql) => ({ results: db.prepare(sql as string).all() })))(); },
+      prepare(sql: string) { return { sql, values: [] as unknown[], bind(...values: unknown[]) { return { sql, values }; } }; },
+      async batch(statements: unknown[]) { return db.transaction(() => statements.map((item) => {
+        const { sql, values } = item as { sql: string; values: unknown[] };
+        return { results: db.prepare(sql).all(...values) };
+      }))(); },
     };
-    const result = await readDcaDashboardD1(d1);
-    expect(result.board).toEqual(getDcaBoard());
-    expect(result.records).toEqual(listDcaExecutionHistory());
+    db.prepare(`INSERT INTO dca_plans(user_id,exposure,symbol,share_class,channel_kind,account,amount,frequency,start_date,status,updated_at)
+      VALUES('other-user','nasdaq','016452','A','agency','alipay',99,'daily','2026-10-08','active','2026-10-08')`).run();
+    const result = await readDcaDashboardD1(d1, "owner");
+    expect(result.board).toEqual(getDcaBoard("owner"));
+    expect(result.records).toEqual(listDcaExecutionHistory("owner"));
+    expect(result.board.plans.every((item) => item.symbol !== "016452")).toBe(true);
     expect(result.managers).toEqual(listNasdaqHoldingManagers());
   });
 });

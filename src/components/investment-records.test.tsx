@@ -1,0 +1,39 @@
+import { renderToStaticMarkup } from "react-dom/server";
+import { describe, expect, it, vi } from "vitest";
+import { InvestmentRecords, isPurchaseTransaction, summarizeInvestmentTransactions } from "./investment-records";
+import type { PositionDetail } from "@/server/ledger";
+
+vi.mock("next/link", () => ({ default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props}>{children}</a> }));
+vi.mock("@/components/holdings/pending-forms", () => ({ ResolvePendingForm: () => <button>核对份额</button> }));
+
+const row = (override: Partial<PositionDetail> = {}) => ({
+  id: 1, account: "alipay", exposure: "nasdaq", symbol: "016452", shares: 10, cost: 100,
+  status: "settled", note: null, recordedOn: "2026-11-05", expectedConfirmOn: null, dcaPlanId: null,
+  cashDebited: 101, feeAmount: 1, tNav: 10, confirmedOn: "2026-11-06", executionOn: "2026-11-05",
+  cutoffPeriod: "before_15", tDate: "2026-11-05", orderOrigin: "manual", closedOn: null,
+  nav: 11, navAsOf: "2026-11-06", marketValue: 110, holdingPnl: 10, today: 1,
+  ...override,
+}) as PositionDetail;
+
+describe("投资记录页", () => {
+  it("按平台、月份和状态提供可理解的账本字段", () => {
+    const html = renderToStaticMarkup(<InvestmentRecords positions={[row()]} names={{ "016452": "南方纳指"}}/>);
+    expect(html).toContain("全部投资记录");
+    expect(html).toContain("购买平台筛选");
+    expect(html).toContain("申购月份筛选");
+    expect(html).toContain("南方纳指");
+    expect(html).toContain("T日 2026-11-05");
+    expect(html).toContain("确认份额 / 成本");
+  });
+
+  it("空账本显示空状态", () => {
+    expect(renderToStaticMarkup(<InvestmentRecords positions={[]} names={{}}/>)).toContain("当前筛选范围没有投资记录");
+  });
+
+  it("期初持仓快照不会被统计为申购扣款", () => {
+    const snapshot = row({ id: 2, orderOrigin: null, dcaPlanId: null, executionOn: null, tDate: null, status: "settled", cost: 9999, cashDebited: 9999 });
+    const transaction = row({ id: 3, orderOrigin: "manual", cashDebited: 101 });
+    expect(isPurchaseTransaction(snapshot)).toBe(false);
+    expect(summarizeInvestmentTransactions([snapshot, transaction])).toEqual({ pending: 0, confirmed: 101 });
+  });
+});

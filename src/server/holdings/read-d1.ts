@@ -1,17 +1,18 @@
 import { HOLDING_FUNDS_SQL, PENDING_FUNDS_SQL } from "../funds/personal";
 import { readDcaDashboardD1, type ReadD1 } from "../dca/read-d1";
-import { buildPositionDetails, LATEST_NAV_SQL, PRIOR_NAV_SQL, POSITIONS_SQL,
+import { buildPositionDetails, LATEST_NAV_SQL, PRIOR_NAV_SQL, POSITIONS_FOR_USER_SQL,
   mapPosition, type NavSnapshot } from "../ledger";
 import type { ReconcileD1 } from "../ledger/reconcile-d1";
 import { isQdiiFund } from "@/lib/holdings-dashboard";
 import { classifyHoldingFund } from "@/lib/fund-category";
 
-export async function readHoldingsManagementD1(db: ReconcileD1 & ReadD1) {
+export async function readHoldingsManagementD1(db: ReconcileD1 & ReadD1, userId: string) {
+  const positionsQuery = db.prepare(POSITIONS_FOR_USER_SQL).bind(userId);
   const [rows, latest, prior, namesRows, fundsRows] = await db.batch([
-    db.prepare(POSITIONS_SQL).bind(), db.prepare(LATEST_NAV_SQL).bind(),
+    positionsQuery, db.prepare(LATEST_NAV_SQL).bind(),
     db.prepare(PRIOR_NAV_SQL).bind(), db.prepare(PENDING_FUNDS_SQL).bind(), db.prepare(HOLDING_FUNDS_SQL).bind(),
   ]);
-  const dca = await readDcaDashboardD1(db);
+  const dca = await readDcaDashboardD1(db, userId);
   const positions = buildPositionDetails(rows.results.map((row) => mapPosition(row as Parameters<typeof mapPosition>[0])),
     latest.results as NavSnapshot[], prior.results as NavSnapshot[]).filter((position) => (position.exposure === "nasdaq" || position.exposure === "fund"));
   const pendingFunds = namesRows.results as Array<{ code: string; name: string; manager: string | null }>;

@@ -22,6 +22,7 @@ describe("AppNav", () => {
     expect(html).toContain("额度雷达");
     expect(html).toContain("收益与持仓");
     expect(html).toContain("我的定投");
+    expect(html).toContain("投资记录");
     expect(html).toContain('href="/holdings/manage" aria-current="page"');
   });
 
@@ -30,5 +31,10 @@ describe("AppNav", () => {
     const html = renderToStaticMarkup(<AppNav user={null} />);
     expect(html).toContain('href="/login?next=%2Fquota"');
     expect(html).toContain('href="/quota" aria-current="page"');
+  });
+  it("marks the investment record destination as active", () => {
+    route.pathname = "/records";
+    const html = renderToStaticMarkup(<AppNav user={{ email: "user@example.com" }} />);
+    expect(html).toContain('href="/records" aria-current="page"');
   });
 });

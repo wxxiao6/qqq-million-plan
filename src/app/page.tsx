@@ -16,24 +16,25 @@ import type { ReconcileD1 } from "@/server/ledger/reconcile-d1";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
-  if (!await getCurrentUser()) redirect("/quota");
+  const user = await getCurrentUser();
+  if (!user) redirect("/quota");
   const today = beijingTodayISO();
   let data: Awaited<ReturnType<typeof readHoldingsManagementD1>>;
   if (process.env.CLOUDFLARE_RUNTIME === "1") {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     const db = (getCloudflareContext().env as unknown as { DB: ReconcileD1 & ReadD1 }).DB;
-    data = await readHoldingsManagementD1(db);
+    data = await readHoldingsManagementD1(db, user.id);
   } else {
-    const positions = listPositionDetails().filter((position) => position.exposure === "nasdaq" || position.exposure === "fund");
+    const positions = listPositionDetails(user.id).filter((position) => position.exposure === "nasdaq" || position.exposure === "fund");
     const funds = getDb().prepare(HOLDING_FUNDS_SQL).all() as Array<{ code: string; name: string; manager: string | null; fundType: string | null; isNasdaq: number }>;
     const names = Object.fromEntries(funds.map((fund) => [fund.code, fund.name]));
-    const plans = getDcaBoard().plans;
+    const plans = getDcaBoard(user.id).plans;
     const planIds = new Set(plans.map((plan) => plan.id));
     const managers = { ...Object.fromEntries(funds.filter((fund) => fund.manager).map((fund) => [fund.code, fund.manager!])), ...listNasdaqHoldingManagers() };
     const dcaFundManagers = Object.fromEntries(plans.filter((plan) => managers[plan.symbol]).map((plan) => [plan.symbol, managers[plan.symbol]]));
     data = {
       positions, names, managers: dcaFundManagers, syncErrors: {}, pendingNames: {}, plans,
-      records: listDcaExecutionHistory().filter((record) => planIds.has(record.planId)),
+      records: listDcaExecutionHistory(user.id).filter((record) => planIds.has(record.planId)),
       qdiiFunds: Object.fromEntries(funds.map((fund) => [fund.code, isQdiiFund(fund.name, fund.fundType, Boolean(fund.isNasdaq))])),
       fundCategories: Object.fromEntries(funds.map((fund) => [fund.code, classifyHoldingFund(fund.name, fund.fundType, Boolean(fund.isNasdaq))])),
     };

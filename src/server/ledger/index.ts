@@ -151,9 +151,11 @@ export const POSITIONS_SQL = `SELECT id, account, exposure, symbol, shares, cost
               dca_plan_id, cash_debited, fee_amount, t_nav, confirmed_on
               , execution_on, cutoff_period, t_date, order_origin, closed_on, auto_generated
        FROM positions ORDER BY id`;
+export const POSITIONS_FOR_USER_SQL = POSITIONS_SQL.replace("FROM positions ORDER BY", "FROM positions WHERE user_id=? ORDER BY");
 
-export function listPositions(): Position[] {
-  const rows = getDb().prepare(POSITIONS_SQL).all() as Array<Parameters<typeof mapPosition>[0]>;
+export function listPositions(userId?: string): Position[] {
+  const statement = getDb().prepare(userId ? POSITIONS_FOR_USER_SQL : POSITIONS_SQL);
+  const rows = (userId ? statement.all(userId) : statement.all()) as Array<Parameters<typeof mapPosition>[0]>;
   return rows.map(mapPosition);
 }
 
@@ -168,10 +170,10 @@ function sumAccountMarketValue(lots: Array<{ account: string; symbol: string; sh
 }
 
 /** 持仓管理专用的逐笔估值；持仓概览不展开这些字段。 */
-export function listPositionDetails(): PositionDetail[] {
+export function listPositionDetails(userId?: string): PositionDetail[] {
   const navs = latestNavMap();
   const priors = priorNavMap();
-  return mapPositionDetails(listPositions(), navs, priors);
+  return mapPositionDetails(listPositions(userId), navs, priors);
 }
 
 export function buildPositionDetails(positions: Position[], latest: NavSnapshot[], history: NavSnapshot[]): PositionDetail[] {

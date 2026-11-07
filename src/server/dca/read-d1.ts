@@ -2,7 +2,7 @@ import { sumMoney } from "@/lib/decimal";
 import { assembleNasdaqFunds, CATALOG_ROWS_SQL, CATALOG_SELLERS_SQL, type CatalogRow } from "../funds/catalog";
 import { effectiveQuotaCells } from "../funds/effective-quotes";
 import { NASDAQ_HOLDING_MANAGERS_SQL } from "../ledger";
-import { buildDcaCandidates, buildDcaPlans, DCA_HISTORY_SQL, DCA_PLANS_SQL, DCA_RECORDED_DATES_SQL, DCA_UNIVERSE_SQL,
+import { buildDcaCandidates, buildDcaPlans, DCA_HISTORY_FOR_USER_SQL, DCA_PLANS_FOR_USER_SQL, DCA_RECORDED_DATES_FOR_USER_SQL, DCA_UNIVERSE_SQL,
   mapDcaHistory, type DcaRecordedDate, type PlanRow, type UniverseRow } from "./index";
 
 type Seller = { code: string; seller: string; sourceUrl: string | null };
@@ -10,11 +10,13 @@ type Manager = { code: string; manager: string };
 export type ReadD1 = { prepare(sql: string): unknown; batch(statements: unknown[]): Promise<Array<{ results: unknown[] }>> };
 
 /** One D1 transaction supplies the inputs for all calculations in the view. */
-export async function readDcaDashboardD1(db: ReadD1) {
+export async function readDcaDashboardD1(db: ReadD1, userId: string) {
+  const scoped = (scopedSql: string) => (db.prepare(scopedSql) as { bind(...values: (string | number | null)[]): unknown }).bind(userId);
   const results = await db.batch([
-    DCA_UNIVERSE_SQL, CATALOG_ROWS_SQL, CATALOG_SELLERS_SQL, DCA_PLANS_SQL,
-    DCA_RECORDED_DATES_SQL, DCA_HISTORY_SQL, NASDAQ_HOLDING_MANAGERS_SQL,
-  ].map((sql) => db.prepare(sql)));
+    db.prepare(DCA_UNIVERSE_SQL), db.prepare(CATALOG_ROWS_SQL), db.prepare(CATALOG_SELLERS_SQL),
+    scoped(DCA_PLANS_FOR_USER_SQL), scoped(DCA_RECORDED_DATES_FOR_USER_SQL),
+    scoped(DCA_HISTORY_FOR_USER_SQL), db.prepare(NASDAQ_HOLDING_MANAGERS_SQL),
+  ]);
   const [universe, catalogRows, sellerRows, planRows, dateRows, historyRows, managerRows] = results.map((result) => result.results);
   const catalog = assembleNasdaqFunds(catalogRows as CatalogRow[], sellerRows as Seller[]);
   const candidates = buildDcaCandidates(universe as UniverseRow[], effectiveQuotaCells(catalog));

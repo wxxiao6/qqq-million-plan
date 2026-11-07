@@ -30,23 +30,25 @@ describe("D1 holdings page read", () => {
       const { listDcaPlans, listDcaExecutionHistory } = await import("../dca");
       const { readHoldingsManagementD1 } = await import("./read-d1");
       const db = getDb();
+      for (const id of ["owner", "other-user"]) db.prepare("INSERT OR IGNORE INTO users(id,email,password_hash,role,created_at) VALUES(?,?,?,'member','2026-10-01')").run(id, `${id}@example.com`, "test");
       db.prepare(`INSERT INTO funds(code,name,manager,fund_type,currency,venue,is_nasdaq,source_url,updated_at) VALUES
         ('008986','广发上海金ETF联接A','广发基金','指数型-其他','CNY','otc',0,'source','2026-10-01'),
         ('999991','美元基金',NULL,NULL,'USD','otc',0,'source','2026-10-01'),
         ('999992','场内基金',NULL,NULL,'CNY','exchange',0,'source','2026-10-01'),
         ('999993','全球股票指数',NULL,'QDII-股票','CNY','otc',0,'source','2026-10-01')`).run();
-      db.prepare(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,recorded_on,updated_at)
-        VALUES ('alipay','nasdaq','016452',100,800,'settled','2026-10-01','2026-10-01'),
-          ('jd','nasdaq','016452',NULL,100,'pending','2026-10-02','2026-10-02'),
-          ('gf_direct','fund','008986',100,800,'settled','2026-10-01','2026-10-01'),
-          ('alipay','fund','999993',100,800,'settled','2026-10-01','2026-10-01')`).run();
+      db.prepare(`INSERT INTO positions (user_id,account,exposure,symbol,shares,cost,status,recorded_on,updated_at)
+        VALUES ('owner','alipay','nasdaq','016452',100,800,'settled','2026-10-01','2026-10-01'),
+          ('owner','jd','nasdaq','016452',NULL,100,'pending','2026-10-02','2026-10-02'),
+          ('owner','gf_direct','fund','008986',100,800,'settled','2026-10-01','2026-10-01'),
+          ('owner','alipay','fund','999993',100,800,'settled','2026-10-01','2026-10-01'),
+          ('other-user','jd','nasdaq','999991',99,999,'settled','2026-10-01','2026-10-01')`).run();
       db.prepare(`INSERT INTO nav_snapshots (symbol,as_of,nav,source) VALUES ('016452','2026-10-01',10,'auto'),('016452','2026-10-02',11,'auto')`).run();
       db.pragma("journal_mode = DELETE");
       const cloud = new Database(db.serialize());
-      const result = await readHoldingsManagementD1(binding(cloud));
+      const result = await readHoldingsManagementD1(binding(cloud), "owner");
       const { HOLDING_FUNDS_SQL } = await import("../funds/personal");
       const funds = db.prepare(HOLDING_FUNDS_SQL).all() as Array<{ code: string; name: string }>;
-      const positions = ledger.listPositionDetails().filter((position) => position.exposure === "nasdaq" || position.exposure === "fund");
+      const positions = ledger.listPositionDetails("owner").filter((position) => position.exposure === "nasdaq" || position.exposure === "fund");
       expect(result.positions).toEqual(positions);
       expect(result.names).toEqual(Object.fromEntries(funds.map((fund) => [fund.code, fund.name])));
       expect(result.pendingNames["008986"]).toBe("广发上海金ETF联接A");
@@ -57,8 +59,9 @@ describe("D1 holdings page read", () => {
       expect(result.qdiiFunds).toMatchObject({ "008986": false, "016452": true, "160213": true, "999993": true });
       expect(result.fundCategories).toMatchObject({ "008986": "gold", "016452": "nasdaq", "007721": "sp500", "999993": "fund" });
       expect(result.managers).toEqual({ ...ledger.listNasdaqHoldingManagers(), "008986": "广发基金" });
-      expect(result.plans).toEqual(listDcaPlans());
-      expect(result.records).toEqual(listDcaExecutionHistory().filter((record) => new Set(result.plans.map((plan) => plan.id)).has(record.planId)));
+      expect(result.plans).toEqual(listDcaPlans("owner"));
+      expect(result.records).toEqual(listDcaExecutionHistory("owner").filter((record) => new Set(result.plans.map((plan) => plan.id)).has(record.planId)));
+      expect(result.positions.some((position) => position.symbol === "999991")).toBe(false);
       cloud.close();
     } finally { vi.useRealTimers(); }
   });

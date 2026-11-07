@@ -179,14 +179,17 @@ export const DCA_PLANS_SQL = `SELECT p.id, p.exposure, p.symbol, p.share_class, 
               p.month_day, p.start_date, p.next_debit_date, p.imported_through, p.cutoff_period, p.status, p.ended_at, p.note
        FROM dca_plans p LEFT JOIN nasdaq_funds f ON f.code = p.symbol
        WHERE p.exposure = 'nasdaq' ORDER BY p.id`;
+export const DCA_PLANS_FOR_USER_SQL = DCA_PLANS_SQL.replace("WHERE p.exposure", "WHERE p.user_id=? AND p.exposure");
 export const DCA_RECORDED_DATES_SQL = `SELECT dca_plan_id, COALESCE(execution_on, recorded_on) AS date
     FROM positions WHERE dca_plan_id IS NOT NULL AND status IN ('pending', 'settled')`;
+export const DCA_RECORDED_DATES_FOR_USER_SQL = DCA_RECORDED_DATES_SQL.replace("FROM positions WHERE", "FROM positions WHERE user_id=? AND");
 export type DcaRecordedDate = { dca_plan_id: number; date: string | null };
 
-export function listDcaPlans(): DcaPlanView[] {
+export function listDcaPlans(userId?: string): DcaPlanView[] {
   const candidates = loadCandidates();
-  const rows = getDb().prepare(DCA_PLANS_SQL).all() as PlanRow[];
-  const executions = getDb().prepare(DCA_RECORDED_DATES_SQL).all() as DcaRecordedDate[];
+  const db = getDb();
+  const rows = (userId ? db.prepare(DCA_PLANS_FOR_USER_SQL).all(userId) : db.prepare(DCA_PLANS_SQL).all()) as PlanRow[];
+  const executions = (userId ? db.prepare(DCA_RECORDED_DATES_FOR_USER_SQL).all(userId) : db.prepare(DCA_RECORDED_DATES_SQL).all()) as DcaRecordedDate[];
   return buildDcaPlans(rows, candidates, executions);
 }
 
@@ -211,9 +214,9 @@ export function buildDcaPlans(rows: PlanRow[], candidates: DcaShareCandidate[], 
   }));
 }
 
-export function getDcaBoard(): DcaBoard {
+export function getDcaBoard(userId?: string): DcaBoard {
   const candidates = loadCandidates();
-  const plans = listDcaPlans();
+  const plans = listDcaPlans(userId);
   return {
     plans,
     candidates,
@@ -251,9 +254,11 @@ export const DCA_HISTORY_SQL = `SELECT p.id AS position_id, p.dca_plan_id, p.sym
        JOIN dca_plans d ON d.id = p.dca_plan_id AND d.exposure = 'nasdaq'
        WHERE p.status IN ('pending', 'settled', 'failed', 'cancelled')
        ORDER BY COALESCE(p.execution_on, p.recorded_on) DESC, p.id DESC`;
+export const DCA_HISTORY_FOR_USER_SQL = DCA_HISTORY_SQL.replace("WHERE p.status", "WHERE p.user_id=? AND d.user_id=p.user_id AND p.status");
 
-export function listDcaExecutionHistory(): DcaFeeDetail[] {
-  return mapDcaHistory(getDb().prepare(DCA_HISTORY_SQL).all());
+export function listDcaExecutionHistory(userId?: string): DcaFeeDetail[] {
+  const statement = getDb().prepare(userId ? DCA_HISTORY_FOR_USER_SQL : DCA_HISTORY_SQL);
+  return mapDcaHistory(userId ? statement.all(userId) : statement.all());
 }
 
 export function mapDcaHistory(rows: unknown[]): DcaFeeDetail[] {
