@@ -142,6 +142,7 @@ export function DcaPlanForm({
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [savedAndContinuing, setSavedAndContinuing] = useState(false);
   const [creationMode, setCreationMode] = useState<DcaCreationMode>("now");
   const [confirmedPreview, setConfirmedPreview] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
@@ -176,6 +177,8 @@ export function DcaPlanForm({
   const [fundOpen, setFundOpen] = useState(false);
   const [fundActiveIndex, setFundActiveIndex] = useState(0);
   const fundInput = useRef<HTMLInputElement>(null);
+  const formRef = useRef<HTMLFormElement>(null);
+  const submitIntent = useRef<"save" | "continue">("save");
 
   useEffect(() => {
     if (!open || initial) return;
@@ -269,6 +272,9 @@ export function DcaPlanForm({
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const continueAdding = !initial && (submitIntent.current === "continue" || submitter?.value === "continue");
+    submitIntent.current = "save";
     if (pending || invalid) return;
     if (emptyUniverse) {
       setError("额度数据尚未生成，请稍后检查雷达");
@@ -307,7 +313,13 @@ export function DcaPlanForm({
         return;
       }
       router.refresh();
-      setOpen(false);
+      if (continueAdding) {
+        setShare(""); setFundSearch(""); setFundOpen(false); setAmount(""); setStartDate(today);
+        setCreationMode("now"); setConfirmedPreview(null); setFeeKind("none"); setFeeValue(""); setNote(""); setShowAdvanced(false);
+        setSavedAndContinuing(true);
+      } else {
+        setOpen(false);
+      }
       notifySaved("定投计划已保存");
     } catch {
       setError("暂时无法保存，填写的内容已保留，请重试。");
@@ -322,7 +334,7 @@ export function DcaPlanForm({
       onOpenChange={(next) => {
         if (pending) return;
         setOpen(next);
-        if (next) resetFromInitial();
+        if (next) { setSavedAndContinuing(false); resetFromInitial(); }
       }}
     >
       <DialogTrigger asChild>
@@ -330,12 +342,13 @@ export function DcaPlanForm({
           <QuietButton>{triggerLabel ?? (initial ? "编辑定投计划" : "新增定投计划")}</QuietButton>}
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] gap-0 overflow-hidden p-0 sm:max-w-xl" showCloseButton={!pending}>
-        <form onSubmit={onSubmit} className="flex max-h-[90dvh] min-h-0 flex-col" aria-busy={pending}>
+        <form ref={formRef} onSubmit={onSubmit} className="flex max-h-[90dvh] min-h-0 flex-col" aria-busy={pending}>
           <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left sm:px-6">
             <DialogTitle>{initial ? "编辑定投计划" : "新增定投"}</DialogTitle>
             <DialogDescription>选基金、填金额、设置节奏。到期自动记账，实际扣款以购买平台为准。</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto px-5 py-5 sm:px-6">
+          {savedAndContinuing ? <p role="status" className="mb-4 rounded-lg bg-gain/10 px-3 py-2 text-sm text-gain">计划已保存。继续选择下一只基金；购买渠道、账户和投入节奏已保留。</p> : null}
           <fieldset disabled={pending} className="min-w-0 space-y-6">
             {emptyUniverse ? <p className="text-sm text-muted-foreground">额度数据尚未生成，<Link href="/quota" className="text-copper underline">查看纳指雷达</Link>。</p> : <>
             <section className="space-y-3" aria-labelledby={`dca-fund-heading-${initial?.id ?? "new"}`}>
@@ -390,7 +403,7 @@ export function DcaPlanForm({
             </>}
           </fieldset>
           </div>
-          <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 sm:px-6"><FormError error={error} /><DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:flex"><p className="hidden flex-1 text-xs text-muted-foreground sm:block">{duplicate ? "请编辑已有计划" : !initial && creationMode === "history" ? "核对补录预览后保存" : "实际扣款以购买平台为准"}</p><Button type="button" variant="outline" className="h-11" disabled={pending} onClick={() => setOpen(false)}>取消</Button><Button type="submit" className="h-11" disabled={pending || emptyUniverse || invalid}>{pending ? <><Loader2 className="size-4 animate-spin" />保存中…</> : initial ? "保存修改" : creationMode === "history" ? "保存并补记" : "保存计划"}</Button></DialogFooter></div>
+          <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 sm:px-6"><FormError error={error} /><DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:flex"><p className="hidden flex-1 text-xs text-muted-foreground sm:block">{duplicate ? "请编辑已有计划" : !initial && creationMode === "history" ? "核对补录预览后保存" : "实际扣款以购买平台为准"}</p><Button type="button" variant="outline" className="h-11" disabled={pending} onClick={() => setOpen(false)}>取消</Button>{!initial ? <Button type="button" variant="outline" className="h-11" disabled={pending || emptyUniverse || invalid} onClick={() => { submitIntent.current = "continue"; formRef.current?.requestSubmit(); }}>保存并继续添加</Button> : null}<Button type="submit" value="save" className="h-11" disabled={pending || emptyUniverse || invalid}>{pending ? <><Loader2 className="size-4 animate-spin" />保存中…</> : initial ? "保存修改" : creationMode === "history" ? "保存并补记" : "保存计划"}</Button></DialogFooter></div>
         </form>
       </DialogContent>
     </Dialog>
