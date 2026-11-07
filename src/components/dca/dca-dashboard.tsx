@@ -16,7 +16,7 @@ import { correctDcaExecutionAction, pauseDcaPlan, resumeDcaPlan } from "@/server
 import { Money } from "@/components/money";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { filterDcaBySalesChannel, filterDcaToFund, plannedDcaDates, summarizeDcaAmounts, summarizeDcaSchedule, summarizeDcaProgress } from "@/lib/dca-dashboard";
+import { filterDcaBySalesChannel, filterDcaToFund, plannedDcaDates, summarizeDcaAmounts, summarizeDcaSchedule, summarizeDcaProgress, summarizeDcaNextSevenDays, summarizeDcaPlanScale } from "@/lib/dca-dashboard";
 import { SalesChannelFilters } from "@/components/sales-channel-filter";
 import { normalizeManager, UNKNOWN_SALES_DETAIL, type SalesChannelFilter } from "@/lib/sales-channel-filter";
 import { dcaChannelWarningLabel, type DcaPlanView, type DcaShareCandidate } from "@/lib/dca";
@@ -38,6 +38,8 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
   const schedule = summarizeDcaSchedule(scopedPlans, successfulRecords, today);
   const amounts = summarizeDcaAmounts(scopedPlans, scopedRecords, today);
   const progress = summarizeDcaProgress(scopedRecords, today);
+  const upcoming = summarizeDcaNextSevenDays(scopedPlans, scopedRecords, today);
+  const scale = summarizeDcaPlanScale(scopedPlans, managers);
   const fees = sumMoney(successfulRecords.map((record) => record.feeAmount));
   const filtered = scopedPlans.filter((plan) => plan.status === status)
     .sort((a, b) => (a.nextDebitDate ?? "9999").localeCompare(b.nextDebitDate ?? "9999") || a.id - b.id);
@@ -71,9 +73,10 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
           <HeroMetric label="待确认金额" value={<Money value={progress.pendingAmount} />} detail="全部未确认记录，含历史期次" />
           <div className="min-w-0"><p className="text-xs text-primary-foreground/60">待处理记录</p><RecordsDialog records={accountRecords} plans={accountPlans} initialStatus="pending" trigger={<button type="button" className="mt-1 text-left text-xl font-semibold underline decoration-primary-foreground/30 underline-offset-4 hover:decoration-primary-foreground sm:text-2xl" aria-label={`查看 ${progress.pendingCount} 笔待确认记录`}>{progress.pendingCount} <span className="text-sm font-normal">笔 →</span></button>} /><p className="mt-1 text-xs text-primary-foreground/50">核对扣款金额与申购状态</p></div>
           <HeroMetric label="今日计划金额" value={<Money value={amounts.daily} />} detail={`${counts.active} 项进行中 · ${counts.paused} 项已暂停`} />
+          <UpcomingMetric summary={upcoming} managers={managers} />
         </div>
       </div>
-      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 md:px-7"><div><p className="text-sm font-medium">{schedule.pending.length ? `${schedule.pending.length} 项计划自动记账待处理` : nearest?.nextDebitDate ? `下次计划日 ${nearest.nextDebitDate}` : "暂无后续计划"}</p><p className="mt-1 text-xs leading-relaxed text-muted-foreground">累计记账 <Money value={amounts.total} /> · 手续费 <Money value={fees} /> · 自动生成的记录请对照平台核对。</p></div><div className="flex flex-wrap gap-2"><CalendarDialog plans={accountPlans} records={accountRecords} today={today} /><RecordsDialog records={accountRecords} plans={accountPlans} /></div></div>
+      <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 md:px-7"><div><p className="text-sm font-medium">{schedule.pending.length ? `${schedule.pending.length} 项计划自动记账待处理` : nearest?.nextDebitDate ? `下次计划日 ${nearest.nextDebitDate}` : "暂无后续计划"}</p><p className="mt-1 text-xs leading-relaxed text-muted-foreground">累计记账 <Money value={amounts.total} /> · 手续费 <Money value={fees} /> · 自动生成的记录请对照平台核对。</p><p className="mt-2 text-xs text-muted-foreground">当前范围：{scale.planCount} 项计划 · {scale.fundCount} 只基金 · {scale.platformCount} 个购买平台或账户</p></div><div className="flex flex-wrap gap-2"><CalendarDialog plans={accountPlans} records={accountRecords} today={today} /><RecordsDialog records={accountRecords} plans={accountPlans} /></div></div>
     </section>
     {syncErrors.length ? <section role="alert" className="section-band text-sm text-loss"><p className="font-semibold">部分计划自动记账未完成</p><p className="mt-2 text-xs">{syncErrors.join("；")}</p></section> : null}
     <section className="section-band" aria-label="定投计划">
@@ -117,6 +120,13 @@ function ExecutionSummary({ plan, records }: { plan: DcaPlanView; records: DcaFe
 
 function HeroMetric({ label, value, detail }: { label: string; value: React.ReactNode; detail: string }) {
   return <div className="min-w-0"><p className="text-xs text-primary-foreground/60">{label}</p><p className="mt-1 break-all text-lg font-semibold tracking-tight sm:text-2xl [&_.font-mono]:whitespace-normal">{value}</p><p className="mt-1 text-xs text-primary-foreground/50">{detail}</p></div>;
+}
+
+function UpcomingMetric({ summary, managers }: { summary: ReturnType<typeof summarizeDcaNextSevenDays>; managers: Record<string, string> }) {
+  const [open, setOpen] = useState(false);
+  return <div className="min-w-0"><p className="text-xs text-primary-foreground/60">未来 7 天安排</p><button type="button" onClick={() => setOpen(true)} className="mt-1 text-left text-lg font-semibold tracking-tight underline decoration-primary-foreground/30 underline-offset-4 hover:decoration-primary-foreground sm:text-2xl" aria-label={`查看未来七天计划，预计投入 ${formatMoney(summary.amount)}，${summary.entries.length} 笔`}>{formatMoney(summary.amount)}</button><p className="mt-1 text-xs text-primary-foreground/50">{summary.entries.length} 笔 · 明日起七日，点击查看</p>
+    <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl"><DialogHeader className="text-left"><DialogTitle>未来七天定投安排</DialogTitle><DialogDescription>{summary.first} 至 {summary.last} · 不含今日和待处理的逾期计划 · 按当前计划估算</DialogDescription></DialogHeader><div className="flex items-center justify-between rounded-xl bg-muted/50 px-4 py-3 text-sm"><span>预计投入 · {summary.entries.length} 笔</span><Money value={summary.amount} className="font-semibold" /></div>{summary.entries.length ? <div className="divide-y divide-border/70">{summary.entries.map(({ plan, date }, index) => <div key={`${plan.id}-${date}-${index}`} className="flex items-center justify-between gap-4 py-3"><div className="min-w-0"><p className="text-sm font-medium">{date} · {plan.name ?? plan.symbol}</p><p className="mt-1 text-xs text-muted-foreground"><span className="font-mono">{plan.symbol}</span> · {plan.channelKind === "direct" ? normalizeManager(managers[plan.symbol] ?? "") || "直销平台待核实" : plan.account ? dcaAccountLabel(plan.account) : "购买平台待核实"} · {plan.frequencyLabel}</p></div><Money value={plan.amount} className="shrink-0 text-sm" /></div>)}</div> : <p className="py-8 text-center text-sm text-muted-foreground">未来七天暂无待安排的定投。</p>}</DialogContent></Dialog>
+  </div>;
 }
 
 function PlanDetail({ plan, candidates, emptyUniverse, records, today, managers }: { plan: DcaPlanView; candidates: DcaShareCandidate[]; emptyUniverse: boolean; records: DcaFeeDetail[]; today: string; managers: Record<string, string> }) {

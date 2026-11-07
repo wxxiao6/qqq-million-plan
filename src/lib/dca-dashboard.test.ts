@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DcaPlanView } from "./dca";
-import { filterDcaBySalesChannel, filterDcaToFund, plannedDcaDates, summarizeDcaAmounts, summarizeDcaSchedule, summarizeDcaProgress } from "./dca-dashboard";
+import { filterDcaBySalesChannel, filterDcaToFund, plannedDcaDates, summarizeDcaAmounts, summarizeDcaSchedule, summarizeDcaProgress, summarizeDcaNextSevenDays, summarizeDcaPlanScale } from "./dca-dashboard";
 
 it("额度雷达基金链接让计划列表和账本统计使用同一基金范围", () => {
   const plans = [{ ...plan(1, "2026-11-04"), symbol: "A" }, { ...plan(2, "2026-11-05"), symbol: "B" }];
@@ -115,5 +115,35 @@ describe("日、月和累计定投金额", () => {
   it("今日计划尚未记账时按计划金额计入日和月，不计入累计", () => {
     expect(summarizeDcaAmounts([{ ...plan(1, "2026-10-09"), frequency: "weekly", amount: 100 }], [], "2026-10-09"))
       .toEqual({ daily: 100, monthly: 400, total: 0 });
+  });
+});
+
+describe("未来七天定投统计", () => {
+  it("统计明日起七个自然日内未记账的有效计划，跨月并跳过已记账和暂停计划", () => {
+    const plans = [
+      { ...plan(1, "2026-11-01"), frequency: "daily" as const, amount: 10 },
+      { ...plan(2, "2026-11-01"), frequency: "weekly" as const, amount: 30 },
+      { ...plan(3, "2026-11-02", "paused"), amount: 50 },
+    ];
+    const summary = summarizeDcaNextSevenDays(plans, [
+      { planId: 1, executionOn: "2026-11-02", recordedOn: "2026-11-02", status: "settled" },
+      { planId: 1, executionOn: "2026-11-03", recordedOn: "2026-11-03", status: "failed" },
+    ], "2026-10-31");
+    expect(summary).toMatchObject({ first: "2026-11-01", last: "2026-11-07", amount: 80 });
+    expect(summary.entries.map(({ plan: entryPlan, date }) => [entryPlan.id, date])).toEqual([
+      [1, "2026-11-01"], [2, "2026-11-01"], [1, "2026-11-03"], [1, "2026-11-04"], [1, "2026-11-05"], [1, "2026-11-06"],
+    ]);
+  });
+
+  it("按当前筛选范围统计计划、基金和购买平台，代销账户及直销公司分别计数", () => {
+    const plans = [
+      { ...plan(1, "2026-11-01"), symbol: "A", channelKind: "agency" as const, account: "alipay" },
+      { ...plan(2, "2026-11-01"), symbol: "B", channelKind: "agency" as const, account: "alipay" },
+      { ...plan(3, "2026-11-01"), symbol: "C", channelKind: "agency" as const, account: "jd" },
+      { ...plan(4, "2026-11-01"), symbol: "D", channelKind: "direct" as const, account: "gf_direct" },
+      { ...plan(5, "2026-11-01"), symbol: "E", channelKind: "direct" as const, account: "gf_direct" },
+    ];
+    expect(summarizeDcaPlanScale(plans, { D: "大成基金上海投资理财中心", E: "大成基金深圳投资理财中心" }))
+      .toEqual({ planCount: 5, fundCount: 5, platformCount: 3 });
   });
 });

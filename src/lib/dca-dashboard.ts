@@ -1,6 +1,6 @@
 import { sumMoney, roundMoney, decimal } from "./decimal";
 import { advanceDebitDate, type DcaPlanView } from "./dca";
-import { filterBySalesChannel, type SalesChannelFilter } from "./sales-channel-filter";
+import { filterBySalesChannel, normalizeManager, type SalesChannelFilter } from "./sales-channel-filter";
 
 type Execution = { planId: number; executionOn: string | null; recordedOn: string | null };
 
@@ -99,4 +99,41 @@ export function summarizeDcaAmounts(
     }
   }
   return { daily: roundMoney(daily), monthly: roundMoney(monthly), total: roundMoney(total) };
+}
+
+export type UpcomingDcaEntry = { plan: DcaPlanView; date: string };
+
+/** Returns unrecorded active-plan executions for the seven calendar days after today. */
+export function summarizeDcaNextSevenDays(
+  plans: DcaPlanView[],
+  records: Array<{ planId: number; executionOn: string | null; recordedOn: string | null; status: string }>,
+  today: string,
+) {
+  const start = new Date(`${today}T00:00:00Z`);
+  start.setUTCDate(start.getUTCDate() + 1);
+  const first = start.toISOString().slice(0, 10);
+  start.setUTCDate(start.getUTCDate() + 6);
+  const last = start.toISOString().slice(0, 10);
+  const validRecords = records.filter((record) => record.status === "pending" || record.status === "settled");
+  const entries: UpcomingDcaEntry[] = [];
+  for (const plan of plans) {
+    if (plan.status !== "active" || !plan.nextDebitDate || plan.nextDebitDate <= today) continue;
+    const recorded = new Set(validRecords.filter((record) => record.planId === plan.id)
+      .map((record) => record.executionOn ?? record.recordedOn).filter((date): date is string => Boolean(date)));
+    let date = plan.nextDebitDate;
+    while (date <= last) {
+      if (date >= first && !recorded.has(date)) entries.push({ plan, date });
+      date = advanceDebitDate({ frequency: plan.frequency, lastDue: date, monthDay: plan.monthDay });
+    }
+  }
+  entries.sort((a, b) => a.date.localeCompare(b.date) || a.plan.id - b.plan.id);
+  return { entries, amount: sumMoney(entries.map(({ plan }) => plan.amount)), first, last };
+}
+
+/** Counts the selected plan scope; agency accounts and direct fund-company channels are distinct destinations. */
+export function summarizeDcaPlanScale(plans: DcaPlanView[], managers: Record<string, string>) {
+  const platforms = new Set(plans.map((plan) => plan.channelKind === "direct"
+    ? `direct:${normalizeManager(managers[plan.symbol] ?? "") || plan.symbol}`
+    : `agency:${plan.account ?? "unknown"}`));
+  return { planCount: plans.length, fundCount: new Set(plans.map((plan) => plan.symbol)).size, platformCount: platforms.size };
 }
