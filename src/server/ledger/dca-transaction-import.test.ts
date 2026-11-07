@@ -98,4 +98,49 @@ describe("定投流水批量核对", () => {
     expect(await importDcaTransactionsD1(cloud, csv, "owner")).toMatchObject({ ok: false });
     expect(db.prepare("SELECT user_id,status,shares FROM positions WHERE id=?").get(pending.id)).toEqual({ user_id: "other", status: "pending", shares: null });
   });
+
+  it("一次核对多个平台账户的唯一匹配流水，并保持 SQLite 与 D1 写入一致", async () => {
+    const db = isolated.db;
+    db.prepare("INSERT INTO users(id,email,password_hash,role,created_at) VALUES('owner','owner@example.com','test','admin','2026-11-01')").run();
+    const { upsertDcaPlan } = await import("../dca");
+    const { createPendingSubscription } = await import("./pending");
+    const executions = [
+      { account: "alipay" as const, day: "2026-11-07", amount: 10 },
+      { account: "jd" as const, day: "2026-11-08", amount: 20 },
+    ];
+    const ids: number[] = [];
+    for (const item of executions) {
+      const plan = upsertDcaPlan({ symbol: "016452", shareClass: "A", channelKind: "agency", account: item.account, amount: item.amount, frequency: "daily", startDate: item.day }, { importPastPending: false }, "owner");
+      if (!plan.ok) throw new Error(plan.error);
+      const pending = createPendingSubscription({ userId: "owner", symbol: "016452", account: item.account, dcaPlanId: plan.id, executionOn: item.day, cutoffPeriod: "before_15", cashDebited: item.amount, feeAmount: 0 });
+      if (!pending.ok) throw new Error(pending.error);
+      ids.push(pending.id);
+    }
+    db.pragma("journal_mode = DELETE");
+    const cloud = new Database(db.serialize());
+    try {
+      const csv = [
+        "account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period",
+        "alipay,016452,2026-11-07,13,1,9,2026-11-09,2026-11-10,before_15",
+        "jd,016452,2026-11-08,22,4,18,2026-11-10,2026-11-11,before_15",
+      ].join("\n");
+      const preview = previewDcaTransactions(csv, "owner");
+      expect("ok" in preview ? preview : preview.counts).toMatchObject({ total: 2, matched: 2, conflict: 0 });
+      expect(await previewDcaTransactionsD1(binding(cloud), csv, "owner")).toEqual(preview);
+      expect(importDcaTransactions(csv, "owner")).toEqual({ ok: true, updated: 2 });
+      expect(await importDcaTransactionsD1(binding(cloud), csv, "owner")).toEqual({ ok: true, updated: 2 });
+      const resultSql = "SELECT user_id,account,status,shares,cash_debited,fee_amount,cost,t_date,confirmed_on FROM positions WHERE id=?";
+      for (const id of ids) expect(db.prepare(resultSql).get(id)).toEqual(cloud.prepare(resultSql).get(id));
+      expect(db.prepare("SELECT account,status,shares,cash_debited,fee_amount,cost FROM positions ORDER BY id").all()).toEqual([
+        { account: "alipay", status: "settled", shares: 9, cash_debited: 13, fee_amount: 1, cost: 12 },
+        { account: "jd", status: "settled", shares: 18, cash_debited: 22, fee_amount: 4, cost: 18 },
+      ]);
+      const plansSql = "SELECT symbol,account,invested_total FROM dca_plans ORDER BY id";
+      expect(db.prepare(plansSql).all()).toEqual(cloud.prepare(plansSql).all());
+      expect(db.prepare(plansSql).all()).toEqual([
+        { symbol: "016452", account: "alipay", invested_total: 12 },
+        { symbol: "016452", account: "jd", invested_total: 18 },
+      ]);
+    } finally { cloud.close(); }
+  });
 });
