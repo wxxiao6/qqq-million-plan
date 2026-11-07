@@ -10,7 +10,8 @@ import { HOLDINGS_PERFORMANCE_HISTORY_SQL, listNasdaqHoldingManagers, listPositi
 import { listDcaPlans } from "@/server/dca";
 import { readHoldingsManagementD1 } from "@/server/holdings/read-d1";
 import { isQdiiFund } from "@/lib/holdings-dashboard";
-import { classifyHoldingFund } from "@/lib/fund-category";
+import { classifyHoldingFund, HOLDING_FUND_SCOPES } from "@/lib/fund-category";
+import { salesDetails } from "@/lib/sales-channel-filter";
 import { beijingTodayISO } from "@/lib/format";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +29,13 @@ function readLocalHoldings(userId: string) {
   return { positions, names, managers, syncErrors, qdiiFunds, fundCategories, pendingNames: Object.fromEntries(pendingFunds.map((fund) => [fund.code, fund.name])), plans: listDcaPlans(userId), performanceHistory };
 }
 
-export default async function HoldingsManagePage() {
+export default async function HoldingsManagePage({ searchParams }: { searchParams: Promise<{ q?: string; scope?: string; channel?: string; detail?: string; sort?: string; range?: string }> }) {
+  const params = await searchParams;
+  const initialQuery = typeof params.q === "string" ? params.q.slice(0, 120) : "";
+  const initialScope = HOLDING_FUND_SCOPES.some((item) => item.value === params.scope) ? params.scope as "all" | "nasdaq" | "sp500" | "gold" | "fund" : "all";
+  const initialChannel = params.channel === "agency" || params.channel === "direct" ? params.channel : "all";
+  const initialSort = ["gain", "gainRate", "value", "dayGain", "navDate"].includes(params.sort ?? "") ? params.sort as "gain" | "gainRate" | "value" | "dayGain" | "navDate" : "value";
+  const initialRange = params.range === "30" || params.range === "180" ? Number(params.range) as 30 | 180 : 90;
   const user = await getCurrentUser();
   if (!user) redirect("/quota");
   const data = process.env.CLOUDFLARE_RUNTIME === "1"
@@ -38,6 +45,8 @@ export default async function HoldingsManagePage() {
     })()
     : readLocalHoldings(user.id);
   const { positions, names, managers, plans } = data;
+  const requestedDetail = typeof params.detail === "string" && params.detail.length <= 100 ? params.detail : "all";
+  const initialDetail = requestedDetail === "all" || salesDetails(positions, managers, initialChannel).includes(requestedDetail) ? requestedDetail : "all";
   return <>
     <PageHeader
       title="持仓管理"
@@ -46,7 +55,8 @@ export default async function HoldingsManagePage() {
     />
 
     <div className="space-y-6">
-      <HoldingsExplorer positions={positions} names={names} managers={managers} syncErrors={data.syncErrors} qdiiFunds={data.qdiiFunds} fundCategories={data.fundCategories} performanceHistory={data.performanceHistory} today={beijingTodayISO()} />
+      <HoldingsExplorer initialQuery={initialQuery} initialScope={initialScope} initialChannel={initialChannel} initialDetail={initialDetail} initialSort={initialSort} initialRange={initialRange}
+        positions={positions} names={names} managers={managers} syncErrors={data.syncErrors} qdiiFunds={data.qdiiFunds} fundCategories={data.fundCategories} performanceHistory={data.performanceHistory} today={beijingTodayISO()} />
     </div>
   </>;
 }

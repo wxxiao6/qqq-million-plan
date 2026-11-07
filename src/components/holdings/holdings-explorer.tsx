@@ -1,7 +1,7 @@
 "use client";
 
 import { RefreshFundNav } from "./refresh-fund-nav";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ArrowUpRight, ChevronDown, Eye, EyeOff, RotateCcw } from "lucide-react";
 import { PendingHoldingsDialog } from "./pending-holdings-dialog";
 import { DeletePositionButton, PositionForm } from "@/components/holdings/holdings-forms";
@@ -11,22 +11,52 @@ import { Money, Qty } from "@/components/money";
 import { filterHoldingFundScope, filterHoldingPositions, fundIncomeDate, groupHoldingChannels, groupNasdaqHoldings, holdingGainLabel, marketValueIncludingPending, sortHoldingGroups, summarizeNasdaqHoldings, type HoldingChannelGroup, type HoldingGroup, type HoldingSortOrder } from "@/lib/holdings-dashboard";
 import { HOLDING_FUND_LABELS, type HoldingFundCategory, type HoldingFundScope } from "@/lib/fund-category";
 import type { PositionDetail } from "@/server/ledger";
-import { filterBySalesChannel, type SalesChannelFilter } from "@/lib/sales-channel-filter";
+import { filterBySalesChannel, salesDetails, type SalesChannelFilter } from "@/lib/sales-channel-filter";
 import { setOverviewVisibility, useOverviewVisibility } from "@/components/holdings/overview-visibility";
 import { buildHoldingsPerformance, type PerformanceNav } from "@/lib/holdings-performance";
 import { formatMoney } from "@/lib/format";
 import { roundMoney } from "@/lib/decimal";
+import { useRouter } from "next/navigation";
+import { holdingsFilterHref } from "@/lib/holdings-filter-url";
 
 function incomeLabel(incomeDate: string | null): string {
   return incomeDate ? `${incomeDate} 收益` : "单日收益";
 }
 
-export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCategories = {}, syncErrors = {}, performanceHistory = [], today }: { positions: PositionDetail[]; names: Record<string, string>; managers: Record<string, string>; qdiiFunds: Record<string, boolean>; fundCategories?: Record<string, HoldingFundCategory>; syncErrors?: Record<string, string>; performanceHistory?: PerformanceNav[]; today: string }) {
-  const [scope, setScope] = useState<HoldingFundScope>("all");
-  const [query, setQuery] = useState("");
-  const [channel, setChannel] = useState<SalesChannelFilter>("all");
-  const [detail, setDetail] = useState("all");
-  const [sort, setSort] = useState<HoldingSortOrder>("value");
+export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCategories = {}, syncErrors = {}, performanceHistory = [], today,
+  initialQuery = "", initialScope = "all", initialChannel = "all", initialDetail = "all", initialSort = "value", initialRange = 90,
+}: { positions: PositionDetail[]; names: Record<string, string>; managers: Record<string, string>; qdiiFunds: Record<string, boolean>; fundCategories?: Record<string, HoldingFundCategory>; syncErrors?: Record<string, string>; performanceHistory?: PerformanceNav[]; today: string; initialQuery?: string; initialScope?: HoldingFundScope; initialChannel?: SalesChannelFilter; initialDetail?: string; initialSort?: HoldingSortOrder; initialRange?: 30 | 90 | 180 }) {
+  const router = useRouter();
+  const [scope, setScope] = useState<HoldingFundScope>(initialScope);
+  const [query, setQuery] = useState(initialQuery);
+  const [channel, setChannel] = useState<SalesChannelFilter>(initialChannel);
+  const [detail, setDetail] = useState(initialDetail);
+  const [sort, setSort] = useState<HoldingSortOrder>(initialSort);
+  const [range, setRange] = useState<30 | 90 | 180>(initialRange);
+  useEffect(() => {
+    function restoreFromLocation() {
+      const params = new URLSearchParams(window.location.search);
+      const rawScope = params.get("scope");
+      const nextScope = ["nasdaq", "sp500", "gold", "fund"].includes(rawScope ?? "") ? rawScope as HoldingFundScope : "all";
+      const rawChannel = params.get("channel");
+      const nextChannel: SalesChannelFilter = rawChannel === "direct" || rawChannel === "agency" ? rawChannel : "all";
+      const options = salesDetails(positions, managers, nextChannel);
+      const requestedDetail = params.get("detail") ?? "all";
+      const rawSort = params.get("sort");
+      const rawRange = params.get("range");
+      setQuery(params.get("q")?.slice(0, 120) ?? ""); setScope(nextScope); setChannel(nextChannel);
+      setDetail(requestedDetail === "all" || options.includes(requestedDetail) ? requestedDetail : "all");
+      setSort(["gain", "gainRate", "value", "dayGain", "navDate"].includes(rawSort ?? "") ? rawSort as HoldingSortOrder : "value");
+      setRange(rawRange === "30" || rawRange === "180" ? Number(rawRange) as 30 | 180 : 90);
+    }
+    window.addEventListener("popstate", restoreFromLocation);
+    return () => window.removeEventListener("popstate", restoreFromLocation);
+  }, [positions, managers]);
+  const updateUrl = (next: Partial<{ query: string; scope: HoldingFundScope; channel: SalesChannelFilter; detail: string; sort: HoldingSortOrder; range: 30 | 90 | 180 }>, push = true) => {
+    const href = holdingsFilterHref(window.location.search, { query: next.query ?? query, scope: next.scope ?? scope, channel: next.channel ?? channel,
+      detail: next.detail ?? detail, sort: next.sort ?? sort, range: next.range ?? range });
+    if (push) router.push(href, { scroll: false }); else window.history.replaceState(null, "", href);
+  };
   const showNumbers = useOverviewVisibility();
 
   const groups = useMemo(() => {
@@ -45,6 +75,8 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
     setChannel("all");
     setDetail("all");
     setSort("value");
+    setRange(90);
+    updateUrl({ query: "", scope: "all", channel: "all", detail: "all", sort: "value", range: 90 });
   }
 
   return <>
@@ -86,7 +118,7 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
         </div>
       </section>
 
-      <PerformanceTrend performance={performance} today={today} />
+      <PerformanceTrend performance={performance} today={today} range={range} onRangeChange={(nextRange) => { setRange(nextRange); updateUrl({ range: nextRange }); }} />
 
 
     <section aria-labelledby="holdings-list-title" className="space-y-4">
@@ -107,7 +139,11 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
     </div>
 
     <HoldingsFilters rows={positions} managers={managers} query={query} scope={scope} channel={channel} detail={detail} sort={sort}
-      onQueryChange={setQuery} onScopeChange={setScope} onChannelChange={(value) => { setChannel(value); setDetail("all"); }} onDetailChange={setDetail} onSortChange={setSort} />
+      onQueryChange={(value) => { setQuery(value); updateUrl({ query: value }, false); }}
+      onScopeChange={(value) => { setScope(value); updateUrl({ scope: value }); }}
+      onChannelChange={(value) => { setChannel(value); setDetail("all"); updateUrl({ channel: value, detail: "all" }); }}
+      onDetailChange={(value) => { setDetail(value); updateUrl({ detail: value }); }}
+      onSortChange={(value) => { setSort(value); updateUrl({ sort: value }); }} />
 
     <div id="holdings-results">
     {groups.length > 0 ? <div className="space-y-3">
@@ -139,8 +175,7 @@ function OverviewNumber({ label, value, detail }: { label: string; value: React.
   </div>;
 }
 
-function PerformanceTrend({ performance, today }: { performance: ReturnType<typeof buildHoldingsPerformance>; today: string }) {
-  const [range, setRange] = useState<30 | 90 | 180>(90);
+function PerformanceTrend({ performance, today, range, onRangeChange }: { performance: ReturnType<typeof buildHoldingsPerformance>; today: string; range: 30 | 90 | 180; onRangeChange: (range: 30 | 90 | 180) => void }) {
   const rangeStart = new Date(`${today}T00:00:00Z`);
   rangeStart.setUTCDate(rangeStart.getUTCDate() - range + 1);
   const visible = performance.points.filter((point) => point.date >= rangeStart.toISOString().slice(0, 10));
@@ -169,7 +204,7 @@ function PerformanceTrend({ performance, today }: { performance: ReturnType<type
   const mid = visible[Math.floor((visible.length - 1) / 2)];
 
   return <section aria-labelledby="performance-trend-title" className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_8px_28px_rgba(70,52,36,.04)]">
-    <div className="flex flex-wrap items-end justify-between gap-4 px-5 pt-5 sm:px-6"><div><h2 id="performance-trend-title" className="text-lg font-semibold">持仓收益走势</h2><p className="mt-1 text-sm text-muted-foreground">扣除新增投入后的组合持有收益估算</p></div><div className="flex gap-1 rounded-xl bg-muted/60 p-1" aria-label="收益趋势日期范围">{([30, 90, 180] as const).map((days) => <button key={days} type="button" aria-pressed={range === days} onClick={() => setRange(days)} className={`min-h-9 rounded-lg px-3 text-xs font-medium transition-colors ${range === days ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>近{days === 30 ? "1个月" : days === 90 ? "3个月" : "6个月"}</button>)}</div></div>
+    <div className="flex flex-wrap items-end justify-between gap-4 px-5 pt-5 sm:px-6"><div><h2 id="performance-trend-title" className="text-lg font-semibold">持仓收益走势</h2><p className="mt-1 text-sm text-muted-foreground">扣除新增投入后的组合持有收益估算</p></div><div className="flex gap-1 rounded-xl bg-muted/60 p-1" aria-label="收益趋势日期范围">{([30, 90, 180] as const).map((days) => <button key={days} type="button" aria-pressed={range === days} onClick={() => onRangeChange(days)} className={`min-h-9 rounded-lg px-3 text-xs font-medium transition-colors ${range === days ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}>近{days === 30 ? "1个月" : days === 90 ? "3个月" : "6个月"}</button>)}</div></div>
     {complete.length ? <>
       <div className="grid gap-4 px-5 pb-2 pt-5 sm:grid-cols-2 sm:px-6"><div><p className="text-xs text-muted-foreground">区间末持有收益 · {latest?.date}</p><p className="mt-1 text-2xl font-semibold"><Money value={latest?.pnl} signed /></p></div><div><p className="text-xs text-muted-foreground">区间收益变化 · {first?.date} 至 {latest?.date}</p><p className="mt-1 text-2xl font-semibold"><Money value={periodChange} signed /></p></div></div>
       {complete.length > 1 && visible.length > 1 ? <div className="px-3 pb-1 sm:px-5"><svg viewBox={`0 0 ${width} ${height}`} role="img" aria-labelledby="performance-svg-title performance-svg-desc" className="h-auto w-full overflow-visible"><title id="performance-svg-title">近{range}日组合持有收益走势</title><desc id="performance-svg-desc">收益以已确认份额按当日净值估值，再扣除已确认持仓成本。缺少净值的日期断开显示。</desc><line x1={left} x2={width - right} y1={y(0)} y2={y(0)} stroke="currentColor" strokeOpacity=".18" strokeDasharray="4 5"/><text x="4" y={y(max - pad * .25)} className="fill-muted-foreground" fontSize="11">{new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 }).format(max)}</text><text x="4" y={y(min + pad * .25)} className="fill-muted-foreground" fontSize="11">{new Intl.NumberFormat("zh-CN", { maximumFractionDigits: 0 }).format(min)}</text>{segments.map((path, index) => <path key={index} d={path} fill="none" stroke="var(--copper)" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round"/>)}{visible.map((point, index) => point.pnl == null ? null : <circle key={point.date} cx={x(index)} cy={y(point.pnl)} r={index === visible.length - 1 ? 4 : 1.8} fill="var(--copper)"><title>{`${point.date} · 持有收益 ${formatMoney(point.pnl)} · ${point.valuedFundCount}/${point.activeFundCount} 只基金有净值`}</title></circle>)}<text x={left} y={height - 8} className="fill-muted-foreground" fontSize="11">{visible[0]?.date}</text>{mid ? <text x={x(Math.floor((visible.length - 1) / 2))} y={height - 8} textAnchor="middle" className="fill-muted-foreground" fontSize="11">{mid.date}</text> : null}<text x={width - right} y={height - 8} textAnchor="end" className="fill-muted-foreground" fontSize="11">{visible.at(-1)?.date}</text></svg></div> : <p className="px-5 py-6 text-sm text-muted-foreground">目前不足两个完整估值日，累积更多净值后会显示趋势。</p>}
