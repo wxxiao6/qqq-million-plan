@@ -1,7 +1,9 @@
 import { mkdtempSync, rmSync } from "node:fs";
+import { Miniflare, convertV4MiniflareOptions } from "miniflare";
 import os from "node:os";
 import path from "node:path";
 import { afterAll, expect, it, vi } from "vitest";
+import type { ReconcileD1 } from "../ledger/reconcile-d1";
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "personal-quota-"));
 vi.stubEnv("P0_TEST_DB", path.join(tmp, "ledger.sqlite"));
@@ -41,8 +43,37 @@ it("uses the same read-only, user-scoped SQL for SQLite and D1, excluding paused
     WHERE code='016452' AND share_class='A' AND channel_kind='agency'`).run();
   const changesBefore = db.prepare("SELECT total_changes() AS count").get();
   const local = await readPersonalQuota(localFundDatabase(db), "owner", funds, "2026-11-04");
+  const runtime = new Miniflare(convertV4MiniflareOptions({
+    script: 'export default { fetch() { return new Response("ok"); } }', modules: true, compatibilityDate: "2026-10-29", d1Databases: { DB: "personal-quota-test" },
+  }));
+  try {
+  const d1 = await runtime.getD1Database("DB");
+  const schema = db.prepare("SELECT name, sql FROM sqlite_master WHERE type='table' AND sql IS NOT NULL AND name NOT LIKE 'sqlite_%' ORDER BY rowid")
+    .all() as { name: string; sql: string }[];
+  for (const table of schema) await d1.prepare(table.sql).run();
+  const pendingTables = [...schema];
+  const copiedTables = new Set<string>();
+  while (pendingTables.length) {
+    const readyIndex = pendingTables.findIndex((table) => {
+      const quotedName = table.name.replaceAll('"', '""');
+      const references = db.prepare(`PRAGMA foreign_key_list("${quotedName}")`).all() as { table: string }[];
+      return references.every((reference) => copiedTables.has(reference.table) || !schema.some((candidate) => candidate.name === reference.table));
+    });
+    if (readyIndex < 0) throw new Error(`Unable to order personal quota D1 tables: ${pendingTables.map((table) => table.name).join(", ")}`);
+    const [table] = pendingTables.splice(readyIndex, 1);
+    const rows = db.prepare(`SELECT * FROM "${table.name.replaceAll('"', '""')}"`).all() as Record<string, unknown>[];
+    if (rows.length) {
+      const columns = Object.keys(rows[0]);
+      const quotedColumns = columns.map((column) => `"${column.replaceAll('"', '""')}"`).join(",");
+      const insert = d1.prepare(`INSERT INTO "${table.name.replaceAll('"', '""')}" (${quotedColumns}) VALUES (${columns.map(() => "?").join(",")})`);
+      for (let offset = 0; offset < rows.length; offset += 40) {
+        await d1.batch(rows.slice(offset, offset + 40).map((row) => insert.bind(...columns.map((column) => row[column] as string | number | null))));
+      }
+    }
+    copiedTables.add(table.name);
+  }
   const queries: string[] = [];
-  const binding = { prepare(sql: string) { queries.push(sql); return localFundDatabase(db).prepare(sql); }, batch: localFundDatabase(db).batch };
+  const binding = { prepare(sql: string) { queries.push(sql); return d1.prepare(sql); }, batch: (statements: Parameters<ReconcileD1["batch"]>[0]) => d1.batch(statements as Parameters<typeof d1.batch>[0]) } as unknown as ReconcileD1;
   expect(await readPersonalQuota(binding, "owner", funds, "2026-11-04")).toEqual(local);
   expect(local["016452:agency"]).toMatchObject({ ownPlanCount: 1, remaining: 90, recorded: 10, scheduled: 0,
     quotaChange: { kind: "reduced", previousLimit: 200, currentLimit: 100, previousObservedAt: "2026-11-03T01:00:00.000Z" },
@@ -51,4 +82,5 @@ it("uses the same read-only, user-scoped SQL for SQLite and D1, excluding paused
   expect(queries.every((sql) => sql.trim().startsWith("SELECT"))).toBe(true);
   expect(queries.slice(0, 3).every((sql) => sql.includes("user_id=?"))).toBe(true);
   expect(db.prepare("SELECT total_changes() AS count").get()).toEqual(changesBefore);
-});
+  } finally { await runtime.dispose(); }
+}, 20_000);
