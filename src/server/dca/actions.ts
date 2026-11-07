@@ -8,6 +8,8 @@ import { beijingTodayISO } from "@/lib/format";
 import { correctDcaExecutionD1, recordPlanExecutionD1, removeDcaPlanD1, setDcaPlanStatusD1 } from "./write-d1";
 import { createDcaPlanD1 } from "./create-d1";
 import { editDcaPlanD1 } from "./edit-d1";
+import { writeDcaMonthlyBudget } from "./monthly-budget";
+import { parseDcaMonthlyBudget } from "@/lib/dca-budget";
 import type { ReconcileD1 } from "../ledger/reconcile-d1";
 import {
   correctDcaExecution,
@@ -77,6 +79,18 @@ export async function endDcaPlan(id: number): Promise<ActionResult> {
 export async function deleteDcaPlan(id: number): Promise<ActionResult> {
   await requireUser();
   return toAction(process.env.CLOUDFLARE_RUNTIME === "1" ? await removeDcaPlanD1(await cloudDatabase(), id) : removeDcaPlan(id));
+}
+
+export async function saveDcaMonthlyBudget(rawAmount: number | null): Promise<ActionResult> {
+  const user = await requireUser();
+  if (rawAmount !== null && parseDcaMonthlyBudget(rawAmount) === null) {
+    return { ok: false, error: "月预算需为 1 至 1,000,000,000 元之间的金额" };
+  }
+  const amount = rawAmount === null ? null : parseDcaMonthlyBudget(rawAmount);
+  await writeDcaMonthlyBudget(user.id, amount);
+  revalidatePath("/dca");
+  revalidatePath("/");
+  return { ok: true };
 }
 
 export async function correctDcaExecutionAction(input: Parameters<typeof correctDcaExecution>[0]): Promise<ActionResult> {

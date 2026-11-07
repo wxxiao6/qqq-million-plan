@@ -12,7 +12,8 @@ try {
   const migrations = await Promise.all(files.map(async (file) => `\n-- ${file}\n${await readFile(path.join(root, 'db/migrations', file), 'utf8')}\n`));
   await writeFile(path.join(temp, 'migrations.sql'), migrations.join('\n'));
   await writeFile(path.join(temp, 'wrangler.json'), JSON.stringify({ name: 'finance-d1-probe', compatibility_date: '2026-10-29', d1_databases: [{ binding: 'DB', database_name: 'finance-probe', database_id: '00000000-0000-0000-0000-000000000001' }] }));
-  const child = spawn('npx', ['--yes', 'wrangler', 'd1', 'execute', 'finance-probe', '--local', '--persist-to', path.join(temp, 'state'), '--file', path.join(temp, 'migrations.sql'), '--json'], { cwd: temp, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
+  const wrangler = path.join(root, 'node_modules', 'wrangler', 'bin', 'wrangler.js');
+  const child = spawn(process.execPath, [wrangler, 'd1', 'execute', 'finance-probe', '--local', '--persist-to', path.join(temp, 'state'), '--config', path.join(temp, 'wrangler.json'), '--file', path.join(temp, 'migrations.sql'), '--json'], { cwd: temp, env: { ...process.env, WRANGLER_SEND_METRICS: 'false' }, stdio: ['ignore', 'pipe', 'pipe'] });
   let output = '', errors = '';
   child.stdout.on('data', (chunk) => { output += chunk; });
   child.stderr.on('data', (chunk) => { errors += chunk; });

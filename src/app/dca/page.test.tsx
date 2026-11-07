@@ -15,6 +15,7 @@ vi.mock("@/server/auth/context", () => ({ getCurrentUser: vi.fn(async () => ({ i
 vi.mock("@/server/dca", () => ({ getDcaBoard: vi.fn(() => data.board), listDcaExecutionHistory: vi.fn(() => data.records) }));
 vi.mock("@/server/ledger", () => ({ listNasdaqHoldingManagers: vi.fn(() => data.managers) }));
 vi.mock("@/server/dca/read-d1", () => ({ readDcaDashboardD1: vi.fn(async () => ({ ...data, records: data.records })) }));
+vi.mock("@/server/dca/monthly-budget", () => ({ readDcaMonthlyBudget: vi.fn(async () => 5000) }));
 vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: () => ({ env: { DB: data.db } }) }));
 vi.mock("@/server/ledger/recent-pending", () => ({ reconcileDueDcaPlans: vi.fn(() => { throw new Error("Page must not book transactions"); }) }));
 vi.mock("@/server/ledger/reconcile-d1", () => ({ reconcileDueDcaPlansD1: vi.fn(() => { throw new Error("Page must not book transactions"); }) }));
@@ -40,7 +41,7 @@ it.each(["0", "1"])("opening and revisiting an overdue plan reads data without a
     renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({ record }) }));
     expect(vi.mocked(DcaDashboard).mock.lastCall?.[0]).toMatchObject({
       requestedRecordId: record ? 42 : null,
-      plans: data.board.plans, records: data.records, managers: data.managers, syncErrors: [],
+      plans: data.board.plans, records: data.records, managers: data.managers, syncErrors: [], monthlyBudget: 5000,
     });
   }
   expect(runtime === "1" ? readDcaDashboardD1 : getDcaBoard).toHaveBeenCalledTimes(2);

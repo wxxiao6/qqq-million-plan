@@ -21,12 +21,14 @@ import { SalesChannelFilters } from "@/components/sales-channel-filter";
 import { normalizeManager, UNKNOWN_SALES_DETAIL, type SalesChannelFilter } from "@/lib/sales-channel-filter";
 import { dcaChannelWarningLabel, type DcaPlanView, type DcaShareCandidate } from "@/lib/dca";
 import { runDcaStatusBatch } from "@/lib/dca-bulk-status";
+import { summarizeDcaBudget } from "@/lib/dca-budget";
+import { MonthlyBudgetCard } from "@/components/dca/monthly-budget-card";
 import type { DcaFeeDetail } from "@/server/dca";
 
-type Props = { syncErrors: string[]; plans: DcaPlanView[]; candidates: DcaShareCandidate[]; emptyUniverse: boolean; records: DcaFeeDetail[]; managers: Record<string, string>; today: string; requestedRecordId?: number | null; initialSymbol?: string | null; initialChannel?: SalesChannelFilter; initialAccount?: string | null };
+type Props = { syncErrors: string[]; plans: DcaPlanView[]; candidates: DcaShareCandidate[]; emptyUniverse: boolean; records: DcaFeeDetail[]; managers: Record<string, string>; today: string; monthlyBudget: number | null; requestedRecordId?: number | null; initialSymbol?: string | null; initialChannel?: SalesChannelFilter; initialAccount?: string | null };
 type StatusFilter = "active" | "paused" | "ended";
 
-export function DcaDashboard({ plans, candidates, emptyUniverse, records, managers, syncErrors, today, requestedRecordId, initialSymbol, initialChannel, initialAccount }: Props) {
+export function DcaDashboard({ plans, candidates, emptyUniverse, records, managers, syncErrors, today, monthlyBudget, requestedRecordId, initialSymbol, initialChannel, initialAccount }: Props) {
   const [status, setStatus] = useState<StatusFilter>("active");
   const [channel, setChannel] = useState<SalesChannelFilter>(initialChannel ?? "all");
   const [detail, setDetail] = useState(initialChannel === "agency" && initialAccount ? initialAccount : "all");
@@ -39,6 +41,7 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
   const amounts = summarizeDcaAmounts(scopedPlans, scopedRecords, today);
   const progress = summarizeDcaProgress(scopedRecords, today);
   const upcoming = summarizeDcaNextSevenDays(scopedPlans, scopedRecords, today);
+  const budgetSummary = summarizeDcaBudget(monthlyBudget, plans, records, today);
   const scale = summarizeDcaPlanScale(scopedPlans, managers);
   const fees = sumMoney(successfulRecords.map((record) => record.feeAmount));
   const filtered = scopedPlans.filter((plan) => plan.status === status)
@@ -78,6 +81,7 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4 md:px-7"><div><p className="text-sm font-medium">{schedule.pending.length ? `${schedule.pending.length} 项计划自动记账待处理` : nearest?.nextDebitDate ? `下次计划日 ${nearest.nextDebitDate}` : "暂无后续计划"}</p><p className="mt-1 text-xs leading-relaxed text-muted-foreground">累计记账 <Money value={amounts.total} /> · 手续费 <Money value={fees} /> · 自动生成的记录请对照平台核对。</p><p className="mt-2 text-xs text-muted-foreground">当前范围：{scale.planCount} 项计划 · {scale.fundCount} 只基金 · {scale.platformCount} 个购买平台或账户</p></div><div className="flex flex-wrap gap-2"><CalendarDialog plans={accountPlans} records={accountRecords} today={today} /><RecordsDialog records={accountRecords} plans={accountPlans} /></div></div>
     </section>
+    <MonthlyBudgetCard summary={budgetSummary} />
     {syncErrors.length ? <section role="alert" className="section-band text-sm text-loss"><p className="font-semibold">部分计划自动记账未完成</p><p className="mt-2 text-xs">{syncErrors.join("；")}</p></section> : null}
     <section className="section-band" aria-label="定投计划">
       <div><h2 className="text-lg font-semibold tracking-tight">我的定投计划</h2><p className="mt-1 text-xs text-muted-foreground">按下次计划日排序，直接调整金额与节奏，或暂停计划。</p>{fundCode ? <p className="mt-2 inline-flex items-center gap-2 rounded-full bg-copper/10 px-3 py-1.5 text-xs text-copper">额度关联基金：{fundCode}<button type="button" className="underline underline-offset-2" onClick={() => setFundCode("")}>显示全部</button></p> : null}</div>

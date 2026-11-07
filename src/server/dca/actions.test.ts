@@ -5,6 +5,7 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("./index", () => ({ upsertDcaPlan: vi.fn(() => ({ ok: true, id: 1 })), correctDcaExecution: vi.fn(), removeDcaPlan: vi.fn(), recordPlanExecution: vi.fn(), setDcaPlanStatus: vi.fn() }));
 vi.mock("./create-d1", () => ({ createDcaPlanD1: vi.fn(() => ({ ok: true, id: 1 })) }));
 vi.mock("./edit-d1", () => ({ editDcaPlanD1: vi.fn() }));
+vi.mock("./monthly-budget", () => ({ writeDcaMonthlyBudget: vi.fn() }));
 vi.mock("./write-d1", () => ({ correctDcaExecutionD1: vi.fn(), recordPlanExecutionD1: vi.fn(), removeDcaPlanD1: vi.fn(), setDcaPlanStatusD1: vi.fn() }));
 vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: () => ({ env: { DB: {} } }) }));
 
@@ -16,6 +17,7 @@ import { editDcaPlanD1 } from "./edit-d1";
 import { requireUser } from "@/server/auth/context";
 import { upsertDcaPlan } from "./index";
 import { createDcaPlanD1 } from "./create-d1";
+import { writeDcaMonthlyBudget } from "./monthly-budget";
 
 const input = { symbol: "016452", shareClass: "A", channelKind: "agency", amount: 10, frequency: "daily", startDate: "2026-10-28", creationMode: "history" as const };
 
@@ -41,6 +43,24 @@ describe("新建定投保存前核对", () => {
   it("编辑已有计划沿用原逻辑，不要求重新补录确认", async () => {
     expect(await saveDcaPlan({ ...input, id: 1, creationMode: undefined })).toEqual({ ok: true });
     expect(upsertDcaPlan).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), { importPastPending: false }, "owner");
+  });
+});
+
+describe("月预算写入", () => {
+  beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("CLOUDFLARE_RUNTIME", "0"); vi.mocked(requireUser).mockResolvedValue({ id: "owner" } as Awaited<ReturnType<typeof requireUser>>); });
+  afterEach(() => vi.unstubAllEnvs());
+  it("校验金额，保存用户输入并允许清除", async () => {
+    expect(await actions.saveDcaMonthlyBudget(0)).toMatchObject({ ok: false });
+    expect(writeDcaMonthlyBudget).not.toHaveBeenCalled();
+    expect(await actions.saveDcaMonthlyBudget(12500.5)).toEqual({ ok: true });
+    expect(writeDcaMonthlyBudget).toHaveBeenCalledWith("owner", 12500.5);
+    expect(await actions.saveDcaMonthlyBudget(null)).toEqual({ ok: true });
+    expect(writeDcaMonthlyBudget).toHaveBeenLastCalledWith("owner", null);
+  });
+  it("认证失败时不触碰预算存储", async () => {
+    vi.mocked(requireUser).mockRejectedValueOnce(new Error("请先登录"));
+    await expect(actions.saveDcaMonthlyBudget(1000)).rejects.toThrow("请先登录");
+    expect(writeDcaMonthlyBudget).not.toHaveBeenCalled();
   });
 });
 
