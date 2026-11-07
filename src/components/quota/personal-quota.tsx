@@ -13,7 +13,7 @@ export function PersonalQuotaEstimate({ value }: { value: PersonalQuota }) {
     </p> : <p className="text-sm text-muted-foreground">{value.state === "paused" ? "暂停申购" : "额度无法可靠估算（可能已过期或覆盖不全）"}</p>}
     {value.excess > 0 ? <p className="text-xs font-medium text-limit">今日预计超额 {money(value.excess)}</p> : null}
     {value.pressure !== "none" && (value.pausedScope === "pool" || value.affectedPlanCount > 0) ? <div className="rounded-md bg-muted/50 px-2 py-1.5 text-xs leading-relaxed" role="status">
-      {value.pressure === "over_limit" ? <p className="font-medium text-limit">该额度池今日预计超出 {money(value.excess)}</p> : null}
+      {value.pressure === "over_limit" ? <p className="font-medium text-limit">该额度池今日预计超出 {money(value.excess)}，关联 {value.affectedPlanCount} 条进行中计划，请核对</p> : null}
       {value.pressure === "paused" ? <p className="font-medium text-limit">{value.pausedScope === "pool" ? `该${value.pauseIsShared ? "共用" : ""}额度池暂停申购，涉及` : "该基金/渠道暂停申购，涉及"} {value.affectedPlanCount} 条进行中计划，请核对</p> : null}
       {value.pressure === "unknown" ? <p className="font-medium">额度状态或覆盖不完整，无法判断 {value.affectedPlanCount} 条计划的今日可投情况</p> : null}
       <p className="mt-0.5 text-muted-foreground">提示基于额度池与本工具记录/计划估算；不会自动暂停外部平台扣款。</p>

@@ -96,6 +96,30 @@ describe("personal daily quota", () => {
     expect(result["A:agency"]).toMatchObject({ pressure: "paused", pausedScope: "pool", pauseIsShared: true, affectedPlanCount: 2 });
     expect(result["C:agency"]).toMatchObject({ pressure: "paused", pausedScope: "pool", pauseIsShared: true, affectedPlanCount: 2 });
   });
+  it("keeps an 80-plan shared-pool estimate consistent across Alipay and JD accounts", () => {
+    const funds = [
+      fund("A", { agencyLimitScope: "nasdaq-pool", agencyDailyLimit: 1000 }),
+      fund("C", { agencyLimitScope: "nasdaq-pool", agencyDailyLimit: 1000 }),
+    ];
+    const plans = Array.from({ length: 80 }, (_, index) => plan({
+      id: index + 1,
+      symbol: index % 2 === 0 ? "A" : "C",
+      account: index % 2 === 0 ? "alipay" : "jd",
+      amount: 10,
+    }));
+    const orders = [
+      order({ id: 1001, symbol: "A", account: "alipay", cash: 150, tDate: today }),
+      order({ id: 1002, symbol: "C", account: "jd", cash: 100, tDate: today }),
+    ];
+    const result = estimate(plans, orders, funds);
+    for (const row of Object.values(result)) {
+      expect(row).toMatchObject({ shared: true, recorded: 250, scheduled: 800, remaining: 0, excess: 50, pressure: "over_limit", affectedPlanCount: 80 });
+      expect(row.plans).toHaveLength(80);
+      expect(row.details.map((detail) => detail.account).sort()).toEqual(["alipay", "jd"]);
+    }
+    expect(result["A:agency"].details).toHaveLength(2);
+    expect(result["C:agency"].details).toHaveLength(2);
+  });
   it("does not claim an unchanged amount when either limited value is missing", () => {
     const row = buildPersonalQuota([fund()], [plan()], [], today, [{ code: "A", shareClass: "A", channel: "agency", previousStatus: "limited", previousLimit: null, previousEffectiveOn: "2026-11-03", previousObservedAt: "2026-11-03T01:00:00Z" }])["A:agency"];
     expect(row.quotaChange).toMatchObject({ kind: "comparison_unavailable", previousLimit: null, currentLimit: 100 });
