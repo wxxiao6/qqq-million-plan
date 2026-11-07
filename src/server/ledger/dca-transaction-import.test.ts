@@ -2,6 +2,7 @@ import { isolatedLedger } from "@/test/isolated-ledger";
 import Database from "better-sqlite3";
 import { describe, expect, it, vi } from "vitest";
 import { importDcaTransactions, previewDcaTransactions, importDcaTransactionsD1, previewDcaTransactionsD1 } from "./dca-transaction-import";
+import { listDcaImportBatches, listDcaImportBatchesD1 } from "./import-batches";
 import type { ReconcileD1 } from "./reconcile-d1";
 
 const isolated = isolatedLedger();
@@ -45,6 +46,9 @@ describe("定投流水批量核对", () => {
         expect(cloud.prepare(batchSql).get(d1Import.batchId)).toEqual(db.prepare(batchSql).get(localImport.batchId));
         expect(db.prepare("SELECT dca_import_batch_id FROM positions WHERE id=?").get(pending.id)).toEqual({ dca_import_batch_id: localImport.batchId });
         expect(cloud.prepare("SELECT dca_import_batch_id FROM positions WHERE id=?").get(pending.id)).toEqual({ dca_import_batch_id: d1Import.batchId });
+        expect(listDcaImportBatches("owner")).toMatchObject([{ id: localImport.batchId, sourceKind: "file", totalRows: 1, updatedRows: 1, duplicateRows: 0, linkedRows: 1 }]);
+        expect(await listDcaImportBatchesD1(binding(cloud), "owner")).toMatchObject([{ id: d1Import.batchId, sourceKind: "file", totalRows: 1, updatedRows: 1, duplicateRows: 0, linkedRows: 1 }]);
+        expect(listDcaImportBatches("other")).toEqual([]);
         const resultSql = "SELECT user_id,status,shares,cash_debited,fee_amount,cost,t_date,confirmed_on FROM positions WHERE id=?";
         expect(db.prepare(resultSql).get(pending.id)).toEqual(cloud.prepare(resultSql).get(pending.id));
         expect(db.prepare(resultSql).get(pending.id)).toEqual({ user_id: "owner", status: "settled", shares: 5, cash_debited: 12, fee_amount: 1, cost: 11, t_date: "2026-11-09", confirmed_on: "2026-11-10" });

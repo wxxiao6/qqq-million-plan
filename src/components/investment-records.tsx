@@ -19,6 +19,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import type { PositionDetail } from "@/server/ledger";
+import type { DcaImportBatchSummary } from "@/server/ledger/import-batches";
 
 type StatusFilter = "all" | PositionDetail["status"];
 type CsvPreviewState = DcaTransactionPreview | { ok: false; error: string };
@@ -40,14 +41,15 @@ function statusLabel(status: PositionDetail["status"]) {
   return status === "settled" ? "已确认" : status === "pending" ? "待确认" : status === "failed" ? "申购失败" : "已撤单";
 }
 
-export function InvestmentRecords({ positions, names, managers = {} }: { positions: PositionDetail[]; names: Record<string, string>; managers?: Record<string, string> }) {
+export function InvestmentRecords({ positions, names, managers = {}, importBatches = [] }: { positions: PositionDetail[]; names: Record<string, string>; managers?: Record<string, string>; importBatches?: DcaImportBatchSummary[] }) {
   const [status, setStatus] = useState<StatusFilter>("all");
   const [account, setAccount] = useState("all");
   const [month, setMonth] = useState("all");
+  const [importBatch, setImportBatch] = useState<string | null>(null);
   const months = useMemo(() => [...new Set(positions.map((row) => (row.executionOn ?? row.recordedOn)?.slice(0, 7)).filter((value): value is string => Boolean(value)))].sort().reverse(), [positions]);
   const accounts = useMemo(() => [...new Set(positions.map((row) => row.account))].sort(), [positions]);
-  const visible = useMemo(() => positions.filter((row) => (status === "all" || row.status === status) && (account === "all" || row.account === account) && (month === "all" || (row.executionOn ?? row.recordedOn)?.startsWith(month)))
-    .sort((a, b) => (b.executionOn ?? b.recordedOn ?? "").localeCompare(a.executionOn ?? a.recordedOn ?? "") || b.id - a.id), [positions, status, account, month]);
+  const visible = useMemo(() => positions.filter((row) => (status === "all" || row.status === status) && (account === "all" || row.account === account) && (month === "all" || (row.executionOn ?? row.recordedOn)?.startsWith(month)) && (importBatch == null || row.dcaImportBatchId === importBatch))
+    .sort((a, b) => (b.executionOn ?? b.recordedOn ?? "").localeCompare(a.executionOn ?? a.recordedOn ?? "") || b.id - a.id), [positions, status, account, month, importBatch]);
   const { pending, confirmed } = summarizeInvestmentTransactions(visible);
 
   return <div className="page-stack">
@@ -57,6 +59,7 @@ export function InvestmentRecords({ positions, names, managers = {} }: { positio
       <Card className="rounded-xl p-5"><p className="text-sm text-muted-foreground">待确认扣款</p><p className="mt-2 text-2xl font-semibold"><Money value={pending}/></p></Card>
       <Card className="rounded-xl p-5"><p className="text-sm text-muted-foreground">已确认扣款</p><p className="mt-2 text-2xl font-semibold"><Money value={confirmed}/></p></Card>
     </div>
+    {importBatches.length ? <section className="section-band" aria-label="最近导入批次"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">最近导入批次</h2><p className="mt-1 text-sm text-muted-foreground">保留核对结果摘要，不保存原始文件或文件名。</p></div>{importBatch ? <Button type="button" variant="outline" size="sm" onClick={() => setImportBatch(null)}>清除批次筛选</Button> : null}</div><div className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">{importBatches.map((batch) => <article key={batch.id} className={`rounded-xl border p-4 ${importBatch === batch.id ? "border-copper bg-copper/5" : "border-border"}`}><div className="flex items-center justify-between gap-3"><p className="font-medium">{batch.sourceKind === "file" ? "文件导入" : "手动粘贴"}</p><time className="text-xs text-muted-foreground">{new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short" }).format(new Date(batch.importedAt))}</time></div><p className="mt-2 text-sm text-muted-foreground">共 {batch.totalRows} 行 · 更新 {batch.updatedRows} · 重复 {batch.duplicateRows}</p><p className="mt-1 text-xs text-muted-foreground">待核查 {batch.conflictRows} · 未匹配 {batch.unmatchedRows} · 格式错误 {batch.errorRows}</p><Button type="button" variant="link" size="sm" className="mt-2 h-auto px-0" disabled={!batch.linkedRows} onClick={() => { setImportBatch(batch.id); setStatus("all"); setAccount("all"); setMonth("all"); }}>查看本批 {batch.linkedRows} 笔已更新记录</Button></article>)}</div></section> : null}
     <section className="section-band" aria-label="投资记录">
       <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">全部投资记录</h2><p className="mt-1 text-sm text-muted-foreground">按申购日期倒序排列；待确认记录需对照购买平台核实。</p></div><Link href="/holdings/manage" className="text-sm font-medium text-copper">查看持仓收益 →</Link></div>
       <div className="mt-5 grid grid-cols-3 gap-3 border-b border-border pb-4">

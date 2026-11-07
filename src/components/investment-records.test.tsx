@@ -34,6 +34,16 @@ describe("投资记录页", () => {
     expect(renderToStaticMarkup(<InvestmentRecords positions={[]} names={{}}/>)).toContain("当前筛选范围没有投资记录");
   });
 
+  it("显示可回看的导入批次摘要且不依赖文件名", () => {
+    const batch = { id: "batch-1", sourceKind: "file" as const, importedAt: "2026-11-07T04:00:00.000Z", totalRows: 3, updatedRows: 1, duplicateRows: 1, conflictRows: 1, unmatchedRows: 0, errorRows: 0, linkedRows: 1 };
+    const html = renderToStaticMarkup(<InvestmentRecords positions={[row({ dcaImportBatchId: "batch-1" })]} names={{}} importBatches={[batch]}/>);
+    expect(html).toContain("最近导入批次");
+    expect(html).toContain("文件导入");
+    expect(html).toContain("待核查 1");
+    expect(html).toContain("查看本批 1 笔已更新记录");
+    expect(html).not.toContain("filename");
+  });
+
   it("期初持仓快照不会被统计为申购扣款", () => {
     const snapshot = row({ id: 2, orderOrigin: null, dcaPlanId: null, executionOn: null, tDate: null, status: "settled", cost: 9999, cashDebited: 9999 });
     const transaction = row({ id: 3, orderOrigin: "manual", cashDebited: 101 });
