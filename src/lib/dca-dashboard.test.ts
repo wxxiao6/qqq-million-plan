@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { DcaPlanView } from "./dca";
-import { filterDcaBySalesChannel, filterDcaToFund, plannedDcaDates, summarizeDcaAmounts, summarizeDcaSchedule, summarizeDcaProgress, summarizeDcaNextSevenDays, summarizeDcaPlanScale } from "./dca-dashboard";
+import { dcaAmountBreakdown, filterDcaBySalesChannel, filterDcaToFund, plannedDcaDates, summarizeDcaAmounts, summarizeDcaSchedule, summarizeDcaProgress, summarizeDcaNextSevenDays, summarizeDcaPlanScale } from "./dca-dashboard";
 
 it("额度雷达基金链接让计划列表和账本统计使用同一基金范围", () => {
   const plans = [{ ...plan(1, "2026-11-04"), symbol: "A" }, { ...plan(2, "2026-11-05"), symbol: "B" }];
@@ -115,6 +115,28 @@ describe("日、月和累计定投金额", () => {
   it("今日计划尚未记账时按计划金额计入日和月，不计入累计", () => {
     expect(summarizeDcaAmounts([{ ...plan(1, "2026-10-09"), frequency: "weekly", amount: 100 }], [], "2026-10-09"))
       .toEqual({ daily: 100, monthly: 400, total: 0 });
+  });
+
+  it("金额下钻与统计总额一致，并区分已确认、待确认和未记账期次", () => {
+    const plans = [
+      { ...plan(1, "2026-10-09"), frequency: "weekly" as const, amount: 100, symbol: "A", channelKind: "agency" as const, account: "alipay" },
+      { ...plan(2, "2026-10-09"), frequency: "weekly" as const, amount: 50, symbol: "B", channelKind: "agency" as const, account: "jd" },
+    ];
+    const records = [
+      { planId: 1, symbol: "A", executionOn: "2026-10-09", recordedOn: "2026-10-09", cashDebited: 95, status: "settled" },
+      { planId: 2, symbol: "B", executionOn: "2026-10-09", recordedOn: "2026-10-09", cashDebited: 48, status: "pending" },
+      { planId: 1, symbol: "A", executionOn: "2026-10-02", recordedOn: "2026-10-02", cashDebited: 90, status: "failed" },
+    ];
+    const daily = dcaAmountBreakdown(plans, records, "2026-10-09", "today");
+    const monthly = dcaAmountBreakdown(plans, records, "2026-10-09", "month");
+    expect(daily.amount).toBe(143);
+    expect(daily.entries.map((entry) => [entry.source, entry.status, entry.amount])).toEqual([
+      ["record", "settled", 95], ["record", "pending", 48],
+    ]);
+    expect(daily.amount).toBe(summarizeDcaAmounts(plans, records, "2026-10-09").daily);
+    expect(monthly.amount).toBe(summarizeDcaAmounts(plans, records, "2026-10-09").monthly);
+    expect(monthly.entries.filter((entry) => entry.source === "plan")).toHaveLength(6);
+    expect(monthly.entries.some((entry) => entry.amount === 90)).toBe(false);
   });
 });
 

@@ -1,4 +1,4 @@
-import { sumMoney, roundMoney, decimal } from "./decimal";
+import { sumMoney } from "./decimal";
 import { advanceDebitDate, type DcaPlanView } from "./dca";
 import { filterBySalesChannel, normalizeManager, type SalesChannelFilter } from "./sales-channel-filter";
 
@@ -79,26 +79,46 @@ export function summarizeDcaAmounts(
   today: string,
 ) {
   const valid = records.filter((record) => record.status === "pending" || record.status === "settled");
+  const monthlyEntries = dcaAmountBreakdown(plans, records, today, "month").entries;
+  return {
+    daily: sumMoney(monthlyEntries.filter((entry) => entry.date === today).map((entry) => entry.amount)),
+    monthly: sumMoney(monthlyEntries.map((entry) => entry.amount)),
+    total: sumMoney(valid.map((record) => record.cashDebited)),
+  };
+}
+
+export type DcaAmountEntry = {
+  planId: number;
+  date: string;
+  amount: number;
+  source: "record" | "plan";
+  status: "pending" | "settled" | null;
+};
+
+/** Explains the mixed record/plan totals shown in the DCA dashboard. */
+export function dcaAmountBreakdown(
+  plans: DcaPlanView[],
+  records: Array<{ planId: number; executionOn: string | null; recordedOn: string | null; cashDebited: number; status: string }>,
+  today: string,
+  period: "today" | "month",
+) {
   const month = today.slice(0, 7);
-  let daily = 0;
-  let monthly = 0;
-  let total = 0;
-  for (const record of valid) {
+  const valid = records.filter((record) => record.status === "pending" || record.status === "settled");
+  const includesDate = (date: string) => period === "today" ? date === today : date.startsWith(month);
+  const entries: DcaAmountEntry[] = valid.flatMap((record) => {
     const date = record.executionOn ?? record.recordedOn;
-    total = decimal(total).plus(record.cashDebited).toNumber();
-    if (date?.startsWith(month)) monthly = decimal(monthly).plus(record.cashDebited).toNumber();
-    if (date === today) daily = decimal(daily).plus(record.cashDebited).toNumber();
-  }
+    return date && includesDate(date) ? [{ planId: record.planId, date, amount: record.cashDebited, source: "record" as const, status: record.status as "pending" | "settled" }] : [];
+  });
   for (const plan of plans) {
     const recordedDates = valid.filter((record) => record.planId === plan.id)
       .map((record) => record.executionOn ?? record.recordedOn)
       .filter((date): date is string => Boolean(date));
     for (const date of plannedDcaDates(plan, month, recordedDates)) {
-      monthly = decimal(monthly).plus(plan.amount).toNumber();
-      if (date === today) daily = decimal(daily).plus(plan.amount).toNumber();
+      if (includesDate(date)) entries.push({ planId: plan.id, date, amount: plan.amount, source: "plan", status: null });
     }
   }
-  return { daily: roundMoney(daily), monthly: roundMoney(monthly), total: roundMoney(total) };
+  entries.sort((a, b) => a.date.localeCompare(b.date) || a.planId - b.planId || a.source.localeCompare(b.source));
+  return { entries, amount: sumMoney(entries.map((entry) => entry.amount)), month };
 }
 
 export type UpcomingDcaEntry = { plan: DcaPlanView; date: string };
