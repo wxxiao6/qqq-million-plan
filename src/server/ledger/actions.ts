@@ -19,9 +19,15 @@ import { deletePositionD1, savePositionD1 } from "./positions-d1";
 import { createPendingSubscriptionD1, resolvePendingSubscriptionD1 } from "./pending-d1";
 import { writeWithSnapshotD1 } from "./snapshot-write-d1";
 import { importNavCsvD1, importPositionsCsvD1 } from "./import-d1";
+import { parseCsv } from "./csv";
 import type { ReconcileD1 } from "./reconcile-d1";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
+export type PositionCsvPreview = {
+  rows: Array<{ line: number; account: string; symbol: string; shares: string; cost: string; status: string; result: "new" | "duplicate" | "error"; message: string }>;
+  counts: { total: number; new: number; duplicate: number; error: number };
+  importCsv: string;
+};
 
 export async function addPendingSubscription(input: PendingInput): Promise<ActionResult> {
   await requireUser();
@@ -213,30 +219,65 @@ export async function savePortfolioSnapshot(input: {
   return { ok: true };
 }
 
-function parseCsv(text: string): string[][] {
-  return text
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => line.split(",").map((cell) => cell.trim()))
-    .filter((row) => row.some((cell) => cell.length > 0));
+function csvCell(value: string) { return /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value; }
+
+export async function previewPositionsCsv(csv: string): Promise<PositionCsvPreview | ActionResult> {
+  const user = await requireUser();
+  let rows: string[][];
+  try { rows = parseCsv(csv); } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "CSV 格式不合法" }; }
+  if (!rows.length) return { ok: false, error: "CSV 为空" };
+  const start = /account|账户/i.test(rows[0][0] ?? "") ? 1 : 0;
+  const data = rows.slice(start);
+  if (data.length > 500) return { ok: false, error: "单次最多预览 500 行，请拆分文件导入" };
+  let existing: Array<{ account: string; symbol: string }>;
+  if (process.env.CLOUDFLARE_RUNTIME === "1") {
+    const db = await cloudDatabase();
+    const [result] = await db.batch([db.prepare("SELECT account,symbol FROM positions WHERE user_id=? AND exposure IN ('nasdaq','fund') AND dca_plan_id IS NULL AND status IN ('pending','settled')").bind(user.id)]);
+    existing = result.results as Array<{ account: string; symbol: string }>;
+  } else {
+    existing = getDb().prepare("SELECT account,symbol FROM positions WHERE user_id=? AND exposure IN ('nasdaq','fund') AND dca_plan_id IS NULL AND status IN ('pending','settled')").all(user.id) as Array<{ account: string; symbol: string }>;
+  }
+  const seen = new Set(existing.map((item) => `${item.account}\u0000${item.symbol}`));
+  const preview = data.map((cells, index) => {
+    const [account = "", symbol = "", shares = "", cost = ""] = cells;
+    const status = cells[4]?.trim() || "settled";
+    let message = "可新增";
+    let result: "new" | "duplicate" | "error" = "new";
+    if (cells.length > 5) { result = "error"; message = "列数超过 5 列"; }
+    else if (!["alipay", "gf_direct", "cmb", "jd", "other"].includes(account)) { result = "error"; message = `购买平台不合法：${account || "为空"}`; }
+    else if (!symbol) { result = "error"; message = "基金代码不能为空"; }
+    else if (!Number.isFinite(Number(shares)) || Number(shares) <= 0) { result = "error"; message = "份额须大于 0"; }
+    else if (!Number.isFinite(Number(cost)) || Number(cost) < 0) { result = "error"; message = "持仓成本不能为负数"; }
+    else if (!["settled", "pending"].includes(status)) { result = "error"; message = "状态须为 settled 或 pending"; }
+    else if (seen.has(`${account}\u0000${symbol}`)) { result = "duplicate"; message = "该平台已有此基金，跳过以避免重复入账"; }
+    else seen.add(`${account}\u0000${symbol}`);
+    return { line: index + start + 1, account, symbol, shares, cost, status, result, message };
+  });
+  const fresh = preview.filter((item) => item.result === "new");
+  return {
+    rows: preview,
+    counts: { total: preview.length, new: fresh.length, duplicate: preview.filter((item) => item.result === "duplicate").length, error: preview.filter((item) => item.result === "error").length },
+    importCsv: fresh.map((item) => [item.account, item.symbol, item.shares, item.cost, item.status].map(csvCell).join(",")).join("\n"),
+  };
 }
 
 export async function importPositionsCsv(csv: string): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   if (process.env.CLOUDFLARE_RUNTIME === "1") {
-    const result = await importPositionsCsvD1(await cloudDatabase(), csv);
+    const result = await importPositionsCsvD1(await cloudDatabase(), csv, user.id);
     if (result.ok) invalidateViews();
     return result;
   }
-  const rows = parseCsv(csv);
+  let rows: string[][];
+  try { rows = parseCsv(csv); } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "CSV 格式不合法" }; }
   if (rows.length === 0) return { ok: false, error: "CSV 为空" };
   const start = /account|账户/i.test(rows[0][0] ?? "") ? 1 : 0;
   const db = getDb();
   const now = new Date().toISOString();
   const insert = db.prepare(
     `INSERT INTO positions (
-       account, exposure, symbol, shares, cost, status, note, recorded_on, updated_at
-     ) VALUES (?, 'nasdaq', ?, ?, ?, ?, NULL, ?, ?)`,
+       user_id, account, exposure, symbol, shares, cost, status, note, recorded_on, updated_at
+     ) VALUES (?, ?, 'nasdaq', ?, ?, ?, ?, NULL, ?, ?)`,
   );
   try {
     const run = db.transaction(() => {
@@ -252,9 +293,12 @@ export async function importPositionsCsv(csv: string): Promise<ActionResult> {
         if (!Number.isFinite(shares) || shares <= 0) throw new Error("份额不合法");
         if (!Number.isFinite(cost) || cost < 0) throw new Error("成本不合法");
         if (!STATUSES.includes(status)) throw new Error("状态不合法");
-        const duplicateMessage = duplicateNasdaqHoldingMessage(db, account, symbol);
+        const ownedRows = db.prepare("SELECT status FROM positions WHERE user_id=? AND exposure IN ('nasdaq','fund') AND account=? AND symbol=? AND dca_plan_id IS NULL AND status IN ('pending','settled')").all(user.id, account, symbol) as { status: PositionStatus }[];
+        const duplicateMessage = ownedRows.length
+          ? ownedRows.some((row) => row.status === "settled") ? "该购买平台已有此基金的持仓，请在持仓管理中编辑已有持仓" : "该购买平台已有此基金的待确认申购，请在持仓管理中处理原有记录"
+          : null;
         if (duplicateMessage) throw new Error(`${symbol}：${duplicateMessage}`);
-        insert.run(account, symbol, shares, roundMoney(cost), status, todayISO(), now);
+        insert.run(user.id, account, symbol, shares, roundMoney(cost), status, todayISO(), now);
       }
     });
     run.immediate();
@@ -272,7 +316,8 @@ export async function importNavCsv(csv: string): Promise<ActionResult> {
     if (result.ok) invalidateViews();
     return result;
   }
-  const rows = parseCsv(csv);
+  let rows: string[][];
+  try { rows = parseCsv(csv); } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "CSV 格式不合法" }; }
   if (rows.length === 0) return { ok: false, error: "CSV 为空" };
   const start = /symbol|代码/i.test(rows[0][0] ?? "") ? 1 : 0;
   const db = getDb();

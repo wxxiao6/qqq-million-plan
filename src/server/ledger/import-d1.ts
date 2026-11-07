@@ -2,16 +2,16 @@ import { roundMoney } from "@/lib/decimal";
 import { beijingTodayISO, isISODate } from "@/lib/format";
 import { portfolioSnapshotStatement } from "../market/nav-d1";
 import type { D1Statement, ReconcileD1 } from "./reconcile-d1";
+import { parseCsv } from "./csv";
 
 type Result = { ok: true } | { ok: false; error: string };
 type Holding = { account: string; symbol: string; status: string; dca_plan_id: number | null };
-const parse = (csv: string) => csv.trim().split(/\r?\n/).map((line) => line.split(",").map((cell) => cell.trim())).filter((row) => row.some(Boolean));
-
-export async function importPositionsCsvD1(db: ReconcileD1, csv: string): Promise<Result> {
-  const rows = parse(csv);
+export async function importPositionsCsvD1(db: ReconcileD1, csv: string, userId: string): Promise<Result> {
+  let rows: string[][];
+  try { rows = parseCsv(csv); } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "CSV 格式不合法" }; }
   if (!rows.length) return { ok: false, error: "CSV 为空" };
   const data = rows.slice(/account|账户/i.test(rows[0][0] ?? "") ? 1 : 0);
-  const [existing] = await db.batch([db.prepare("SELECT account,symbol,status,dca_plan_id FROM positions WHERE exposure IN ('nasdaq','fund') AND dca_plan_id IS NULL AND status IN ('pending','settled')").bind()]);
+  const [existing] = await db.batch([db.prepare("SELECT account,symbol,status,dca_plan_id FROM positions WHERE user_id=? AND exposure IN ('nasdaq','fund') AND dca_plan_id IS NULL AND status IN ('pending','settled')").bind(userId)]);
   const holdings = existing.results as Holding[];
   const statements: D1Statement[] = [];
   const now = new Date().toISOString(), today = beijingTodayISO();
@@ -31,9 +31,9 @@ export async function importPositionsCsvD1(db: ReconcileD1, csv: string): Promis
     }
     holdings.push({ account, symbol, status, dca_plan_id: null });
     statements.push(db.prepare(`INSERT INTO app_kv(key,value) SELECT '__csv_guard__',NULL WHERE EXISTS
-      (SELECT 1 FROM positions WHERE exposure IN ('nasdaq','fund') AND account=? AND symbol=? AND dca_plan_id IS NULL AND status IN ('pending','settled'))`).bind(account, symbol));
-    statements.push(db.prepare(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,updated_at)
-      VALUES (?, 'nasdaq', ?, ?, ?, ?, NULL, ?, ?)`).bind(account, symbol, shares, roundMoney(cost), status, today, now));
+      (SELECT 1 FROM positions WHERE user_id=? AND exposure IN ('nasdaq','fund') AND account=? AND symbol=? AND dca_plan_id IS NULL AND status IN ('pending','settled'))`).bind(userId, account, symbol));
+    statements.push(db.prepare(`INSERT INTO positions (user_id,account,exposure,symbol,shares,cost,status,note,recorded_on,updated_at)
+      VALUES (?, ?, 'nasdaq', ?, ?, ?, ?, NULL, ?, ?)`).bind(userId, account, symbol, shares, roundMoney(cost), status, today, now));
   }
   statements.push(portfolioSnapshotStatement(db, today) as D1Statement);
   try { await db.batch(statements); return { ok: true }; }
@@ -41,7 +41,8 @@ export async function importPositionsCsvD1(db: ReconcileD1, csv: string): Promis
 }
 
 export async function importNavCsvD1(db: ReconcileD1, csv: string): Promise<Result> {
-  const rows = parse(csv);
+  let rows: string[][];
+  try { rows = parseCsv(csv); } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "CSV 格式不合法" }; }
   if (!rows.length) return { ok: false, error: "CSV 为空" };
   const statements: D1Statement[] = [];
   for (const [symbol, asOf, navRaw] of rows.slice(/symbol|代码/i.test(rows[0][0] ?? "") ? 1 : 0)) {

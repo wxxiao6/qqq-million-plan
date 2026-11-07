@@ -34,6 +34,7 @@ import {
   deletePosition,
   importNavCsv,
   importPositionsCsv,
+  previewPositionsCsv,
   saveNav,
   savePortfolioSnapshot,
   savePosition,
@@ -407,19 +408,30 @@ export function CsvImport({
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [preview, setPreview] = useState<Awaited<ReturnType<typeof previewPositionsCsv>> | null>(null);
+  const [csvValue, setCsvValue] = useState("");
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const csv = String(new FormData(event.currentTarget).get("csv") ?? "");
+    const csv = csvValue;
     setPending(true);
     setError(null);
     try {
-      const result =
-        kind === "positions" ? await importPositionsCsv(csv) : await importNavCsv(csv);
+      if (kind === "positions" && !preview) {
+        const result = await previewPositionsCsv(csv);
+        if ("ok" in result && !result.ok) { setError(result.error); return; }
+        setPreview(result);
+        return;
+      }
+      const result = kind === "positions"
+        ? await importPositionsCsv((preview && !("ok" in preview) ? preview.importCsv : ""))
+        : await importNavCsv(csv);
       if (!result.ok) {
         setError(result.error);
         return;
       }
+      setPreview(null);
+      setCsvValue("");
       event.currentTarget.reset();
       router.refresh();
     } finally {
@@ -441,6 +453,8 @@ export function CsvImport({
         rows={4}
         required
         className="min-h-20 font-mono text-sm"
+        value={csvValue}
+        onChange={(event) => { setCsvValue(event.target.value); setPreview(null); setError(null); }}
         placeholder={
           kind === "positions"
             ? "alipay,016452,1000,8000,settled"
@@ -448,10 +462,22 @@ export function CsvImport({
         }
       />
       <div>
-        <Button type="submit" variant="outline" size="sm" disabled={pending}>
-          导入
+        <Button type="submit" variant="outline" size="sm" disabled={pending || !csvValue.trim() || (kind === "positions" && !!preview && ("ok" in preview || preview.counts.new === 0))}>
+          {pending ? "处理中…" : kind === "positions" && !preview ? "预览并核对" : kind === "positions" && preview && !("ok" in preview) ? `确认导入 ${preview.counts.new} 条新增` : "导入"}
         </Button>
       </div>
+      {kind === "positions" && preview && !("ok" in preview) ? (
+        <section className="grid gap-2 rounded-xl border p-3 text-sm">
+          <p className="font-medium">本次识别 {preview.counts.total} 行：新增 {preview.counts.new}，重复跳过 {preview.counts.duplicate}，需修正 {preview.counts.error}。</p>
+          <p className="text-muted-foreground">确认后仅导入“可新增”行。平台字段：alipay（支付宝）、jd（京东）、cmb（招商银行）、gf_direct（基金公司直销）、other（其他）；持仓状态可省略，默认 settled。</p>
+          <div className="max-h-64 overflow-auto rounded-lg border">
+            <table className="w-full min-w-[760px] text-left text-xs">
+              <thead className="sticky top-0 bg-muted"><tr>{["行", "平台", "基金", "份额", "成本", "结果"].map((label) => <th key={label} className="px-2 py-2 font-medium">{label}</th>)}</tr></thead>
+              <tbody>{preview.rows.map((row) => <tr key={row.line} className="border-t align-top"><td className="px-2 py-2">{row.line}</td><td className="px-2 py-2">{row.account || "—"}</td><td className="px-2 py-2 font-mono">{row.symbol || "—"}</td><td className="px-2 py-2">{row.shares || "—"}</td><td className="px-2 py-2">{row.cost || "—"}</td><td className={`px-2 py-2 ${row.result === "error" ? "text-destructive" : row.result === "duplicate" ? "text-amber-700" : "text-emerald-700"}`}><span className="font-medium">{row.result === "new" ? "新增" : row.result === "duplicate" ? "重复" : "需修正"}</span><div className="mt-0.5 text-muted-foreground">{row.message}</div></td></tr>)}</tbody>
+            </table>
+          </div>
+        </section>
+      ) : null}
     </form>
   );
 }
