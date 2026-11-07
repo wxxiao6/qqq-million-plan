@@ -18,6 +18,8 @@ export const DCA_TRANSACTION_FIELD_LABELS: Record<DcaTransactionField, string> =
   cutoff_period: "受理时段",
 };
 
+const DCA_CSV_MAPPING_STORAGE_KEY = "dca-csv-column-mappings-v1";
+
 const HEADER_ALIASES: Record<DcaTransactionField, string[]> = {
   account: ["account", "购买账户代码"],
   symbol: ["symbol", "fund_code", "基金代码", "代码"],
@@ -32,6 +34,47 @@ const HEADER_ALIASES: Record<DcaTransactionField, string[]> = {
 
 function headerKey(value: string) {
   return value.replace(/[\s_\-:：()（）]/g, "").toLocaleLowerCase("zh-CN");
+}
+
+export function dcaCsvHeadersSignature(headers: string[]) {
+  return JSON.stringify(headers.map(headerKey));
+}
+
+export function isCompleteDcaCsvColumnMapping(headers: string[], mapping: DcaCsvColumnMapping) {
+  const indexes = DCA_TRANSACTION_FIELDS.map((field) => mapping[field]);
+  return headers.length > 0 && indexes.every((index) => index != null && Number.isInteger(index) && index >= 0 && index < headers.length)
+    && new Set(indexes).size === indexes.length;
+}
+
+type MappingProfileStorage = Pick<Storage, "getItem" | "setItem">;
+
+/** Store column positions for a matching header row; never store CSV transaction rows. */
+export function loadDcaCsvColumnMapping(headers: string[], storage: MappingProfileStorage | null): DcaCsvColumnMapping | null {
+  if (!headers.length || !storage) return null;
+  try {
+    const profiles = JSON.parse(storage.getItem(DCA_CSV_MAPPING_STORAGE_KEY) ?? "{}");
+    const mapping = profiles[dcaCsvHeadersSignature(headers)] as DcaCsvColumnMapping | undefined;
+    return mapping && isCompleteDcaCsvColumnMapping(headers, mapping) ? mapping : null;
+  } catch { return null; }
+}
+
+export function saveDcaCsvColumnMapping(headers: string[], mapping: DcaCsvColumnMapping, storage: MappingProfileStorage | null) {
+  if (!storage || !isCompleteDcaCsvColumnMapping(headers, mapping)) return false;
+  try {
+    const profiles = JSON.parse(storage.getItem(DCA_CSV_MAPPING_STORAGE_KEY) ?? "{}");
+    profiles[dcaCsvHeadersSignature(headers)] = Object.fromEntries(DCA_TRANSACTION_FIELDS.map((field) => [field, mapping[field]]));
+    storage.setItem(DCA_CSV_MAPPING_STORAGE_KEY, JSON.stringify(profiles));
+    return true;
+  } catch { return false; }
+}
+
+export function forgetDcaCsvColumnMapping(headers: string[], storage: MappingProfileStorage | null) {
+  if (!headers.length || !storage) return;
+  try {
+    const profiles = JSON.parse(storage.getItem(DCA_CSV_MAPPING_STORAGE_KEY) ?? "{}");
+    delete profiles[dcaCsvHeadersSignature(headers)];
+    storage.setItem(DCA_CSV_MAPPING_STORAGE_KEY, JSON.stringify(profiles));
+  } catch { /* Mapping memory is optional when browser storage is unavailable. */ }
 }
 
 /** Suggest mappings from known headers; callers must show them for confirmation before preview. */

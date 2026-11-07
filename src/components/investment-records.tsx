@@ -10,7 +10,7 @@ import { Card } from "@/components/ui/card";
 import { sumMoney } from "@/lib/decimal";
 import { formatMoney } from "@/lib/format";
 import { parseCsv } from "@/lib/csv";
-import { DCA_TRANSACTION_FIELDS, DCA_TRANSACTION_FIELD_LABELS, mapDcaTransactionCsv, suggestDcaCsvColumnMapping, type DcaCsvColumnMapping } from "@/lib/dca-csv-mapping";
+import { DCA_TRANSACTION_FIELDS, DCA_TRANSACTION_FIELD_LABELS, dcaCsvHeadersSignature, forgetDcaCsvColumnMapping, isCompleteDcaCsvColumnMapping, loadDcaCsvColumnMapping, mapDcaTransactionCsv, saveDcaCsvColumnMapping, suggestDcaCsvColumnMapping, type DcaCsvColumnMapping } from "@/lib/dca-csv-mapping";
 import { importDcaTransactionCsv, previewDcaTransactionCsv } from "@/server/ledger/actions";
 import type { DcaTransactionPreview } from "@/server/ledger/dca-transaction-import";
 import { FormError } from "@/components/form-error";
@@ -24,6 +24,10 @@ import type { DcaImportBatchSummary } from "@/server/ledger/import-batches";
 type StatusFilter = "all" | PositionDetail["status"];
 type CsvPreviewState = DcaTransactionPreview | { ok: false; error: string };
 const DCA_TRANSACTION_CSV_HEADER = DCA_TRANSACTION_FIELDS.join(",");
+
+function mappingStorage(): Storage | null {
+  try { return window.localStorage; } catch { return null; }
+}
 
 export function isPurchaseTransaction(row: PositionDetail) {
   return row.orderOrigin !== null || row.dcaPlanId !== null || row.executionOn !== null || row.tDate !== null;
@@ -93,13 +97,22 @@ function DcaTransactionImport() {
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [sourceKind, setSourceKind] = useState<"file" | "paste">("paste");
+  const [rememberMapping, setRememberMapping] = useState(false);
+  const [mappingNotice, setMappingNotice] = useState<string | null>(null);
   const headers = useMemo(() => {
     try { return parseCsv(csv)[0] ?? []; }
     catch { return []; }
   }, [csv]);
+  const headerSignature = dcaCsvHeadersSignature(headers);
   const mapping = useMemo(() => ({ ...suggestDcaCsvColumnMapping(headers), ...columnOverrides }), [headers, columnOverrides]);
   function changeCsv(value: string, preserveSuccess = false) {
-    setCsv(value); setColumnOverrides({}); setPreparedCsv(null); setPreview(null); setError(null);
+    let nextHeaders: string[] = [];
+    try { nextHeaders = parseCsv(value)[0] ?? []; } catch { /* Invalid CSV has no reusable header map. */ }
+    if (dcaCsvHeadersSignature(nextHeaders) !== headerSignature) {
+      const saved = loadDcaCsvColumnMapping(nextHeaders, mappingStorage());
+      setColumnOverrides(saved ?? {}); setRememberMapping(Boolean(saved)); setMappingNotice(null);
+    }
+    setCsv(value); setPreparedCsv(null); setPreview(null); setError(null);
     if (!preserveSuccess) setSuccess(null);
   }
   async function previewFile() {
@@ -145,13 +158,32 @@ function DcaTransactionImport() {
           {DCA_TRANSACTION_FIELDS.map((field) => <label key={field} className="grid gap-1.5 text-xs text-muted-foreground">
             {DCA_TRANSACTION_FIELD_LABELS[field]}
             <select aria-label={`${DCA_TRANSACTION_FIELD_LABELS[field]}对应列`} value={mapping[field] == null ? "" : String(mapping[field])}
-              onChange={(event) => { setColumnOverrides((current) => ({ ...current, [field]: event.target.value === "" ? undefined : Number(event.target.value) })); setPreparedCsv(null); setPreview(null); }}
+              onChange={(event) => {
+                const nextOverrides = { ...columnOverrides, [field]: event.target.value === "" ? undefined : Number(event.target.value) };
+                setColumnOverrides(nextOverrides); setPreparedCsv(null); setPreview(null);
+                if (rememberMapping && !saveDcaCsvColumnMapping(headers, { ...suggestDcaCsvColumnMapping(headers), ...nextOverrides }, mappingStorage())) {
+                  setRememberMapping(false); setMappingNotice("浏览器未能保存映射；本次核对仍可继续。");
+                }
+              }}
               className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground">
               <option value="">选择一列</option>
               {headers.map((header, index) => <option key={index} value={index}>第 {index + 1} 列：{header || "空列名"}</option>)}
             </select>
           </label>)}
         </div>
+        <label className="flex items-start gap-2 text-xs text-muted-foreground">
+          <input type="checkbox" checked={rememberMapping} disabled={!isCompleteDcaCsvColumnMapping(headers, mapping)} onChange={(event) => {
+            if (event.target.checked) {
+              const saved = saveDcaCsvColumnMapping(headers, mapping, mappingStorage());
+              setRememberMapping(saved);
+              setMappingNotice(saved ? "已记住这组表头的列对应关系。" : "浏览器未能保存映射；本次核对仍可继续。");
+            } else {
+              forgetDcaCsvColumnMapping(headers, mappingStorage()); setRememberMapping(false); setMappingNotice("已从此浏览器移除这组表头的映射记忆。");
+            }
+          }} className="mt-0.5 size-4 accent-[var(--copper)]" />
+          <span>记住这组表头映射 <span className="block mt-0.5">仅保存表头特征和列号，不保存流水内容；仅此浏览器可用。</span></span>
+        </label>
+        {mappingNotice ? <p role="status" className="text-xs text-muted-foreground">{mappingNotice}</p> : null}
       </fieldset> : null}
       <p className="text-xs text-muted-foreground">申购日、T 日、份额确认日和受理时间以平台实际记录为准。导入只核对本系统已有的定投执行，不会创建新定投，也不会连接或修改外部平台。</p>
       {error ? <FormError error={error} /> : null}
