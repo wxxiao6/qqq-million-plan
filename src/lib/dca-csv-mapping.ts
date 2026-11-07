@@ -1,0 +1,67 @@
+import { parseCsv } from "@/lib/csv";
+
+export const DCA_TRANSACTION_FIELDS = [
+  "account", "symbol", "execution_on", "cash_debited", "fee_amount", "shares", "t_date", "confirmed_on", "cutoff_period",
+] as const;
+export type DcaTransactionField = (typeof DCA_TRANSACTION_FIELDS)[number];
+export type DcaCsvColumnMapping = Partial<Record<DcaTransactionField, number>>;
+
+export const DCA_TRANSACTION_FIELD_LABELS: Record<DcaTransactionField, string> = {
+  account: "购买平台账户",
+  symbol: "基金代码",
+  execution_on: "申购日期",
+  cash_debited: "实际扣款金额",
+  fee_amount: "手续费",
+  shares: "平台确认份额",
+  t_date: "计价 T 日",
+  confirmed_on: "份额确认日期",
+  cutoff_period: "受理时段",
+};
+
+const HEADER_ALIASES: Record<DcaTransactionField, string[]> = {
+  account: ["account", "购买账户代码"],
+  symbol: ["symbol", "fund_code", "基金代码", "代码"],
+  execution_on: ["execution_on", "申购日期", "申购日", "买入日期"],
+  cash_debited: ["cash_debited", "实际扣款金额", "扣款金额"],
+  fee_amount: ["fee_amount", "手续费"],
+  shares: ["shares", "确认份额", "平台确认份额"],
+  t_date: ["t_date", "计价T日", "T日"],
+  confirmed_on: ["confirmed_on", "份额确认日期", "确认日期"],
+  cutoff_period: ["cutoff_period", "受理时段"],
+};
+
+function headerKey(value: string) {
+  return value.replace(/[\s_\-:：()（）]/g, "").toLocaleLowerCase("zh-CN");
+}
+
+/** Suggest mappings from known headers; callers must show them for confirmation before preview. */
+export function suggestDcaCsvColumnMapping(headers: string[]): DcaCsvColumnMapping {
+  const normalized = headers.map(headerKey);
+  const result: DcaCsvColumnMapping = {};
+  for (const field of DCA_TRANSACTION_FIELDS) {
+    const aliases = new Set(HEADER_ALIASES[field].map(headerKey));
+    const index = normalized.findIndex((header) => aliases.has(header));
+    if (index >= 0) result[field] = index;
+  }
+  return result;
+}
+
+export function mapDcaTransactionCsv(csv: string, mapping: DcaCsvColumnMapping): { ok: true; csv: string } | { ok: false; error: string } {
+  let rows: string[][];
+  try { rows = parseCsv(csv); }
+  catch (error) { return { ok: false, error: error instanceof Error ? error.message : "CSV 格式不合法" }; }
+  if (rows.length < 2) return { ok: false, error: "CSV 需要包含表头和至少一条流水" };
+  if (rows.length - 1 > 500) return { ok: false, error: "单次最多核对 500 行，请拆分文件" };
+  const indexes = DCA_TRANSACTION_FIELDS.map((field) => mapping[field]);
+  if (indexes.some((index) => index == null || !Number.isInteger(index) || index < 0 || index >= rows[0].length)) {
+    return { ok: false, error: "请为每个必需字段选择对应列" };
+  }
+  if (new Set(indexes).size !== indexes.length) return { ok: false, error: "每个必需字段须对应不同的 CSV 列" };
+
+  const quote = (value: string) => /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+  const normalized = [
+    DCA_TRANSACTION_FIELDS.join(","),
+    ...rows.slice(1).map((row) => indexes.map((index) => row[index!] ?? "").map(quote).join(",")),
+  ].join("\n");
+  return { ok: true, csv: normalized };
+}

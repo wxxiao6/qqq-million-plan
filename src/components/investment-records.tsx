@@ -9,6 +9,8 @@ import { ResolvePendingForm } from "@/components/holdings/pending-forms";
 import { Card } from "@/components/ui/card";
 import { sumMoney } from "@/lib/decimal";
 import { formatMoney } from "@/lib/format";
+import { parseCsv } from "@/lib/csv";
+import { DCA_TRANSACTION_FIELDS, DCA_TRANSACTION_FIELD_LABELS, mapDcaTransactionCsv, suggestDcaCsvColumnMapping, type DcaCsvColumnMapping } from "@/lib/dca-csv-mapping";
 import { importDcaTransactionCsv, previewDcaTransactionCsv } from "@/server/ledger/actions";
 import type { DcaTransactionPreview } from "@/server/ledger/dca-transaction-import";
 import { FormError } from "@/components/form-error";
@@ -20,7 +22,7 @@ import type { PositionDetail } from "@/server/ledger";
 
 type StatusFilter = "all" | PositionDetail["status"];
 type CsvPreviewState = DcaTransactionPreview | { ok: false; error: string };
-const DCA_TRANSACTION_CSV_HEADER = "account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period";
+const DCA_TRANSACTION_CSV_HEADER = DCA_TRANSACTION_FIELDS.join(",");
 
 export function isPurchaseTransaction(row: PositionDetail) {
   return row.orderOrigin !== null || row.dcaPlanId !== null || row.executionOn !== null || row.tDate !== null;
@@ -81,24 +83,38 @@ export function InvestmentRecords({ positions, names, managers = {} }: { positio
 function DcaTransactionImport() {
   const router = useRouter();
   const [csv, setCsv] = useState("");
+  const [columnOverrides, setColumnOverrides] = useState<DcaCsvColumnMapping>({});
+  const [preparedCsv, setPreparedCsv] = useState<string | null>(null);
   const [preview, setPreview] = useState<CsvPreviewState | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
+  const headers = useMemo(() => {
+    try { return parseCsv(csv)[0] ?? []; }
+    catch { return []; }
+  }, [csv]);
+  const mapping = useMemo(() => ({ ...suggestDcaCsvColumnMapping(headers), ...columnOverrides }), [headers, columnOverrides]);
+  function changeCsv(value: string, preserveSuccess = false) {
+    setCsv(value); setColumnOverrides({}); setPreparedCsv(null); setPreview(null); setError(null);
+    if (!preserveSuccess) setSuccess(null);
+  }
   async function previewFile() {
     setBusy(true); setError(null); setSuccess(null);
-    try { setPreview(await previewDcaTransactionCsv(csv)); }
+    const mapped = mapDcaTransactionCsv(csv, mapping);
+    if (!mapped.ok) { setError(mapped.error); setBusy(false); return; }
+    setPreparedCsv(mapped.csv);
+    try { setPreview(await previewDcaTransactionCsv(mapped.csv)); }
     catch { setError("暂时无法预览，请稍后重试。"); }
     finally { setBusy(false); }
   }
   async function applyMatches() {
-    if (!preview || "ok" in preview || preview.counts.matched === 0) return;
+    if (!preview || "ok" in preview || preview.counts.matched === 0 || !preparedCsv) return;
     setBusy(true); setError(null); setSuccess(null);
     try {
-      const result = await importDcaTransactionCsv(csv);
+      const result = await importDcaTransactionCsv(preparedCsv);
       if (!result.ok) { setError(result.error); return; }
       setSuccess(`已核对 ${result.updated ?? preview.counts.matched} 笔定投流水，实际扣款、手续费和确认份额已更新。`);
-      setPreview(null); setCsv(""); router.refresh();
+      changeCsv("", true); router.refresh();
     } catch { setError("核对未完成，请重新预览后重试。"); }
     finally { setBusy(false); }
   }
@@ -106,23 +122,38 @@ function DcaTransactionImport() {
   return <details className="rounded-xl border border-border bg-card p-4">
     <summary className="cursor-pointer list-none text-sm font-semibold marker:hidden">批量核对定投流水 <span className="ml-2 font-normal text-muted-foreground">从平台导出后，一次核对多笔实际申购</span></summary>
     <div className="mt-4 grid gap-3">
-      <p className="text-sm leading-relaxed text-muted-foreground">导入已确认份额的申购流水。平台账户用 alipay、jd、cmb、gf_direct 或 other；系统按平台、基金和申购日匹配待确认定投，只有唯一匹配会更新。重复行跳过，冲突和未匹配行不会改动账户记录；失败或撤单记录暂不适用此模板。</p>
-      <Label htmlFor="dca-transaction-csv">CSV（需含表头）</Label>
+      <p className="text-sm leading-relaxed text-muted-foreground">导入已确认份额的申购流水。先检查表头映射，再预览匹配结果。购买平台值须为 alipay、jd、cmb、gf_direct 或 other；日期和金额须为标准格式。系统按平台、基金和申购日匹配待确认定投，只有唯一匹配会更新。重复行跳过，冲突和未匹配行不会改动账户记录；失败或撤单记录暂不适用此模板。</p>
+      <Label htmlFor="dca-transaction-csv">平台流水 CSV</Label>
       <div className="flex flex-wrap items-center gap-3">
         <Input aria-label="选择平台流水 CSV 文件" type="file" accept=".csv,text/csv" className="max-w-md" onChange={async (event) => {
           const file = event.currentTarget.files?.[0];
           if (!file) return;
-          try { setCsv(await file.text()); setPreview(null); setError(null); setSuccess(null); }
+          try { changeCsv(await file.text()); }
           catch { setError("无法读取该文件，请确认它是 UTF-8 编码的 CSV。"); }
         }} />
         <a className="text-sm font-medium text-copper hover:underline" href={`data:text/csv;charset=utf-8,${encodeURIComponent(`${DCA_TRANSACTION_CSV_HEADER}\n`)}`} download="定投流水核对模板.csv">下载标准模板</a>
       </div>
-      <Textarea id="dca-transaction-csv" value={csv} onChange={(event) => { setCsv(event.target.value); setPreview(null); setError(null); setSuccess(null); }} rows={4} className="min-h-24 font-mono text-xs" placeholder={'account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\nalipay,016452,2026-11-05,500,1,432.15,2026-11-06,2026-11-07,before_15'} />
+      <Textarea id="dca-transaction-csv" value={csv} onChange={(event) => changeCsv(event.target.value)} rows={4} className="min-h-24 font-mono text-xs" placeholder={'account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\nalipay,016452,2026-11-05,500,1,432.15,2026-11-06,2026-11-07,before_15'} />
+      {headers.length ? <fieldset className="grid gap-3 rounded-xl border border-border p-3">
+        <legend className="px-1 text-sm font-medium">核对字段对应列</legend>
+        <p className="text-xs leading-relaxed text-muted-foreground">系统根据表头预选了可能的对应列，请逐项核对。每个字段必须对应不同列；确认后才会生成标准流水并进行匹配。</p>
+        <div className="grid gap-3 sm:grid-cols-3">
+          {DCA_TRANSACTION_FIELDS.map((field) => <label key={field} className="grid gap-1.5 text-xs text-muted-foreground">
+            {DCA_TRANSACTION_FIELD_LABELS[field]}
+            <select aria-label={`${DCA_TRANSACTION_FIELD_LABELS[field]}对应列`} value={mapping[field] == null ? "" : String(mapping[field])}
+              onChange={(event) => { setColumnOverrides((current) => ({ ...current, [field]: event.target.value === "" ? undefined : Number(event.target.value) })); setPreparedCsv(null); setPreview(null); }}
+              className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground">
+              <option value="">选择一列</option>
+              {headers.map((header, index) => <option key={index} value={index}>第 {index + 1} 列：{header || "空列名"}</option>)}
+            </select>
+          </label>)}
+        </div>
+      </fieldset> : null}
       <p className="text-xs text-muted-foreground">申购日、T 日、份额确认日和受理时间以平台实际记录为准。导入只核对本系统已有的定投执行，不会创建新定投，也不会连接或修改外部平台。</p>
       {error ? <FormError error={error} /> : null}
       {success ? <p role="status" className="rounded-lg bg-gain/10 px-3 py-2 text-sm text-gain">{success}</p> : null}
       <div className="flex flex-wrap gap-2">
-        <Button type="button" variant="outline" size="sm" disabled={busy || !csv.trim()} onClick={() => void previewFile()}>{busy ? "处理中…" : "预览并核对"}</Button>
+        <Button type="button" variant="outline" size="sm" disabled={busy || !csv.trim()} onClick={() => void previewFile()}>{busy ? "处理中…" : "检查列并预览"}</Button>
         {validPreview?.counts.matched ? <Button type="button" size="sm" disabled={busy} onClick={() => void applyMatches()}>{busy ? "核对中…" : `确认核对 ${validPreview.counts.matched} 笔`}</Button> : null}
       </div>
       {preview && "ok" in preview && !preview.ok ? <p role="alert" className="text-sm text-destructive">{preview.error}</p> : null}
