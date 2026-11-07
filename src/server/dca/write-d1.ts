@@ -22,10 +22,10 @@ export async function setDcaPlanStatusD1(db: ReconcileD1, id: number, status: "a
 }
 
 type ExecutionPlan = { symbol: string; account: string | null; amount: number; fee_kind: DcaFeeKind | null;
-  fee_value: number | null; frequency: DcaFrequency; month_day: number | null; ended_at: string | null; updated_at: string };
+  fee_value: number | null; frequency: DcaFrequency; month_day: number | null; ended_at: string | null; updated_at: string; user_id: string | null };
 
 /** Record a manual debit and advance the plan within the same transaction. */
-export async function recordPlanExecutionD1(db: ReconcileD1, planId: number, execution: DcaExecutionInput): Promise<DcaWriteResult> {
+export async function recordPlanExecutionD1(db: ReconcileD1, planId: number, execution: DcaExecutionInput, userId?: string): Promise<DcaWriteResult> {
   if (!execution || (execution.status !== "bought_before_cutoff" && execution.status !== "bought_after_cutoff")) return { ok: false, error: "请选择 15:00 前或后" };
   if (!isISODate(execution.executionDate ?? "")) return { ok: false, error: "请输入实际买入日期" };
   if (execution.actualCashDebited != null && (!Number.isFinite(execution.actualCashDebited) || execution.actualCashDebited <= 0)) return { ok: false, error: "实际扣款金额不合法" };
@@ -35,7 +35,7 @@ export async function recordPlanExecutionD1(db: ReconcileD1, planId: number, exe
   const bind = (sql: string, ...values: (number | string | null)[]) => db.prepare(sql).bind(...values);
   const date = execution.executionDate!;
   const [plans, duplicates] = await db.batch([
-    bind(`SELECT symbol,account,amount,fee_kind,fee_value,frequency,month_day,ended_at,updated_at FROM dca_plans WHERE id=? AND exposure='nasdaq'`, planId),
+    bind(`SELECT symbol,account,amount,fee_kind,fee_value,frequency,month_day,ended_at,updated_at,user_id FROM dca_plans WHERE id=? AND exposure='nasdaq' AND (? IS NULL OR user_id=?)`, planId, userId ?? null, userId ?? null),
     bind(`SELECT 1 FROM positions WHERE dca_plan_id=? AND execution_on=? AND status IN ('pending','settled') LIMIT 1`, planId, date),
   ]);
   const plan = plans.results[0] as ExecutionPlan | undefined;
@@ -54,14 +54,14 @@ export async function recordPlanExecutionD1(db: ReconcileD1, planId: number, exe
       bind(`INSERT INTO app_kv(key,value) SELECT '__dca_record_guard__', NULL WHERE NOT EXISTS
         (SELECT 1 FROM dca_plans p JOIN nasdaq_funds f ON f.code=p.symbol AND f.currency='CNY'
          WHERE p.id=? AND p.exposure='nasdaq' AND p.ended_at IS NULL AND p.symbol IS ? AND p.account IS ?
-           AND p.amount IS ? AND p.fee_kind IS ? AND p.fee_value IS ? AND p.frequency IS ? AND p.month_day IS ? AND p.updated_at IS ?
+           AND p.amount IS ? AND p.fee_kind IS ? AND p.fee_value IS ? AND p.frequency IS ? AND p.month_day IS ? AND p.updated_at IS ? AND p.user_id IS ?
            AND NOT EXISTS (SELECT 1 FROM positions WHERE dca_plan_id=p.id AND execution_on=? AND status IN ('pending','settled')))`,
-      planId, plan.symbol, plan.account, plan.amount, plan.fee_kind, plan.fee_value, plan.frequency, plan.month_day, plan.updated_at, date),
-      bind(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin)
-        VALUES (?, 'nasdaq', ?, NULL, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, 'dca') RETURNING id`,
-      plan.account, plan.symbol, cost, dcaPostNote(date), date, date, now, planId, cash, fee, cutoff),
-      bind(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()},next_debit_date=?,updated_at=? WHERE id=?`,
-      cost, advanceDebitDate({ frequency: plan.frequency, lastDue: date, monthDay: plan.month_day }), now, planId),
+      planId, plan.symbol, plan.account, plan.amount, plan.fee_kind, plan.fee_value, plan.frequency, plan.month_day, plan.updated_at, plan.user_id, date),
+      bind(`INSERT INTO positions (user_id,account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin)
+        VALUES (?, ?, 'nasdaq', ?, NULL, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, 'dca') RETURNING id`,
+      plan.user_id ?? userId ?? null, plan.account, plan.symbol, cost, dcaPostNote(date), date, date, now, planId, cash, fee, cutoff),
+      bind(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()},next_debit_date=?,updated_at=? WHERE id=? AND user_id IS ?`,
+      cost, advanceDebitDate({ frequency: plan.frequency, lastDue: date, monthDay: plan.month_day }), now, planId, plan.user_id),
     ]);
     return { ok: true, id: (result[1].results[0] as { id: number }).id };
   } catch {

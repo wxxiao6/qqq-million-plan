@@ -2,14 +2,25 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { accountLabel } from "@/components/labels";
 import { Money } from "@/components/money";
 import { ResolvePendingForm } from "@/components/holdings/pending-forms";
 import { Card } from "@/components/ui/card";
 import { sumMoney } from "@/lib/decimal";
+import { formatMoney } from "@/lib/format";
+import { importDcaTransactionCsv, previewDcaTransactionCsv } from "@/server/ledger/actions";
+import type { DcaTransactionPreview } from "@/server/ledger/dca-transaction-import";
+import { FormError } from "@/components/form-error";
+import { Button } from "@/components/ui/button";
+import { Textarea } from "@/components/ui/textarea";
+import { Label } from "@/components/ui/label";
+import { Input } from "@/components/ui/input";
 import type { PositionDetail } from "@/server/ledger";
 
 type StatusFilter = "all" | PositionDetail["status"];
+type CsvPreviewState = DcaTransactionPreview | { ok: false; error: string };
+const DCA_TRANSACTION_CSV_HEADER = "account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period";
 
 export function isPurchaseTransaction(row: PositionDetail) {
   return row.orderOrigin !== null || row.dcaPlanId !== null || row.executionOn !== null || row.tDate !== null;
@@ -38,6 +49,7 @@ export function InvestmentRecords({ positions, names, managers = {} }: { positio
   const { pending, confirmed } = summarizeInvestmentTransactions(visible);
 
   return <div className="page-stack">
+    <DcaTransactionImport />
     <div className="grid gap-3 md:grid-cols-3">
       <Card className="rounded-xl p-5"><p className="text-sm text-muted-foreground">当前范围条目</p><p className="mt-2 text-2xl font-semibold">{visible.length} <span className="text-sm font-normal text-muted-foreground">笔</span></p></Card>
       <Card className="rounded-xl p-5"><p className="text-sm text-muted-foreground">待确认扣款</p><p className="mt-2 text-2xl font-semibold"><Money value={pending}/></p></Card>
@@ -64,4 +76,63 @@ export function InvestmentRecords({ positions, names, managers = {} }: { positio
       {!visible.length ? <p className="py-12 text-center text-sm text-muted-foreground">当前筛选范围没有投资记录。</p> : null}
     </section>
   </div>;
+}
+
+function DcaTransactionImport() {
+  const router = useRouter();
+  const [csv, setCsv] = useState("");
+  const [preview, setPreview] = useState<CsvPreviewState | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [success, setSuccess] = useState<string | null>(null);
+  async function previewFile() {
+    setBusy(true); setError(null); setSuccess(null);
+    try { setPreview(await previewDcaTransactionCsv(csv)); }
+    catch { setError("暂时无法预览，请稍后重试。"); }
+    finally { setBusy(false); }
+  }
+  async function applyMatches() {
+    if (!preview || "ok" in preview || preview.counts.matched === 0) return;
+    setBusy(true); setError(null); setSuccess(null);
+    try {
+      const result = await importDcaTransactionCsv(csv);
+      if (!result.ok) { setError(result.error); return; }
+      setSuccess(`已核对 ${result.updated ?? preview.counts.matched} 笔定投流水，实际扣款、手续费和确认份额已更新。`);
+      setPreview(null); setCsv(""); router.refresh();
+    } catch { setError("核对未完成，请重新预览后重试。"); }
+    finally { setBusy(false); }
+  }
+  const validPreview = preview && !("ok" in preview) ? preview : null;
+  return <details className="rounded-xl border border-border bg-card p-4">
+    <summary className="cursor-pointer list-none text-sm font-semibold marker:hidden">批量核对定投流水 <span className="ml-2 font-normal text-muted-foreground">从平台导出后，一次核对多笔实际申购</span></summary>
+    <div className="mt-4 grid gap-3">
+      <p className="text-sm leading-relaxed text-muted-foreground">导入已确认份额的申购流水。平台账户用 alipay、jd、cmb、gf_direct 或 other；系统按平台、基金和申购日匹配待确认定投，只有唯一匹配会更新。重复行跳过，冲突和未匹配行不会改动账户记录；失败或撤单记录暂不适用此模板。</p>
+      <Label htmlFor="dca-transaction-csv">CSV（需含表头）</Label>
+      <div className="flex flex-wrap items-center gap-3">
+        <Input aria-label="选择平台流水 CSV 文件" type="file" accept=".csv,text/csv" className="max-w-md" onChange={async (event) => {
+          const file = event.currentTarget.files?.[0];
+          if (!file) return;
+          try { setCsv(await file.text()); setPreview(null); setError(null); setSuccess(null); }
+          catch { setError("无法读取该文件，请确认它是 UTF-8 编码的 CSV。"); }
+        }} />
+        <a className="text-sm font-medium text-copper hover:underline" href={`data:text/csv;charset=utf-8,${encodeURIComponent(`${DCA_TRANSACTION_CSV_HEADER}\n`)}`} download="定投流水核对模板.csv">下载标准模板</a>
+      </div>
+      <Textarea id="dca-transaction-csv" value={csv} onChange={(event) => { setCsv(event.target.value); setPreview(null); setError(null); setSuccess(null); }} rows={4} className="min-h-24 font-mono text-xs" placeholder={'account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\nalipay,016452,2026-11-05,500,1,432.15,2026-11-06,2026-11-07,before_15'} />
+      <p className="text-xs text-muted-foreground">申购日、T 日、份额确认日和受理时间以平台实际记录为准。导入只核对本系统已有的定投执行，不会创建新定投，也不会连接或修改外部平台。</p>
+      {error ? <FormError error={error} /> : null}
+      {success ? <p role="status" className="rounded-lg bg-gain/10 px-3 py-2 text-sm text-gain">{success}</p> : null}
+      <div className="flex flex-wrap gap-2">
+        <Button type="button" variant="outline" size="sm" disabled={busy || !csv.trim()} onClick={() => void previewFile()}>{busy ? "处理中…" : "预览并核对"}</Button>
+        {validPreview?.counts.matched ? <Button type="button" size="sm" disabled={busy} onClick={() => void applyMatches()}>{busy ? "核对中…" : `确认核对 ${validPreview.counts.matched} 笔`}</Button> : null}
+      </div>
+      {preview && "ok" in preview && !preview.ok ? <p role="alert" className="text-sm text-destructive">{preview.error}</p> : null}
+      {validPreview ? <section className="grid gap-2 rounded-xl border p-3 text-sm">
+        <p className="font-medium">共 {validPreview.counts.total} 行：唯一匹配 {validPreview.counts.matched}，重复跳过 {validPreview.counts.duplicate}，需人工核查 {validPreview.counts.conflict}，无对应定投 {validPreview.counts.unmatched}，格式错误 {validPreview.counts.error}。</p>
+        <div className="max-h-72 overflow-auto rounded-lg border"><table className="w-full min-w-[820px] text-left text-xs">
+          <thead className="sticky top-0 bg-muted"><tr>{["行", "平台", "基金", "申购日", "实际扣款", "确认份额", "核对结果"].map((item) => <th key={item} className="px-2 py-2 font-medium">{item}</th>)}</tr></thead>
+          <tbody>{validPreview.rows.map((row) => <tr key={row.line} className="border-t align-top"><td className="px-2 py-2">{row.line}</td><td className="px-2 py-2">{row.input ? accountLabel(row.input.account) : "—"}</td><td className="px-2 py-2 font-mono">{row.input?.symbol ?? "—"}</td><td className="px-2 py-2 font-mono">{row.input?.executionOn ?? "—"}</td><td className="px-2 py-2">{row.input ? formatMoney(row.input.cash) : "—"}</td><td className="px-2 py-2">{row.input?.shares.toLocaleString("zh-CN", { maximumFractionDigits: 4 }) ?? "—"}</td><td className={`px-2 py-2 ${row.result === "conflict" || row.result === "error" ? "text-destructive" : row.result === "matched" ? "text-emerald-700" : "text-muted-foreground"}`}><span className="font-medium">{row.result === "matched" ? "可核对" : row.result === "duplicate" ? "重复" : row.result === "conflict" ? "冲突" : row.result === "unmatched" ? "未匹配" : "格式错误"}</span><p className="mt-0.5">{row.message}</p></td></tr>)}</tbody>
+        </table></div>
+      </section> : null}
+    </div>
+  </details>;
 }

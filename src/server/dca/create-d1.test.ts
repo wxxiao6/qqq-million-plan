@@ -64,4 +64,27 @@ describe("D1 plan creation", () => {
     expect(cloud.prepare("SELECT count(*) AS n FROM positions WHERE symbol='016452'").get()).toEqual({ n: 1 });
     cloud.close();
   });
+
+  it("assigns the authenticated owner to a new plan and its generated due execution on both backends", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-06T04:00:00Z"));
+      const { getDb } = await import("../db");
+      const { upsertDcaPlan } = await import("./index");
+      const db = getDb();
+      db.prepare("INSERT INTO users(id,email,password_hash,role,created_at) VALUES('owner','owner@example.com','test','admin','2026-11-01')").run();
+      db.prepare("INSERT INTO nav_snapshots(symbol,as_of,nav,source) VALUES('016452','2026-11-05',2,'real')").run();
+      const cloud = new Database(db.serialize());
+      const input = { symbol: "016452", shareClass: "A", channelKind: "agency", account: "alipay", amount: 10, frequency: "daily", startDate: "2026-11-06" };
+      const expected = upsertDcaPlan(input, { importPastPending: true }, "owner");
+      const actual = await createDcaPlanD1(binding(cloud), input, "2026-11-06", "owner");
+      expect(actual).toEqual(expected);
+      const planId = (expected as { ok: true; id: number }).id;
+      expect(db.prepare("SELECT user_id FROM dca_plans WHERE id=?").get(planId)).toEqual({ user_id: "owner" });
+      expect(cloud.prepare("SELECT user_id FROM dca_plans WHERE id=?").get(planId)).toEqual({ user_id: "owner" });
+      expect(db.prepare("SELECT user_id,status FROM positions WHERE dca_plan_id=?").get(planId)).toEqual({ user_id: "owner", status: "pending" });
+      expect(cloud.prepare("SELECT user_id,status FROM positions WHERE dca_plan_id=?").get(planId)).toEqual({ user_id: "owner", status: "pending" });
+      cloud.close();
+    } finally { vi.useRealTimers(); }
+  });
 });

@@ -4,6 +4,8 @@ import { InvestmentRecords, isPurchaseTransaction, summarizeInvestmentTransactio
 import type { PositionDetail } from "@/server/ledger";
 
 vi.mock("next/link", () => ({ default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props}>{children}</a> }));
+vi.mock("next/navigation", () => ({ useRouter: () => ({ refresh: vi.fn() }) }));
+vi.mock("@/server/ledger/actions", () => ({ importDcaTransactionCsv: vi.fn(), previewDcaTransactionCsv: vi.fn() }));
 vi.mock("@/components/holdings/pending-forms", () => ({ ResolvePendingForm: () => <button>核对份额</button> }));
 
 const row = (override: Partial<PositionDetail> = {}) => ({
@@ -19,6 +21,8 @@ describe("投资记录页", () => {
   it("按平台、月份和状态提供可理解的账本字段", () => {
     const html = renderToStaticMarkup(<InvestmentRecords positions={[row()]} names={{ "016452": "南方纳指"}}/>);
     expect(html).toContain("全部投资记录");
+    expect(html).toContain("批量核对定投流水");
+    expect(html).toContain("下载标准模板");
     expect(html).toContain("购买平台筛选");
     expect(html).toContain("申购月份筛选");
     expect(html).toContain("南方纳指");

@@ -40,7 +40,7 @@ describe("新建定投保存前核对", () => {
   });
   it("编辑已有计划沿用原逻辑，不要求重新补录确认", async () => {
     expect(await saveDcaPlan({ ...input, id: 1, creationMode: undefined })).toEqual({ ok: true });
-    expect(upsertDcaPlan).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), { importPastPending: false });
+    expect(upsertDcaPlan).toHaveBeenCalledWith(expect.objectContaining({ id: 1 }), { importPastPending: false }, "owner");
   });
 });
 

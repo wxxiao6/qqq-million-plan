@@ -9,7 +9,7 @@ import type { D1Statement, ReconcileD1 } from "./reconcile-d1";
 
 type Plan = { symbol: string; exposure: string; account: string | null; frequency: DcaFrequency; month_day: number | null; ended_at: string | null; updated_at: string };
 type ResolveInput = { id: number; outcome: "settled" | "failed" | "cancelled"; shares?: number; confirmedOn?: string; tDate?: string; executionOn?: string; cutoffPeriod?: CutoffPeriod };
-const POSITION_SIGNATURE = `SELECT json_array(id,status,execution_on,cutoff_period,dca_plan_id,cost,shares,updated_at) FROM positions WHERE id=?`;
+const POSITION_SIGNATURE = `SELECT json_array(user_id,id,status,execution_on,cutoff_period,dca_plan_id,cost,shares,updated_at) FROM positions WHERE id=?`;
 
 export async function createPendingSubscriptionD1(db: ReconcileD1, input: PendingInput): Promise<PendingResult> {
   if (!["alipay", "gf_direct", "cmb", "jd", "other"].includes(input.account)) return { ok: false, error: "账户不合法" };
@@ -25,7 +25,7 @@ export async function createPendingSubscriptionD1(db: ReconcileD1, input: Pendin
   const bind = (sql: string, ...values: (string | number | null)[]) => db.prepare(sql).bind(...values);
   const [funds, plans, duplicates] = await db.batch([
     bind("SELECT is_nasdaq FROM funds WHERE code=? AND currency='CNY' AND venue='otc'", symbol),
-    bind("SELECT symbol,exposure,account,frequency,month_day,ended_at,updated_at FROM dca_plans WHERE id=?", planId),
+    bind("SELECT symbol,exposure,account,frequency,month_day,ended_at,updated_at FROM dca_plans WHERE id=? AND (? IS NULL OR user_id=?)", planId, input.userId ?? null, input.userId ?? null),
     bind("SELECT 1 FROM positions WHERE dca_plan_id=? AND execution_on=? AND status IN ('pending','settled') LIMIT 1", planId, input.executionOn),
   ]);
   const fund = funds.results[0] as { is_nasdaq: number } | undefined;
@@ -39,11 +39,11 @@ export async function createPendingSubscriptionD1(db: ReconcileD1, input: Pendin
   const cost = roundDcaMoney(decimal(input.cashDebited).minus(input.feeAmount).toNumber());
   const statements = [bind(`INSERT INTO app_kv(key,value) SELECT '__pending_guard__',NULL WHERE
     NOT EXISTS (SELECT 1 FROM funds WHERE code=? AND currency='CNY' AND venue='otc' AND is_nasdaq IS ?) OR (? IS NOT NULL AND (
-      NOT EXISTS (SELECT 1 FROM dca_plans WHERE id=? AND exposure=? AND symbol IS ? AND account IS ? AND frequency IS ? AND month_day IS ? AND ended_at IS NULL AND updated_at IS ?)
+      NOT EXISTS (SELECT 1 FROM dca_plans WHERE id=? AND exposure=? AND symbol IS ? AND account IS ? AND frequency IS ? AND month_day IS ? AND ended_at IS NULL AND updated_at IS ? AND (? IS NULL OR user_id=?))
       OR EXISTS (SELECT 1 FROM positions WHERE dca_plan_id=? AND execution_on=? AND status IN ('pending','settled'))))`,
-  symbol, fund.is_nasdaq, planId, planId, exposure, plan?.symbol ?? null, plan?.account ?? null, plan?.frequency ?? null, plan?.month_day ?? null, plan?.updated_at ?? null, planId, input.executionOn),
-  bind(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin)
-    VALUES (?,?,?,NULL,?,'pending',?,?,?,?,?,?,?,?,?) RETURNING id`, input.account, exposure, symbol, cost, input.note?.trim() || null,
+  symbol, fund.is_nasdaq, planId, planId, exposure, plan?.symbol ?? null, plan?.account ?? null, plan?.frequency ?? null, plan?.month_day ?? null, plan?.updated_at ?? null, input.userId ?? null, input.userId ?? null, planId, input.executionOn),
+  bind(`INSERT INTO positions (user_id,account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin)
+    VALUES (?,?,?, ?,NULL,?,'pending',?,?,?,?,?,?,?,?,?) RETURNING id`, input.userId ?? null, input.account, exposure, symbol, cost, input.note?.trim() || null,
   input.executionOn, input.executionOn, now, planId, input.cashDebited, input.feeAmount, input.cutoffPeriod, planId == null ? "manual" : "dca")];
   if (plan && planId != null) statements.push(bind(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()},next_debit_date=?,updated_at=? WHERE id=?`,
     cost, advanceDebitDate({ frequency: plan.frequency, lastDue: input.executionOn, monthDay: plan.month_day }), now, planId));
@@ -54,11 +54,11 @@ export async function createPendingSubscriptionD1(db: ReconcileD1, input: Pendin
   } catch { return { ok: false, error: "待确认记录保存失败，请刷新后重试" }; }
 }
 
-export async function resolvePendingSubscriptionD1(db: ReconcileD1, input: ResolveInput): Promise<PendingResult> {
+export async function resolvePendingSubscriptionD1(db: ReconcileD1, input: ResolveInput, userId?: string): Promise<PendingResult> {
   if (!["settled", "failed", "cancelled"].includes(input.outcome)) return { ok: false, error: "处理结果不合法" };
-  const [rows] = await db.batch([db.prepare(`SELECT id,execution_on,cutoff_period,dca_plan_id,cost,(${POSITION_SIGNATURE}) AS fingerprint
-    FROM positions WHERE id=? AND status='pending'`).bind(input.id, input.id)]);
-  const row = rows.results[0] as { id: number; execution_on: string | null; cutoff_period: CutoffPeriod | null; dca_plan_id: number | null; cost: number; fingerprint: string } | undefined;
+  const [rows] = await db.batch([db.prepare(`SELECT id,execution_on,cutoff_period,dca_plan_id,cost,user_id,(${POSITION_SIGNATURE}) AS fingerprint
+    FROM positions WHERE id=? AND status='pending' AND (? IS NULL OR user_id=?)`).bind(input.id, input.id, userId ?? null, userId ?? null)]);
+  const row = rows.results[0] as { id: number; execution_on: string | null; cutoff_period: CutoffPeriod | null; dca_plan_id: number | null; cost: number; user_id: string | null; fingerprint: string } | undefined;
   if (!row) return { ok: false, error: "找不到这笔待确认申购，或已处理" };
   const executionOn = row.execution_on ?? input.executionOn;
   const cutoff = row.cutoff_period ?? input.cutoffPeriod;
@@ -78,7 +78,7 @@ export async function resolvePendingSubscriptionD1(db: ReconcileD1, input: Resol
       .bind(input.shares!, executionOn!, cutoff!, input.tDate!, input.tDate!, input.confirmedOn!, now, input.id));
   } else {
     statements.push(db.prepare("UPDATE positions SET status=?,closed_on=?,updated_at=? WHERE id=?").bind(input.outcome, now.slice(0, 10), now, input.id));
-    if (row.dca_plan_id != null) statements.push(db.prepare(`UPDATE dca_plans SET invested_total=MAX(0,${investedTotalDeltaSql("subtract")}) WHERE id=?`).bind(row.cost, row.dca_plan_id));
+    if (row.dca_plan_id != null) statements.push(db.prepare(`UPDATE dca_plans SET invested_total=MAX(0,${investedTotalDeltaSql("subtract")}) WHERE id=? AND user_id IS ?`).bind(row.cost, row.dca_plan_id, row.user_id));
   }
   statements.push(portfolioSnapshotStatement(db, beijingTodayISO()) as D1Statement);
   try { await db.batch(statements); return { ok: true, id: input.id }; }

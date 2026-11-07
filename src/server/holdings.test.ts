@@ -46,8 +46,10 @@ describe("动态仓资产类型", () => {
     ]);
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     vi.resetModules();
+    const { getDb } = await import("@/server/db");
+    getDb().prepare("INSERT INTO users(id,email,password_hash,role,created_at) VALUES('test-owner','test-owner@example.com','test','admin','2026-11-01')").run();
   });
 
   afterEach(() => {

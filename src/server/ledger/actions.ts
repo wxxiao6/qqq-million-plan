@@ -20,6 +20,7 @@ import { createPendingSubscriptionD1, resolvePendingSubscriptionD1 } from "./pen
 import { writeWithSnapshotD1 } from "./snapshot-write-d1";
 import { importNavCsvD1, importPositionsCsvD1 } from "./import-d1";
 import { parseCsv } from "./csv";
+import { importDcaTransactions, importDcaTransactionsD1, previewDcaTransactions, previewDcaTransactionsD1 } from "./dca-transaction-import";
 import type { ReconcileD1 } from "./reconcile-d1";
 
 export type ActionResult = { ok: true } | { ok: false; error: string };
@@ -30,7 +31,8 @@ export type PositionCsvPreview = {
 };
 
 export async function addPendingSubscription(input: PendingInput): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
+  input = { ...input, userId: user.id };
   if (process.env.CLOUDFLARE_RUNTIME === "1") {
     const result = await createPendingSubscriptionD1(await cloudDatabase(), input);
     if (result.ok) invalidateViews();
@@ -42,13 +44,13 @@ export async function addPendingSubscription(input: PendingInput): Promise<Actio
 }
 
 export async function finishPendingSubscription(input: Parameters<typeof resolvePendingSubscription>[0]): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   if (process.env.CLOUDFLARE_RUNTIME === "1") {
-    const result = await resolvePendingSubscriptionD1(await cloudDatabase(), input);
+    const result = await resolvePendingSubscriptionD1(await cloudDatabase(), input, user.id);
     if (result.ok) invalidateViews();
     return result.ok ? { ok: true } : result;
   }
-  const result = resolvePendingSubscription(input);
+  const result = resolvePendingSubscription(input, user.id);
   if (result.ok) touch();
   return result.ok ? { ok: true } : result;
 }
@@ -307,6 +309,24 @@ export async function importPositionsCsv(csv: string): Promise<ActionResult> {
   }
   touch();
   return { ok: true };
+}
+
+export async function previewDcaTransactionCsv(csv: string) {
+  const user = await requireUser();
+  if (process.env.CLOUDFLARE_RUNTIME === "1") return previewDcaTransactionsD1(await cloudDatabase(), csv, user.id);
+  return previewDcaTransactions(csv, user.id);
+}
+
+export async function importDcaTransactionCsv(csv: string): Promise<ActionResult & { updated?: number }> {
+  const user = await requireUser();
+  const result = process.env.CLOUDFLARE_RUNTIME === "1"
+    ? await importDcaTransactionsD1(await cloudDatabase(), csv, user.id)
+    : importDcaTransactions(csv, user.id);
+  if (result.ok) {
+    if (process.env.CLOUDFLARE_RUNTIME === "1") invalidateViews();
+    else touch();
+  }
+  return result;
 }
 
 export async function importNavCsv(csv: string): Promise<ActionResult> {

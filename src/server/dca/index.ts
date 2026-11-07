@@ -314,14 +314,15 @@ export type DcaWriteResult =
 export function upsertDcaPlan(
   input: DcaInput & { id?: number },
   options?: { importPastPending: boolean },
+  userId?: string,
 ): DcaWriteResult {
   try {
     return getDb().transaction(() => {
       // Settle due periods under the old terms before changing a running plan.
       if (input.id && options) reconcileDueDcaPlan(input.id);
-      const result = upsertDcaPlanInternal(input);
+      const result = upsertDcaPlanInternal(input, userId);
       if (!result.ok) throw new Error(result.error);
-      getDb().prepare('UPDATE dca_plans SET cutoff_period=? WHERE id=?').run(input.cutoffPeriod ?? 'before_15', result.id);
+      getDb().prepare('UPDATE dca_plans SET cutoff_period=? WHERE id=? AND (? IS NULL OR user_id=?)').run(input.cutoffPeriod ?? 'before_15', result.id, userId ?? null, userId ?? null);
       if (!input.id && options?.importPastPending) {
         importPastPlanPending(result.id);
         reconcileDueDcaPlan(result.id);
@@ -335,6 +336,7 @@ export function upsertDcaPlan(
 
 function upsertDcaPlanInternal(
   input: DcaInput & { id?: number },
+  userId?: string,
 ): DcaWriteResult {
   const error = validateDcaInput(input);
   if (error) return { ok: false, error };
@@ -357,8 +359,8 @@ function upsertDcaPlanInternal(
   }
 
   const duplicate = getDb().prepare(
-    "SELECT id FROM dca_plans WHERE exposure = 'nasdaq' AND symbol = ? AND account = ? AND ended_at IS NULL AND id <> ? LIMIT 1",
-  ).get(input.symbol.trim(), resolvedAccount.account, input.id ?? -1);
+    "SELECT id FROM dca_plans WHERE exposure = 'nasdaq' AND symbol = ? AND account = ? AND ended_at IS NULL AND id <> ? AND (? IS NULL OR user_id=?) LIMIT 1",
+  ).get(input.symbol.trim(), resolvedAccount.account, input.id ?? -1, userId ?? null, userId ?? null);
   if (duplicate) return { ok: false, error: "该购买平台已存在此基金的定投计划，请编辑或恢复已有计划" };
 
   const frequency = input.frequency as DcaFrequency;
@@ -379,8 +381,8 @@ function upsertDcaPlanInternal(
 
   if (input.id) {
     const existing = getDb()
-      .prepare("SELECT id, symbol, share_class, ended_at FROM dca_plans WHERE id = ? AND exposure = 'nasdaq'")
-      .get(input.id) as { id: number; symbol: string; share_class: string; ended_at: string | null } | undefined;
+      .prepare("SELECT id, symbol, share_class, ended_at, user_id FROM dca_plans WHERE id = ? AND exposure = 'nasdaq' AND (? IS NULL OR user_id=?)")
+      .get(input.id, userId ?? null, userId ?? null) as { id: number; symbol: string; share_class: string; ended_at: string | null; user_id: string | null } | undefined;
     if (!existing) return { ok: false, error: "找不到该定投计划" };
     if (existing.ended_at) return { ok: false, error: "已结束的计划不可修改" };
     if ((existing.symbol !== input.symbol.trim() || existing.share_class !== input.shareClass) && getDb().prepare("SELECT 1 FROM positions WHERE dca_plan_id = ? LIMIT 1").get(input.id)) {
@@ -393,7 +395,7 @@ function upsertDcaPlanInternal(
              amount = ?, fee_kind = ?, fee_value = ?, frequency = ?,
              weekday = ?, month_day = ?, start_date = ?, next_debit_date = ?,
              note = ?, updated_at = ?
-         WHERE id = ?`,
+         WHERE id = ? AND (? IS NULL OR user_id=?)`,
       )
       .run(
         input.symbol.trim(),
@@ -411,6 +413,8 @@ function upsertDcaPlanInternal(
         note,
         now,
         input.id,
+        userId ?? null,
+        userId ?? null,
       );
     // The plan and all its historical records represent one account assignment.
     getDb().prepare("UPDATE positions SET account = ?, updated_at = ? WHERE dca_plan_id = ? AND account <> ?")
@@ -425,6 +429,7 @@ function upsertDcaPlanInternal(
       execution: input.execution,
       frequency,
       monthDay,
+      userId,
     });
     return execution.ok ? { ok: true, id: input.id } : execution;
   }
@@ -432,12 +437,13 @@ function upsertDcaPlanInternal(
   const result = getDb()
     .prepare(
       `INSERT INTO dca_plans (
-         exposure, symbol, share_class, channel_kind, account, amount, fee_kind, fee_value,
+         user_id, exposure, symbol, share_class, channel_kind, account, amount, fee_kind, fee_value,
          frequency, weekday, month_day, start_date, next_debit_date, status,
          note, updated_at
-       ) VALUES ('nasdaq', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+       ) VALUES (?, 'nasdaq', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
     )
     .run(
+      userId ?? null,
       input.symbol.trim(),
       input.shareClass,
       channelKind,
@@ -464,6 +470,7 @@ function upsertDcaPlanInternal(
     execution: input.execution,
     frequency,
     monthDay,
+    userId,
   });
   return execution.ok ? { ok: true, id } : execution;
 }
@@ -478,6 +485,7 @@ function recordDcaExecution(input: {
   execution: DcaExecutionInput | null | undefined;
   frequency: DcaFrequency;
   monthDay: number | null;
+  userId?: string;
 }): DcaWriteResult {
   const execution = input.execution;
   if (!execution || execution.status === "not_bought") return { ok: true, id: input.planId };
@@ -492,6 +500,7 @@ function recordDcaExecution(input: {
   const subscriptionAmount = roundDcaMoney(decimal(cashDebited).minus(feeAmount).toNumber());
   if (subscriptionAmount <= 0) return { ok: false, error: "手续费不能大于等于定投金额" };
   return createPendingSubscription({
+    userId: input.userId,
     symbol: input.symbol, account: input.account as "alipay" | "gf_direct" | "cmb" | "jd" | "other",
     executionOn: executionDate,
     cutoffPeriod: execution.status === "bought_before_cutoff" ? "before_15" : "after_15",
@@ -501,7 +510,7 @@ function recordDcaExecution(input: {
 }
 
 /** 已有计划的真实扣款单独记录，不触碰计划配置。 */
-export function recordPlanExecution(planId: number, execution: DcaExecutionInput): DcaWriteResult {
+export function recordPlanExecution(planId: number, execution: DcaExecutionInput, userId?: string): DcaWriteResult {
   if (execution.status !== "bought_before_cutoff" && execution.status !== "bought_after_cutoff") {
     return { ok: false, error: "请选择 15:00 前或后" };
   }
@@ -509,11 +518,12 @@ export function recordPlanExecution(planId: number, execution: DcaExecutionInput
   if (error) return { ok: false, error };
   const plan = getDb().prepare(
     `SELECT id, symbol, account, amount, fee_kind, fee_value, frequency, month_day, ended_at
-     FROM dca_plans WHERE id = ? AND exposure = 'nasdaq'`,
-  ).get(planId) as {
+     FROM dca_plans WHERE id = ? AND exposure = 'nasdaq' AND (? IS NULL OR user_id=?)`,
+  ).get(planId, userId ?? null, userId ?? null) as {
     id: number; symbol: string; account: string | null; amount: number;
     fee_kind: DcaFeeKind | null; fee_value: number | null;
     frequency: DcaFrequency; month_day: number | null; ended_at: string | null;
+    user_id: string | null;
   } | undefined;
   if (!plan || !plan.account) return { ok: false, error: "找不到该纳指定投计划" };
   if (plan.ended_at) return { ok: false, error: "已结束的计划不可记录扣款" };
@@ -521,6 +531,7 @@ export function recordPlanExecution(planId: number, execution: DcaExecutionInput
     planId: plan.id, symbol: plan.symbol, account: plan.account,
     amount: plan.amount, feeKind: plan.fee_kind, feeValue: plan.fee_value,
     execution, frequency: plan.frequency, monthDay: plan.month_day,
+    userId: plan.user_id ?? userId,
   });
 }
 

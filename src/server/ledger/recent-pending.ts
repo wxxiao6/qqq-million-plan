@@ -24,9 +24,9 @@ export function saveRecentNavHistory(symbol: string, history: Nav[]) {
 /** 只初始化新计划的已到期部分；未来日期仍等待实际扣款记录。 */
 export function importPastPlanPending(planId: number, today = beijingTodayISO()) {
   const db = getDb();
-  const plan = db.prepare(`SELECT symbol, account, start_date, frequency, weekday, month_day,
+  const plan = db.prepare(`SELECT user_id, symbol, account, start_date, frequency, weekday, month_day,
     amount, fee_kind, fee_value, cutoff_period, imported_through FROM dca_plans WHERE id=?`).get(planId) as {
-    symbol: string; account: Account; start_date: string; frequency: DcaFrequency;
+    user_id: string | null; symbol: string; account: Account; start_date: string; frequency: DcaFrequency;
     weekday: number | null; month_day: number | null; amount: number;
     fee_kind: DcaFeeKind | null; fee_value: number | null; cutoff_period: CutoffPeriod; imported_through: string | null;
   } | undefined;
@@ -40,7 +40,7 @@ export function importPastPlanPending(planId: number, today = beijingTodayISO())
   while (date < today) {
     const exists = db.prepare('SELECT id FROM positions WHERE dca_plan_id=? AND execution_on=?').get(planId, date);
     if (!exists) {
-      const result = createPendingSubscription({ symbol: plan.symbol, account: plan.account,
+      const result = createPendingSubscription({ userId: plan.user_id ?? undefined, symbol: plan.symbol, account: plan.account,
         dcaPlanId: planId, executionOn: date, cutoffPeriod: plan.cutoff_period,
         cashDebited: plan.amount, feeAmount: calculateDcaFee(plan.amount, plan.fee_kind, plan.fee_value),
         note: '定投初始化自动补录' });
@@ -86,10 +86,10 @@ export function updateAutoPendingEstimates(symbol: string, today = beijingTodayI
 export function reconcileDueDcaPlan(planId: number, today = beijingTodayISO()): void {
   const db = getDb();
   db.transaction(() => {
-    const plan = db.prepare(`SELECT symbol, account, start_date, frequency, weekday, month_day, amount,
+    const plan = db.prepare(`SELECT user_id, symbol, account, start_date, frequency, weekday, month_day, amount,
       fee_kind, fee_value, cutoff_period, imported_through, status, ended_at
       FROM dca_plans WHERE id=? AND exposure='nasdaq'`).get(planId) as {
-        symbol: string; account: Account | null; start_date: string; frequency: DcaFrequency;
+        user_id: string | null; symbol: string; account: Account | null; start_date: string; frequency: DcaFrequency;
         weekday: number | null; month_day: number | null; amount: number;
         fee_kind: DcaFeeKind | null; fee_value: number | null; cutoff_period: CutoffPeriod;
         imported_through: string | null; status: string; ended_at: string | null;
@@ -102,7 +102,7 @@ export function reconcileDueDcaPlan(planId: number, today = beijingTodayISO()): 
       weekday: plan.weekday, monthDay: plan.month_day, accountedThrough: plan.imported_through });
     while (date <= today) {
       if (!dates.has(date)) {
-        const result = createPendingSubscription({ symbol: plan.symbol, account: plan.account,
+        const result = createPendingSubscription({ userId: plan.user_id ?? undefined, symbol: plan.symbol, account: plan.account,
           dcaPlanId: planId, executionOn: date, cutoffPeriod: plan.cutoff_period,
           cashDebited: plan.amount, feeAmount: calculateDcaFee(plan.amount, plan.fee_kind, plan.fee_value),
           note: '定投计划自动记账' });

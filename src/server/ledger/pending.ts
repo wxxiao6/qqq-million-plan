@@ -7,6 +7,7 @@ import type { Account, CutoffPeriod } from "./index";
 
 export type PendingResult = { ok: true; id: number } | { ok: false; error: string };
 export type PendingInput = {
+  userId?: string;
   symbol: string;
   account: Account;
   executionOn: string;
@@ -35,7 +36,7 @@ export function createPendingSubscription(input: PendingInput): PendingResult {
     const id = db.transaction(() => {
       let plan: { symbol: string; account: string | null; frequency: DcaFrequency; month_day: number | null; ended_at: string | null } | undefined;
       if (input.dcaPlanId != null) {
-        plan = db.prepare("SELECT symbol, account, frequency, month_day, ended_at FROM dca_plans WHERE id = ? AND exposure = ?").get(input.dcaPlanId, exposure) as typeof plan;
+        plan = db.prepare("SELECT symbol, account, frequency, month_day, ended_at FROM dca_plans WHERE id = ? AND exposure = ? AND (? IS NULL OR user_id=?)").get(input.dcaPlanId, exposure, input.userId ?? null, input.userId ?? null) as typeof plan;
         if (!plan || plan.symbol !== symbol || plan.account !== input.account) throw new Error("定投计划的基金或账户不一致");
         if (plan.ended_at) throw new Error("已结束的计划不可记录扣款");
         const duplicate = db.prepare("SELECT id FROM positions WHERE dca_plan_id = ? AND execution_on = ? AND status IN ('pending', 'settled') LIMIT 1").get(input.dcaPlanId, input.executionOn);
@@ -43,11 +44,11 @@ export function createPendingSubscription(input: PendingInput): PendingResult {
       }
       const now = new Date().toISOString();
       const cost = roundDcaMoney(decimal(input.cashDebited).minus(input.feeAmount).toNumber());
-      const result = db.prepare(`INSERT INTO positions
-        (account, exposure, symbol, shares, cost, status, note, recorded_on, execution_on,
+    const result = db.prepare(`INSERT INTO positions
+        (user_id, account, exposure, symbol, shares, cost, status, note, recorded_on, execution_on,
          updated_at, dca_plan_id, cash_debited, fee_amount, cutoff_period, order_origin)
-         VALUES (?, ?, ?, NULL, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
-        .run(input.account, exposure, symbol, cost, input.note?.trim() || null, input.executionOn,
+         VALUES (?, ?, ?, ?, NULL, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+        .run(input.userId ?? null, input.account, exposure, symbol, cost, input.note?.trim() || null, input.executionOn,
           input.executionOn, now, input.dcaPlanId ?? null, input.cashDebited, input.feeAmount,
           input.cutoffPeriod, input.dcaPlanId == null ? "manual" : "dca");
       if (plan && input.dcaPlanId != null) {
@@ -62,10 +63,10 @@ export function createPendingSubscription(input: PendingInput): PendingResult {
   }
 }
 
-export function resolvePendingSubscription(input: { id: number; outcome: "settled" | "failed" | "cancelled"; shares?: number; confirmedOn?: string; tDate?: string; executionOn?: string; cutoffPeriod?: CutoffPeriod }): PendingResult {
+export function resolvePendingSubscription(input: { id: number; outcome: "settled" | "failed" | "cancelled"; shares?: number; confirmedOn?: string; tDate?: string; executionOn?: string; cutoffPeriod?: CutoffPeriod }, userId?: string): PendingResult {
   const db = getDb();
   if (!["settled", "failed", "cancelled"].includes(input.outcome)) return { ok: false, error: "处理结果不合法" };
-  const row = db.prepare("SELECT id, execution_on, cutoff_period FROM positions WHERE id = ? AND status = 'pending'").get(input.id) as { id: number; execution_on: string | null; cutoff_period: CutoffPeriod | null } | undefined;
+  const row = db.prepare("SELECT id, execution_on, cutoff_period FROM positions WHERE id = ? AND status = 'pending' AND (? IS NULL OR user_id=?)").get(input.id, userId ?? null, userId ?? null) as { id: number; execution_on: string | null; cutoff_period: CutoffPeriod | null } | undefined;
   if (!row) return { ok: false, error: "找不到这笔待确认申购，或已处理" };
   if (input.outcome === "settled") {
     const executionOn = row.execution_on ?? input.executionOn;
@@ -77,15 +78,15 @@ export function resolvePendingSubscription(input: { id: number; outcome: "settle
     if (input.tDate! < executionOn!) return { ok: false, error: "T 日不能早于申购日期" };
     if (cutoffPeriod === "after_15" && input.tDate! <= executionOn!) return { ok: false, error: "15:00 后申购的 T 日须晚于申购日期" };
     if (input.confirmedOn! < input.tDate!) return { ok: false, error: "确认日期不能早于 T 日" };
-    db.prepare("UPDATE positions SET status = 'settled', shares = ?, execution_on = ?, cutoff_period = ?, t_date = ?, recorded_on = ?, confirmed_on = ?, updated_at = ? WHERE id = ?")
-      .run(input.shares, executionOn, cutoffPeriod, input.tDate, input.tDate, input.confirmedOn, new Date().toISOString(), input.id);
+    db.prepare("UPDATE positions SET status = 'settled', shares = ?, execution_on = ?, cutoff_period = ?, t_date = ?, recorded_on = ?, confirmed_on = ?, updated_at = ? WHERE id = ? AND (? IS NULL OR user_id=?)")
+      .run(input.shares, executionOn, cutoffPeriod, input.tDate, input.tDate, input.confirmedOn, new Date().toISOString(), input.id, userId ?? null, userId ?? null);
   } else {
     db.transaction(() => {
-      const position = db.prepare("SELECT dca_plan_id, cost FROM positions WHERE id = ?").get(input.id) as { dca_plan_id: number | null; cost: number };
-      db.prepare("UPDATE positions SET status = ?, closed_on = ?, updated_at = ? WHERE id = ?")
-        .run(input.outcome, new Date().toISOString().slice(0, 10), new Date().toISOString(), input.id);
-      if (position.dca_plan_id != null) db.prepare(`UPDATE dca_plans SET invested_total = MAX(0, ${investedTotalDeltaSql("subtract")}) WHERE id = ?`)
-        .run(position.cost, position.dca_plan_id);
+      const position = db.prepare("SELECT dca_plan_id, cost FROM positions WHERE id = ? AND (? IS NULL OR user_id=?)").get(input.id, userId ?? null, userId ?? null) as { dca_plan_id: number | null; cost: number };
+      db.prepare("UPDATE positions SET status = ?, closed_on = ?, updated_at = ? WHERE id = ? AND (? IS NULL OR user_id=?)")
+        .run(input.outcome, new Date().toISOString().slice(0, 10), new Date().toISOString(), input.id, userId ?? null, userId ?? null);
+      if (position.dca_plan_id != null) db.prepare(`UPDATE dca_plans SET invested_total = MAX(0, ${investedTotalDeltaSql("subtract")}) WHERE id = ? AND (? IS NULL OR user_id=?)`)
+        .run(position.cost, position.dca_plan_id, userId ?? null, userId ?? null);
     })();
   }
   return { ok: true, id: input.id };

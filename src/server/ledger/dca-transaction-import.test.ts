@@ -1,0 +1,81 @@
+import { isolatedLedger } from "@/test/isolated-ledger";
+import Database from "better-sqlite3";
+import { describe, expect, it, vi } from "vitest";
+import { importDcaTransactions, previewDcaTransactions, importDcaTransactionsD1, previewDcaTransactionsD1 } from "./dca-transaction-import";
+import type { ReconcileD1 } from "./reconcile-d1";
+
+const isolated = isolatedLedger();
+function binding(db: Database.Database): ReconcileD1 {
+  return { prepare(sql) { return { bind(...values) { return { sql, values } as unknown as ReturnType<ReconcileD1["prepare"]>; } }; },
+    async batch(statements) { return db.transaction(() => statements.map((item) => { const { sql, values } = item as unknown as { sql: string; values: (string | number | null)[] }; const statement = db.prepare(sql); return { results: statement.reader ? statement.all(...values) : (statement.run(...values), []) }; }))(); } };
+}
+
+describe("定投流水批量核对", () => {
+  it("预览唯一匹配、确认实际金额、按用户归属写入并可重复导入", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2026-11-07T04:00:00Z"));
+      const db = isolated.db;
+      db.prepare("INSERT INTO users(id,email,password_hash,role,created_at) VALUES('owner','owner@example.com','test','admin','2026-11-01'),('other','other@example.com','test','member','2026-11-01')").run();
+      const { upsertDcaPlan } = await import("../dca");
+      const { createPendingSubscription, resolvePendingSubscription } = await import("./pending");
+      const { resolvePendingSubscriptionD1 } = await import("./pending-d1");
+      const plan = upsertDcaPlan({ symbol: "016452", shareClass: "A", channelKind: "agency", account: "alipay", amount: 10, frequency: "daily", startDate: "2026-11-07" }, { importPastPending: false }, "owner");
+      if (!plan.ok) throw new Error(plan.error);
+      const pending = createPendingSubscription({ userId: "owner", symbol: "016452", account: "alipay", dcaPlanId: plan.id, executionOn: "2026-11-07", cutoffPeriod: "before_15", cashDebited: 10, feeAmount: 0 });
+      if (!pending.ok) throw new Error(pending.error);
+      db.pragma("journal_mode = DELETE");
+      const cloud = new Database(db.serialize());
+      try {
+        expect(resolvePendingSubscription({ id: pending.id, outcome: "failed" }, "other")).toMatchObject({ ok: false });
+        expect(await resolvePendingSubscriptionD1(binding(cloud), { id: pending.id, outcome: "failed" }, "other")).toMatchObject({ ok: false });
+        const csv = "account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\nalipay,016452,2026-11-07,12,1,5,2026-11-09,2026-11-10,before_15";
+        const localPreview = previewDcaTransactions(csv, "owner");
+        expect("ok" in localPreview).toBe(false);
+        if ("ok" in localPreview) return;
+        expect(localPreview.counts).toMatchObject({ matched: 1, duplicate: 0, conflict: 0, unmatched: 0, error: 0 });
+        expect(await previewDcaTransactionsD1(binding(cloud), csv, "owner")).toEqual(localPreview);
+        expect(importDcaTransactions(csv, "owner")).toEqual({ ok: true, updated: 1 });
+      expect(await importDcaTransactionsD1(binding(cloud), csv, "owner")).toEqual({ ok: true, updated: 1 });
+        const resultSql = "SELECT user_id,status,shares,cash_debited,fee_amount,cost,t_date,confirmed_on FROM positions WHERE id=?";
+        expect(db.prepare(resultSql).get(pending.id)).toEqual(cloud.prepare(resultSql).get(pending.id));
+        expect(db.prepare(resultSql).get(pending.id)).toEqual({ user_id: "owner", status: "settled", shares: 5, cash_debited: 12, fee_amount: 1, cost: 11, t_date: "2026-11-09", confirmed_on: "2026-11-10" });
+        expect(db.prepare("SELECT invested_total FROM dca_plans WHERE id=?").get(plan.id)).toEqual(cloud.prepare("SELECT invested_total FROM dca_plans WHERE id=?").get(plan.id));
+        const duplicate = previewDcaTransactions(csv, "owner");
+        expect("ok" in duplicate ? duplicate : duplicate.counts).toMatchObject({ duplicate: 1, matched: 0 });
+        expect(importDcaTransactions(csv, "owner")).toMatchObject({ ok: false });
+        expect(await importDcaTransactionsD1(binding(cloud), csv, "owner")).toMatchObject({ ok: false });
+        const altered = csv.replace(",12,1,5,", ",13,1,5,");
+        const conflict = previewDcaTransactions(altered, "owner");
+        expect("ok" in conflict ? conflict : conflict.counts).toMatchObject({ conflict: 1 });
+        const otherUser = previewDcaTransactions(csv, "other");
+        expect("ok" in otherUser ? otherUser : otherUser.counts).toMatchObject({ unmatched: 1, matched: 0 });
+
+      const second = createPendingSubscription({ userId: "owner", symbol: "016452", account: "alipay", dcaPlanId: plan.id, executionOn: "2026-11-08", cutoffPeriod: "before_15", cashDebited: 10, feeAmount: 0 });
+      if (!second.ok) throw new Error(second.error);
+      const secondCopy = cloud.prepare(`INSERT INTO positions(user_id,account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin)
+        SELECT user_id,account,exposure,symbol,NULL,cost,'pending',note,'2026-11-08','2026-11-08',updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin FROM positions WHERE id=?`).run(pending.id);
+      const secondCloudId = Number(secondCopy.lastInsertRowid);
+      const concurrentCsv = csv.replaceAll("2026-11-07", "2026-11-08");
+      const d1 = binding(cloud);
+      const originalUpdatedAt = cloud.prepare("SELECT updated_at FROM positions WHERE id=?").get(secondCloudId) as { updated_at: string };
+      const totalBeforeRace = cloud.prepare("SELECT invested_total FROM dca_plans WHERE id=?").get(plan.id);
+      let raced = false;
+      const racingD1: ReconcileD1 = {
+        prepare(sql) { return d1.prepare(sql); },
+        async batch(statements) {
+          if (raced) return d1.batch(statements);
+          raced = true;
+          const [read, ...writes] = statements;
+          const result = await d1.batch([read]);
+          cloud.prepare("UPDATE positions SET cost=9,updated_at=? WHERE id=?").run(originalUpdatedAt.updated_at, secondCloudId);
+          return writes.length ? d1.batch(writes) : result;
+        },
+      };
+      expect(await importDcaTransactionsD1(racingD1, concurrentCsv, "owner")).toMatchObject({ ok: false });
+      expect(cloud.prepare("SELECT status,cost FROM positions WHERE id=?").get(secondCloudId)).toEqual({ status: "pending", cost: 9 });
+      expect(cloud.prepare("SELECT invested_total FROM dca_plans WHERE id=?").get(plan.id)).toEqual(totalBeforeRace);
+      } finally { cloud.close(); }
+    } finally { vi.useRealTimers(); }
+  });
+});

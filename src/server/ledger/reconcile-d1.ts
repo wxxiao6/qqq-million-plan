@@ -6,7 +6,7 @@ import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 export type D1Statement = { bind(...values: (string | number | null)[]): D1Statement };
 export type ReconcileD1 = { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<Array<{ results: unknown[] }>> };
 export type ReconcilePlan = {
-  id: number; symbol: string; account: string | null; start_date: string; frequency: DcaFrequency;
+  id: number; user_id: string | null; symbol: string; account: string | null; start_date: string; frequency: DcaFrequency;
   weekday: number | null; month_day: number | null; amount: number; fee_kind: DcaFeeKind | null;
   fee_value: number | null; cutoff_period: string; imported_through: string | null;
   status: string; ended_at: string | null; invested_total: number; updated_at: string;
@@ -16,12 +16,12 @@ type QueryResult = { results: unknown[] };
 
 function reconciliationQueries(db: ReconcileD1, planId: number): D1Statement[] {
   return [
-    db.prepare(`SELECT id,symbol,account,start_date,frequency,weekday,month_day,amount,fee_kind,fee_value,cutoff_period,imported_through,status,ended_at,invested_total,updated_at
+    db.prepare(`SELECT id,user_id,symbol,account,start_date,frequency,weekday,month_day,amount,fee_kind,fee_value,cutoff_period,imported_through,status,ended_at,invested_total,updated_at
       FROM dca_plans WHERE id=? AND exposure='nasdaq'`).bind(planId),
     db.prepare("SELECT f.code FROM nasdaq_funds f JOIN dca_plans p ON p.symbol=f.code WHERE p.id=? AND f.currency='CNY'").bind(planId),
     db.prepare(`SELECT 1 FROM dca_plans other JOIN dca_plans current ON current.id=?
       WHERE other.id<>current.id AND other.exposure='nasdaq' AND other.symbol=current.symbol
-      AND other.account=current.account AND other.ended_at IS NULL LIMIT 1`).bind(planId),
+      AND other.account=current.account AND other.user_id IS current.user_id AND other.ended_at IS NULL LIMIT 1`).bind(planId),
   ];
 }
 
@@ -63,23 +63,23 @@ export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number
     WHERE NOT EXISTS (SELECT 1 FROM dca_plans WHERE id=? AND exposure='nasdaq' AND symbol IS ? AND account IS ?
       AND start_date IS ? AND frequency IS ? AND weekday IS ? AND month_day IS ? AND amount IS ?
       AND fee_kind IS ? AND fee_value IS ? AND cutoff_period IS ? AND imported_through IS ?
-      AND status IS ? AND ended_at IS NULL AND invested_total IS ? AND updated_at IS ?
+      AND status IS ? AND ended_at IS NULL AND invested_total IS ? AND updated_at IS ? AND user_id IS ?
       AND (?=0 OR EXISTS (SELECT 1 FROM nasdaq_funds WHERE code=? AND currency='CNY')))`,
     planId, original.symbol, original.account, original.start_date, original.frequency, original.weekday, original.month_day, original.amount,
-    original.fee_kind, original.fee_value, original.cutoff_period, original.imported_through, original.status, original.invested_total, original.updated_at, due.length, original.symbol)];
+    original.fee_kind, original.fee_value, original.cutoff_period, original.imported_through, original.status, original.invested_total, original.updated_at, original.user_id, due.length, original.symbol)];
   if (resume) {
     statements.push(prepare(`INSERT INTO app_kv(key,value) SELECT '__dca_duplicate_guard__', NULL WHERE EXISTS (
-      SELECT 1 FROM dca_plans other WHERE other.id<>? AND other.exposure='nasdaq' AND other.symbol=? AND other.account IS ? AND other.ended_at IS NULL)`,
-      planId, plan.symbol, plan.account));
+      SELECT 1 FROM dca_plans other WHERE other.id<>? AND other.exposure='nasdaq' AND other.symbol=? AND other.account IS ? AND other.ended_at IS NULL AND other.user_id IS ?)`,
+      planId, plan.symbol, plan.account, plan.user_id));
     statements.push(prepare("UPDATE dca_plans SET status='active',ended_at=NULL,imported_through=?,updated_at=? WHERE id=?", plan.imported_through, now, planId));
   }
   for (const executionOn of due) {
-    statements.push(prepare(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,
+    statements.push(prepare(`INSERT INTO positions (user_id,account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,
       updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin,auto_generated)
-      SELECT ?, 'nasdaq', ?, NULL, ?, 'pending', '定投计划自动记账', ?, ?, ?, ?, ?, ?, ?, 'dca', 1
+      SELECT ?, ?, 'nasdaq', ?, NULL, ?, 'pending', '定投计划自动记账', ?, ?, ?, ?, ?, ?, ?, 'dca', 1
       WHERE NOT EXISTS (SELECT 1 FROM positions WHERE dca_plan_id=? AND execution_on=?)
         AND EXISTS (SELECT 1 FROM nasdaq_funds WHERE code=? AND currency='CNY')`,
-    plan.account, plan.symbol, cost, executionOn, executionOn, now, planId, plan.amount, fee, plan.cutoff_period,
+    plan.user_id, plan.account, plan.symbol, cost, executionOn, executionOn, now, planId, plan.amount, fee, plan.cutoff_period,
     planId, executionOn, plan.symbol));
     statements.push(prepare(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()}, next_debit_date=?, updated_at=? WHERE id=? AND changes()=1`,
       cost, advanceDebitDate({ frequency: plan.frequency, lastDue: executionOn, monthDay: plan.month_day }), now, planId));
