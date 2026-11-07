@@ -35,8 +35,16 @@ describe("定投流水批量核对", () => {
         if ("ok" in localPreview) return;
         expect(localPreview.counts).toMatchObject({ matched: 1, duplicate: 0, conflict: 0, unmatched: 0, error: 0 });
         expect(await previewDcaTransactionsD1(binding(cloud), csv, "owner")).toEqual(localPreview);
-        expect(importDcaTransactions(csv, "owner")).toEqual({ ok: true, updated: 1 });
-      expect(await importDcaTransactionsD1(binding(cloud), csv, "owner")).toEqual({ ok: true, updated: 1 });
+        const localImport = importDcaTransactions(csv, "owner", "file");
+        const d1Import = await importDcaTransactionsD1(binding(cloud), csv, "owner", "file");
+        expect(localImport).toMatchObject({ ok: true, updated: 1 });
+        expect(d1Import).toMatchObject({ ok: true, updated: 1 });
+        if (!localImport.ok || !d1Import.ok) throw new Error("import failed");
+        const batchSql = "SELECT source_kind,total_rows,updated_rows,duplicate_rows,conflict_rows,unmatched_rows,error_rows FROM dca_transaction_import_batches WHERE id=?";
+        expect(db.prepare(batchSql).get(localImport.batchId)).toEqual({ source_kind: "file", total_rows: 1, updated_rows: 1, duplicate_rows: 0, conflict_rows: 0, unmatched_rows: 0, error_rows: 0 });
+        expect(cloud.prepare(batchSql).get(d1Import.batchId)).toEqual(db.prepare(batchSql).get(localImport.batchId));
+        expect(db.prepare("SELECT dca_import_batch_id FROM positions WHERE id=?").get(pending.id)).toEqual({ dca_import_batch_id: localImport.batchId });
+        expect(cloud.prepare("SELECT dca_import_batch_id FROM positions WHERE id=?").get(pending.id)).toEqual({ dca_import_batch_id: d1Import.batchId });
         const resultSql = "SELECT user_id,status,shares,cash_debited,fee_amount,cost,t_date,confirmed_on FROM positions WHERE id=?";
         expect(db.prepare(resultSql).get(pending.id)).toEqual(cloud.prepare(resultSql).get(pending.id));
         expect(db.prepare(resultSql).get(pending.id)).toEqual({ user_id: "owner", status: "settled", shares: 5, cash_debited: 12, fee_amount: 1, cost: 11, t_date: "2026-11-09", confirmed_on: "2026-11-10" });
@@ -127,8 +135,8 @@ describe("定投流水批量核对", () => {
       const preview = previewDcaTransactions(csv, "owner");
       expect("ok" in preview ? preview : preview.counts).toMatchObject({ total: 2, matched: 2, conflict: 0 });
       expect(await previewDcaTransactionsD1(binding(cloud), csv, "owner")).toEqual(preview);
-      expect(importDcaTransactions(csv, "owner")).toEqual({ ok: true, updated: 2 });
-      expect(await importDcaTransactionsD1(binding(cloud), csv, "owner")).toEqual({ ok: true, updated: 2 });
+      expect(importDcaTransactions(csv, "owner")).toMatchObject({ ok: true, updated: 2 });
+      expect(await importDcaTransactionsD1(binding(cloud), csv, "owner")).toMatchObject({ ok: true, updated: 2 });
       const resultSql = "SELECT user_id,account,status,shares,cash_debited,fee_amount,cost,t_date,confirmed_on FROM positions WHERE id=?";
       for (const id of ids) expect(db.prepare(resultSql).get(id)).toEqual(cloud.prepare(resultSql).get(id));
       expect(db.prepare("SELECT account,status,shares,cash_debited,fee_amount,cost FROM positions ORDER BY id").all()).toEqual([

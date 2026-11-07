@@ -9,6 +9,7 @@ import { parseCsv } from "./csv";
 
 const HEADERS = ["account", "symbol", "execution_on", "cash_debited", "fee_amount", "shares", "t_date", "confirmed_on", "cutoff_period"] as const;
 type Input = { account: string; symbol: string; executionOn: string; cash: number; fee: number; shares: number; tDate: string; confirmedOn: string; cutoff: string };
+export type DcaImportSourceKind = "file" | "paste";
 type Candidate = { id: number; account: string; symbol: string; execution_on: string; status: string; dca_plan_id: number; cost: number; cash_debited: number | null; fee_amount: number | null; shares: number | null; t_date: string | null; confirmed_on: string | null; updated_at: string; fingerprint: string };
 type Line = { line: number; input: Input | null; result: "matched" | "duplicate" | "conflict" | "unmatched" | "error"; message: string; candidateId?: number; candidateUpdatedAt?: string; candidateFingerprint?: string; planId?: number; oldCost?: number };
 export type DcaTransactionPreview = { rows: Line[]; counts: { total: number; matched: number; duplicate: number; conflict: number; unmatched: number; error: number } };
@@ -77,7 +78,7 @@ function classify(csv: string, candidates: Candidate[]): Outcome {
   return { rows: lines, counts: { total: lines.length, matched: lines.filter((row) => row.result === "matched").length, duplicate: lines.filter((row) => row.result === "duplicate").length, conflict: lines.filter((row) => row.result === "conflict").length, unmatched: lines.filter((row) => row.result === "unmatched").length, error: lines.filter((row) => row.result === "error").length } };
 }
 
-const POSITION_FINGERPRINT = "json_array(p.id,p.user_id,p.account,p.symbol,p.execution_on,p.status,p.dca_plan_id,p.cost,p.cash_debited,p.fee_amount,p.shares,p.t_date,p.confirmed_on,p.updated_at)";
+const POSITION_FINGERPRINT = "json_array(p.id,p.user_id,p.account,p.symbol,p.execution_on,p.status,p.dca_plan_id,p.dca_import_batch_id,p.cost,p.cash_debited,p.fee_amount,p.shares,p.t_date,p.confirmed_on,p.updated_at)";
 const selectSql = `SELECT p.id,p.account,p.symbol,p.execution_on,p.status,p.dca_plan_id,p.cost,p.cash_debited,p.fee_amount,p.shares,p.t_date,p.confirmed_on,p.updated_at,${POSITION_FINGERPRINT} AS fingerprint
   FROM positions p JOIN dca_plans d ON d.id=p.dca_plan_id
   WHERE d.user_id=? AND p.user_id=d.user_id AND p.status IN ('pending','settled') AND p.exposure='nasdaq' AND p.execution_on IS NOT NULL`;
@@ -87,30 +88,34 @@ export async function previewDcaTransactionsD1(db: ReconcileD1, csv: string, use
   return classify(csv, result.results as Candidate[]);
 }
 
-export async function importDcaTransactionsD1(db: ReconcileD1, csv: string, userId: string): Promise<{ ok: true; updated: number } | { ok: false; error: string }> {
+export async function importDcaTransactionsD1(db: ReconcileD1, csv: string, userId: string, sourceKind: DcaImportSourceKind = "paste"): Promise<{ ok: true; updated: number; batchId: string } | { ok: false; error: string }> {
   const [result] = await db.batch([db.prepare(selectSql).bind(userId)]);
   const preview = classify(csv, result.results as Candidate[]);
   if ("ok" in preview) return preview;
   const rows = preview.rows.filter((row) => row.result === "matched" && row.input && row.candidateId && row.candidateUpdatedAt && row.candidateFingerprint && row.planId);
   if (!rows.length) return { ok: false, error: "没有可安全匹配的待确认定投记录" };
-  const now = new Date().toISOString(), statements: D1Statement[] = [];
+  const now = new Date().toISOString(), batchId = crypto.randomUUID(), statements: D1Statement[] = [];
+  statements.push(db.prepare(`INSERT INTO dca_transaction_import_batches
+    (id,user_id,source_kind,imported_at,total_rows,updated_rows,duplicate_rows,conflict_rows,unmatched_rows,error_rows)
+    VALUES(?,?,?,?,?,?,?,?,?,?)`).bind(batchId, userId, sourceKind, now, preview.counts.total, rows.length,
+    preview.counts.duplicate, preview.counts.conflict, preview.counts.unmatched, preview.counts.error));
   for (const row of rows) {
     const input = row.input!;
     statements.push(db.prepare(`INSERT INTO app_kv(key,value) SELECT '__dca_import_guard__',NULL WHERE NOT EXISTS (
       SELECT 1 FROM positions p JOIN dca_plans d ON d.id=p.dca_plan_id
       WHERE p.id=? AND p.user_id=? AND ${POSITION_FINGERPRINT}=? AND d.id=? AND d.user_id=?)`)
       .bind(row.candidateId!, userId, row.candidateFingerprint!, row.planId!, userId));
-    statements.push(db.prepare(`UPDATE positions SET status='settled',shares=?,execution_on=?,cutoff_period=?,t_date=?,recorded_on=?,confirmed_on=?,cash_debited=?,fee_amount=?,cost=?,updated_at=?
+    statements.push(db.prepare(`UPDATE positions SET status='settled',shares=?,execution_on=?,cutoff_period=?,t_date=?,recorded_on=?,confirmed_on=?,cash_debited=?,fee_amount=?,cost=?,dca_import_batch_id=?,updated_at=?
       WHERE id=? AND user_id=? AND status='pending' AND updated_at=? AND account=? AND symbol=? AND execution_on=?
         AND EXISTS (SELECT 1 FROM dca_plans d WHERE d.id=positions.dca_plan_id AND d.id=? AND d.user_id=?)`)
-      .bind(input.shares, input.executionOn, input.cutoff, input.tDate, input.tDate, input.confirmedOn, input.cash, input.fee, roundDcaMoney(decimal(input.cash).minus(input.fee).toNumber()), now, row.candidateId!, userId, row.candidateUpdatedAt!, input.account, input.symbol, input.executionOn, row.planId!, userId));
+      .bind(input.shares, input.executionOn, input.cutoff, input.tDate, input.tDate, input.confirmedOn, input.cash, input.fee, roundDcaMoney(decimal(input.cash).minus(input.fee).toNumber()), batchId, now, row.candidateId!, userId, row.candidateUpdatedAt!, input.account, input.symbol, input.executionOn, row.planId!, userId));
     const diff = roundDcaMoney(decimal(input.cash).minus(input.fee).minus(row.oldCost!).toNumber());
     if (diff !== 0) statements.push(db.prepare(`UPDATE dca_plans SET invested_total=MAX(0,${investedTotalDeltaSql(diff > 0 ? "add" : "subtract")}),updated_at=? WHERE id=? AND user_id=?
       AND EXISTS (SELECT 1 FROM positions p WHERE p.id=? AND p.status='settled' AND p.updated_at=? AND p.user_id=?)`)
       .bind(Math.abs(diff), now, row.planId!, userId, row.candidateId!, now, userId));
   }
   statements.push(portfolioSnapshotStatement(db, beijingTodayISO()) as D1Statement);
-  try { await db.batch(statements); return { ok: true, updated: rows.length }; }
+  try { await db.batch(statements); return { ok: true, updated: rows.length, batchId }; }
   catch { return { ok: false, error: "流水核对失败，记录可能已变化；请刷新后重新预览" }; }
 }
 
@@ -119,7 +124,7 @@ export function previewDcaTransactions(csv: string, userId: string): Outcome {
   return classify(csv, rows);
 }
 
-export function importDcaTransactions(csv: string, userId: string): { ok: true; updated: number } | { ok: false; error: string } {
+export function importDcaTransactions(csv: string, userId: string, sourceKind: DcaImportSourceKind = "paste"): { ok: true; updated: number; batchId: string } | { ok: false; error: string } {
   const db = getDb();
   try {
     const update = db.transaction(() => {
@@ -128,22 +133,26 @@ export function importDcaTransactions(csv: string, userId: string): { ok: true; 
       if ("ok" in preview) throw new Error(preview.error);
       const rows = preview.rows.filter((row) => row.result === "matched" && row.input && row.candidateId && row.planId);
       if (!rows.length) throw new Error("没有可安全匹配的待确认定投记录");
-      const now = new Date().toISOString();
-      const updatePosition = db.prepare(`UPDATE positions SET status='settled',shares=?,execution_on=?,cutoff_period=?,t_date=?,recorded_on=?,confirmed_on=?,cash_debited=?,fee_amount=?,cost=?,updated_at=?
+      const now = new Date().toISOString(), batchId = crypto.randomUUID();
+      db.prepare(`INSERT INTO dca_transaction_import_batches
+        (id,user_id,source_kind,imported_at,total_rows,updated_rows,duplicate_rows,conflict_rows,unmatched_rows,error_rows)
+        VALUES(?,?,?,?,?,?,?,?,?,?)`).run(batchId, userId, sourceKind, now, preview.counts.total, rows.length,
+        preview.counts.duplicate, preview.counts.conflict, preview.counts.unmatched, preview.counts.error);
+      const updatePosition = db.prepare(`UPDATE positions SET status='settled',shares=?,execution_on=?,cutoff_period=?,t_date=?,recorded_on=?,confirmed_on=?,cash_debited=?,fee_amount=?,cost=?,dca_import_batch_id=?,updated_at=?
         WHERE id=? AND user_id=? AND status='pending'`);
       const updatePlanAdd = db.prepare(`UPDATE dca_plans SET invested_total=MAX(0,${investedTotalDeltaSql("add")}),updated_at=? WHERE id=? AND user_id=?`);
       const updatePlanSubtract = db.prepare(`UPDATE dca_plans SET invested_total=MAX(0,${investedTotalDeltaSql("subtract")}),updated_at=? WHERE id=? AND user_id=?`);
       for (const row of rows) {
         const input = row.input!;
-        const result = updatePosition.run(input.shares, input.executionOn, input.cutoff, input.tDate, input.tDate, input.confirmedOn, input.cash, input.fee, roundDcaMoney(decimal(input.cash).minus(input.fee).toNumber()), now, row.candidateId!, userId);
+        const result = updatePosition.run(input.shares, input.executionOn, input.cutoff, input.tDate, input.tDate, input.confirmedOn, input.cash, input.fee, roundDcaMoney(decimal(input.cash).minus(input.fee).toNumber()), batchId, now, row.candidateId!, userId);
         if (result.changes !== 1) throw new Error("记录已变化，请重新预览后再核对");
         const diff = roundDcaMoney(decimal(input.cash).minus(input.fee).minus(row.oldCost!).toNumber());
         if (diff > 0) updatePlanAdd.run(diff, now, row.planId!, userId);
         else if (diff < 0) updatePlanSubtract.run(Math.abs(diff), now, row.planId!, userId);
       }
-      return rows.length;
+      return { updated: rows.length, batchId };
     });
-    const updated = update.immediate();
-    return { ok: true, updated };
+    const result = update.immediate();
+    return { ok: true, ...result };
   } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "流水核对失败" }; }
 }

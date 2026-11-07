@@ -8,7 +8,7 @@ export type PositionInput = { id?: number; asOf?: string; account: Account; expo
   cost?: number | null; unitCost?: number | null; status: PositionStatus; note?: string };
 type Result = { ok: true } | { ok: false; error: string };
 type Existing = { status: PositionStatus; dca_plan_id: number | null; account: string; symbol: string; exposure: Exposure; fingerprint: string };
-const ROW_SIGNATURE = `SELECT json_array(user_id,id,account,exposure,symbol,shares,cost,status,note,recorded_on,updated_at,dca_plan_id) FROM positions WHERE id=?`;
+const ROW_SIGNATURE = `SELECT json_array(user_id,id,account,exposure,symbol,shares,cost,status,note,recorded_on,updated_at,dca_plan_id,dca_import_batch_id) FROM positions WHERE id=?`;
 
 function duplicateMessage(rows: Array<{ status: string }>): string | null {
   if (!rows.length) return null;

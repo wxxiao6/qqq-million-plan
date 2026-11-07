@@ -70,7 +70,7 @@ export function InvestmentRecords({ positions, names, managers = {} }: { positio
           <td className="whitespace-nowrap px-3 py-4 font-mono text-xs">{row.executionOn ?? row.recordedOn ?? "日期待补充"}{row.tDate ? <span className="mt-1 block text-muted-foreground">T日 {row.tDate}</span> : null}</td>
           <td className="max-w-64 px-3 py-4"><p className="truncate font-medium" title={names[row.symbol] ?? row.symbol}>{names[row.symbol] ?? row.symbol}</p><p className="mt-1 font-mono text-xs text-muted-foreground">{row.symbol} · {row.exposure === "nasdaq" ? "QDII" : row.exposure}</p></td>
           <td className="px-3 py-4">{row.account === "gf_direct" ? managers[row.symbol] ?? "基金公司直销" : accountLabel(row.account)}<p className="mt-1 text-xs text-muted-foreground">{!isPurchaseTransaction(row) ? "持仓录入" : row.dcaPlanId != null || row.orderOrigin === "dca" ? "定投申购" : "手动申购"}</p></td>
-          <td className="px-3 py-4"><span className={`rounded-full px-2.5 py-1 text-xs ${isPurchaseTransaction(row) && row.status === "pending" ? "bg-limit-wash text-limit" : isPurchaseTransaction(row) && row.status === "settled" ? "bg-gain/10 text-gain" : "bg-muted text-muted-foreground"}`}>{isPurchaseTransaction(row) ? statusLabel(row.status) : "持仓快照"}</span></td>
+          <td className="px-3 py-4"><span className={`rounded-full px-2.5 py-1 text-xs ${isPurchaseTransaction(row) && row.status === "pending" ? "bg-limit-wash text-limit" : isPurchaseTransaction(row) && row.status === "settled" ? "bg-gain/10 text-gain" : "bg-muted text-muted-foreground"}`}>{isPurchaseTransaction(row) ? statusLabel(row.status) : "持仓快照"}</span>{row.dcaImportBatchId && row.dcaImportAt ? <p className="mt-2 text-xs text-muted-foreground" title={`批次 ${row.dcaImportBatchId}`}>{row.dcaImportSourceKind === "file" ? "文件导入" : "手动粘贴"} · {new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit" }).format(new Date(row.dcaImportAt))}<br />该批次更新 {row.dcaImportUpdatedCount ?? 0} 笔 · 重复 {row.dcaImportDuplicateCount ?? 0} 笔</p> : null}</td>
           <td className="px-3 py-4">{isPurchaseTransaction(row) ? <><Money value={row.cashDebited}/><p className="mt-1 text-xs text-muted-foreground">手续费 <Money value={row.feeAmount}/></p></> : <><span className="text-xs text-muted-foreground">期初持仓成本</span><p className="mt-1"><Money value={row.cost}/></p></>}</td>
           <td className="px-3 py-4">{row.status === "settled" && row.shares != null ? <>{row.shares.toLocaleString("zh-CN", { maximumFractionDigits: 4 })} 份<p className="mt-1 text-xs text-muted-foreground">成本 <Money value={row.cost}/></p></> : <span className="text-xs text-muted-foreground">{row.status === "pending" ? "确认后计入持仓" : "—"}</span>}</td>
           <td className="px-3 py-4">{isPurchaseTransaction(row) && row.status === "pending" ? <ResolvePendingForm id={row.id} executionOn={row.executionOn} cutoffPeriod={row.cutoffPeriod} /> : row.dcaPlanId != null ? <Link href={`/dca?record=${row.id}`} className="text-copper hover:underline">查看定投记录</Link> : <span className="text-xs text-muted-foreground">—</span>}</td>
@@ -89,6 +89,7 @@ function DcaTransactionImport() {
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
+  const [sourceKind, setSourceKind] = useState<"file" | "paste">("paste");
   const headers = useMemo(() => {
     try { return parseCsv(csv)[0] ?? []; }
     catch { return []; }
@@ -111,7 +112,7 @@ function DcaTransactionImport() {
     if (!preview || "ok" in preview || preview.counts.matched === 0 || !preparedCsv) return;
     setBusy(true); setError(null); setSuccess(null);
     try {
-      const result = await importDcaTransactionCsv(preparedCsv);
+      const result = await importDcaTransactionCsv(preparedCsv, sourceKind);
       if (!result.ok) { setError(result.error); return; }
       setSuccess(`已核对 ${result.updated ?? preview.counts.matched} 笔定投流水，实际扣款、手续费和确认份额已更新。`);
       changeCsv("", true); router.refresh();
@@ -128,12 +129,12 @@ function DcaTransactionImport() {
         <Input aria-label="选择平台流水 CSV 文件" type="file" accept=".csv,text/csv" className="max-w-md" onChange={async (event) => {
           const file = event.currentTarget.files?.[0];
           if (!file) return;
-          try { changeCsv(await file.text()); }
+          try { setSourceKind("file"); changeCsv(await file.text()); }
           catch { setError("无法读取该文件，请确认它是 UTF-8 编码的 CSV。"); }
         }} />
         <a className="text-sm font-medium text-copper hover:underline" href={`data:text/csv;charset=utf-8,${encodeURIComponent(`${DCA_TRANSACTION_CSV_HEADER}\n`)}`} download="定投流水核对模板.csv">下载标准模板</a>
       </div>
-      <Textarea id="dca-transaction-csv" value={csv} onChange={(event) => changeCsv(event.target.value)} rows={4} className="min-h-24 font-mono text-xs" placeholder={'account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\nalipay,016452,2026-11-05,500,1,432.15,2026-11-06,2026-11-07,before_15'} />
+      <Textarea id="dca-transaction-csv" value={csv} onChange={(event) => { setSourceKind("paste"); changeCsv(event.target.value); }} rows={4} className="min-h-24 font-mono text-xs" placeholder={'account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\nalipay,016452,2026-11-05,500,1,432.15,2026-11-06,2026-11-07,before_15'} />
       {headers.length ? <fieldset className="grid gap-3 rounded-xl border border-border p-3">
         <legend className="px-1 text-sm font-medium">核对字段对应列</legend>
         <p className="text-xs leading-relaxed text-muted-foreground">系统根据表头预选了可能的对应列，请逐项核对。每个字段必须对应不同列；确认后才会生成标准流水并进行匹配。</p>

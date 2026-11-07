@@ -322,11 +322,12 @@ export async function previewDcaTransactionCsv(csv: string) {
   return previewDcaTransactions(csv, user.id);
 }
 
-export async function importDcaTransactionCsv(csv: string): Promise<ActionResult & { updated?: number }> {
+export async function importDcaTransactionCsv(csv: string, sourceKind: "file" | "paste" = "paste"): Promise<ActionResult & { updated?: number; batchId?: string }> {
+  if (sourceKind !== "file" && sourceKind !== "paste") return { ok: false, error: "导入来源无效" };
   const user = await requireUser();
   const result = process.env.CLOUDFLARE_RUNTIME === "1"
-    ? await importDcaTransactionsD1(await cloudDatabase(), csv, user.id)
-    : importDcaTransactions(csv, user.id);
+    ? await importDcaTransactionsD1(await cloudDatabase(), csv, user.id, sourceKind)
+    : importDcaTransactions(csv, user.id, sourceKind);
   if (result.ok) {
     if (process.env.CLOUDFLARE_RUNTIME === "1") invalidateViews();
     else touch();
