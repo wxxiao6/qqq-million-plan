@@ -11,9 +11,14 @@ import { AppNav } from "@/components/app-nav";
 
 describe("AppNav", () => {
   it("shows the desktop product destinations and marks the active route", () => {
+    route.pathname = "/";
+    const home = renderToStaticMarkup(<AppNav user={{ email: "user@example.com" }} />);
+    expect(home).toContain('href="/" aria-current="page"');
     route.pathname = "/holdings/manage";
     const html = renderToStaticMarkup(<AppNav user={{ email: "user@example.com" }} />);
     expect(html).toContain('aria-label="主导航"');
+    expect(html).toContain('href="/"');
+    expect(html).toContain("总览");
     expect(html).toContain("额度雷达");
     expect(html).toContain("收益与持仓");
     expect(html).toContain("我的定投");

@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { BriefcaseBusiness, CalendarDays, LogIn, Radar, UserRound } from "lucide-react";
+import { BriefcaseBusiness, CalendarDays, House, LogIn, Radar, UserRound } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { loginHref } from "@/lib/auth-navigation";
 import { AccountMenu } from "@/components/account-menu";
 import { InstallAppButton } from "@/components/pwa";
 
 const MAIN_NAV = [
+  { href: "/", label: "总览", icon: House },
   { href: "/quota", label: "额度雷达", icon: Radar },
   { href: "/holdings/manage", label: "收益与持仓", icon: BriefcaseBusiness },
   { href: "/dca", label: "我的定投", icon: CalendarDays },
@@ -20,7 +21,7 @@ export function AppNav({ user }: { user: { email: string } | null }) {
   return (
     <header className="app-shell sticky top-0 z-20 border-b border-border/80 bg-background/85 backdrop-blur-xl">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-5 py-3.5 sm:gap-5 sm:px-8 lg:px-10">
-        <Link href="/quota" className="brand shrink-0 no-underline">
+        <Link href="/" className="brand shrink-0 no-underline">
           <span className="brand-mark" aria-hidden="true" />
           <span>百万纳指计划</span>
         </Link>

@@ -27,7 +27,7 @@ describe("D1 holdings page read", () => {
       vi.setSystemTime(new Date("2026-10-02T04:00:00Z"));
       const { getDb } = await import("../db");
       const ledger = await import("../ledger");
-      const { listDcaPlans } = await import("../dca");
+      const { listDcaPlans, listDcaExecutionHistory } = await import("../dca");
       const { readHoldingsManagementD1 } = await import("./read-d1");
       const db = getDb();
       db.prepare(`INSERT INTO funds(code,name,manager,fund_type,currency,venue,is_nasdaq,source_url,updated_at) VALUES
@@ -58,6 +58,7 @@ describe("D1 holdings page read", () => {
       expect(result.fundCategories).toMatchObject({ "008986": "gold", "016452": "nasdaq", "007721": "sp500", "999993": "fund" });
       expect(result.managers).toEqual({ ...ledger.listNasdaqHoldingManagers(), "008986": "广发基金" });
       expect(result.plans).toEqual(listDcaPlans());
+      expect(result.records).toEqual(listDcaExecutionHistory().filter((record) => new Set(result.plans.map((plan) => plan.id)).has(record.planId)));
       cloud.close();
     } finally { vi.useRealTimers(); }
   });
