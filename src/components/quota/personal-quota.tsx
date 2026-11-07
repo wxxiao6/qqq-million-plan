@@ -5,6 +5,7 @@ import Link from "next/link";
 
 export function PersonalQuotaEstimate({ value }: { value: PersonalQuota }) {
   const money = (amount: number) => new Intl.NumberFormat("zh-CN", { style: "currency", currency: value.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+  const changeLabels = { reduced: "额度收紧", increased: "额度放宽", paused: "暂停申购", resumed: "恢复申购", status_changed: "申购状态变化", unchanged: "额度无变化", comparison_unavailable: "金额无法比较" };
   return <div className="space-y-1.5 whitespace-nowrap">
     {value.state === "ready" ? <p className={`font-mono text-sm font-semibold tabular-nums ${value.excess ? "text-limit" : "text-foreground"}`}
       title={value.shared ? "与其他份额或渠道共用额度" : undefined}>
@@ -24,6 +25,11 @@ export function PersonalQuotaEstimate({ value }: { value: PersonalQuota }) {
       <summary className="cursor-pointer font-medium text-copper outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring">查看额度池明细（{value.details.length}）</summary>
       <div className="mt-2 space-y-2 rounded-lg border border-border bg-card p-3">
         <p className="text-muted-foreground">{value.shared ? "共用额度范围内各基金与账户的今日金额" : "该基金渠道内各账户的今日金额"}</p>
+        {value.quotaChange ? <div className={`rounded-md px-2 py-1.5 ${["reduced", "paused"].includes(value.quotaChange.kind) ? "bg-limit/10 text-limit" : "bg-muted/50"}`}>
+          <p className="font-medium">本基金/渠道额度变化：{changeLabels[value.quotaChange.kind]}</p>
+          <p className="mt-0.5 text-muted-foreground">{value.quotaChange.previousLimit == null ? "此前未公布金额" : `此前 ${money(value.quotaChange.previousLimit)}`} → {value.quotaChange.currentLimit == null ? "当前无金额额度" : `当前 ${money(value.quotaChange.currentLimit)}`}
+            {value.quotaChange.previousObservedAt ? ` · 上次记录 ${value.quotaChange.previousObservedAt.slice(0, 10)}` : ""}</p>
+        </div> : null}
         {value.plans.length ? <div className="space-y-1 border-t border-border/70 pt-2">
           <p className="font-medium">该额度范围下的进行中计划（不限于今日执行）</p>
           {value.plans.map((plan) => {

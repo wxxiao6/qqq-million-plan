@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { buildPersonalQuota, quotaOrderDay, type PersonalQuotaFund, type QuotaPlan, type QuotaOrder } from "./personal-quota";
 
 const today = "2026-11-04";
-const fund = (code = "A", override: Partial<PersonalQuotaFund> = {}): PersonalQuotaFund => ({ code, name: code, currency: "CNY",
+const fund = (code = "A", override: Partial<PersonalQuotaFund> = {}): PersonalQuotaFund => ({ code, name: code, currency: "CNY", shareClass: "A",
   directStatus: "verified", agencyStatus: "verified", directTradeStatus: "limited", agencyTradeStatus: "limited",
   directDailyLimit: 100, agencyDailyLimit: 100, directLimitScope: null, agencyLimitScope: null,
   directQuoteSourceUrl: "https://official.test/notice", agencyQuoteSourceUrl: "https://official.test/notice",
@@ -95,5 +95,13 @@ describe("personal daily quota", () => {
     const result = estimate([plan(), plan({ id: 2, symbol: "C", account: "jd" })], [], funds);
     expect(result["A:agency"]).toMatchObject({ pressure: "paused", pausedScope: "pool", pauseIsShared: true, affectedPlanCount: 2 });
     expect(result["C:agency"]).toMatchObject({ pressure: "paused", pausedScope: "pool", pauseIsShared: true, affectedPlanCount: 2 });
+  });
+  it("does not claim an unchanged amount when either limited value is missing", () => {
+    const row = buildPersonalQuota([fund()], [plan()], [], today, [{ code: "A", shareClass: "A", channel: "agency", previousStatus: "limited", previousLimit: null, previousEffectiveOn: "2026-11-03", previousObservedAt: "2026-11-03T01:00:00Z" }])["A:agency"];
+    expect(row.quotaChange).toMatchObject({ kind: "comparison_unavailable", previousLimit: null, currentLimit: 100 });
+  });
+  it("does not apply a history row from another share class", () => {
+    const row = buildPersonalQuota([fund()], [plan()], [], today, [{ code: "A", shareClass: "C", channel: "agency", previousStatus: "limited", previousLimit: 50, previousEffectiveOn: "2026-11-03", previousObservedAt: "2026-11-03T01:00:00Z" }])["A:agency"];
+    expect(row.quotaChange).toBeNull();
   });
 });

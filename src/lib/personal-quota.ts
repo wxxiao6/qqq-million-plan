@@ -4,7 +4,7 @@ import { decimal, roundMoney, sumMoney } from "./decimal";
 import type { QuotaSummaryRow } from "./nasdaq-quota-summary";
 import { isQuotaCurrent } from "./nasdaq-quota-summary";
 
-export type PersonalQuotaFund = QuotaSummaryRow & { currency: string; name: string };
+export type PersonalQuotaFund = QuotaSummaryRow & { currency: string; name: string; shareClass: string };
 export type QuotaPlan = {
   id: number; symbol: string; currency: string; channel: "direct" | "agency";
   account: string | null; amount: number; frequency: DcaFrequency; weekday: number | null;
@@ -17,6 +17,7 @@ export type QuotaOrder = {
   executionOn: string; tDate: string | null; cutoff: "before_15" | "after_15" | null;
   cash: number; status: "pending" | "settled" | "failed" | "cancelled";
 };
+export type QuotaHistory = { code: string; shareClass: string; channel: "direct" | "agency"; previousStatus: "open" | "limited" | "paused" | null; previousLimit: number | null; previousEffectiveOn: string | null; previousObservedAt: string | null };
 export type PersonalQuota = {
   ownPlanCount: number; shared: boolean; currency: string;
   state: "ready" | "paused" | "unknown";
@@ -25,6 +26,7 @@ export type PersonalQuota = {
   pausedScope: "pool" | "member" | null;
   pauseIsShared: boolean;
   affectedPlanCount: number; plannedAmount: number;
+  quotaChange: { kind: "reduced" | "increased" | "paused" | "resumed" | "status_changed" | "unchanged" | "comparison_unavailable"; previousLimit: number | null; currentLimit: number | null; previousStatus: "open" | "limited" | "paused" | null; currentStatus: "open" | "limited" | "paused" | null; previousObservedAt: string | null } | null;
   details: { symbol: string; name: string; account: string | null; recorded: number; scheduled: number }[];
   plans: { id: number; symbol: string; name: string | null; channel: "direct" | "agency"; account: string | null; amount: number; frequency: DcaFrequency; weekday: number | null; monthDay: number | null; nextDebitDate: string | null }[];
 };
@@ -37,7 +39,7 @@ export function quotaOrderDay(date: string, cutoff: QuotaPlan["cutoff"] | null) 
 }
 
 /** Read-only estimate. Never multiply an investor's quota by their account count. */
-export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[], orders: QuotaOrder[], today: string): Record<string, PersonalQuota> {
+export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[], orders: QuotaOrder[], today: string, history: QuotaHistory[] = []): Record<string, PersonalQuota> {
   const nodes = funds.flatMap((fund) => (["direct", "agency"] as const).map((channel) => ({ fund, channel, key: `${fund.code}:${channel}` })));
   const parent = nodes.map((_, i) => i);
   const root = (i: number): number => parent[i] === i ? i : (parent[i] = root(parent[i]));
@@ -111,6 +113,18 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     const poolPaused = members.every(({ fund, channel }) => isQuotaCurrent(fund, channel, today) &&
       (channel === "direct" ? fund.directTradeStatus : fund.agencyTradeStatus) === "paused");
     const pressure = state === "paused" ? "paused" : state === "unknown" ? "unknown" : balance != null && balance < 0 ? "over_limit" : "none";
+    const currentLimit = node.channel === "direct" ? node.fund.directDailyLimit : node.fund.agencyDailyLimit;
+    const currentStatus = node.channel === "direct" ? node.fund.directTradeStatus : node.fund.agencyTradeStatus;
+    const previous = history.find((item) => item.code === node.fund.code && item.shareClass === node.fund.shareClass && item.channel === node.channel);
+    const quotaChange = fresh && previous?.previousStatus && previous.previousObservedAt ? {
+      kind: currentStatus === "paused" && previous.previousStatus !== "paused" ? "paused" as const :
+        previous.previousStatus === "paused" && currentStatus !== "paused" ? "resumed" as const :
+        currentStatus !== previous.previousStatus ? "status_changed" as const :
+        currentStatus === "limited" && ((previous.previousLimit == null) !== (currentLimit == null)) ? "comparison_unavailable" as const :
+        currentStatus === "limited" && previous.previousLimit != null && currentLimit != null && currentLimit < previous.previousLimit ? "reduced" as const :
+        currentStatus === "limited" && previous.previousLimit != null && currentLimit != null && currentLimit > previous.previousLimit ? "increased" as const : "unchanged" as const,
+      previousLimit: previous.previousLimit, currentLimit, previousStatus: previous.previousStatus, currentStatus, previousObservedAt: previous.previousObservedAt,
+    } : null;
     result[node.key] = { ownPlanCount: poolPlans.filter((plan) => plan.symbol === node.fund.code && plan.channel === node.channel).length,
       shared: members.length > 1, currency: node.fund.currency, state: poolPaused ? "paused" : state, remaining: balance == null ? null : Math.max(0, balance),
       excess: balance != null && balance < 0 ? -balance : 0, recorded, scheduled, details: [...details.values()],
@@ -119,6 +133,7 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
       pauseIsShared: poolPaused && members.length > 1,
       affectedPlanCount: poolPaused ? poolPlans.length : pressure === "paused" ? poolPlans.filter((plan) => plan.symbol === node.fund.code && plan.channel === node.channel).length : pressure === "none" ? 0 : poolPlans.length,
       plannedAmount: scheduled,
+      quotaChange,
       plans: poolPlans.map((plan) => ({ id: plan.id, symbol: plan.symbol, name: plan.name ?? funds.find((fund) => fund.code === plan.symbol)?.name ?? null,
         channel: plan.channel, account: plan.account, amount: plan.amount, frequency: plan.frequency, weekday: plan.weekday,
         monthDay: plan.monthDay, nextDebitDate: plan.nextDebitDate ?? null })) };

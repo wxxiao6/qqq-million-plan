@@ -21,6 +21,14 @@ export async function readPersonalQuota(db: ReconcileD1, userId: string, funds: 
     db.prepare(`SELECT dca_plan_id AS planId,COALESCE(execution_on,recorded_on) AS date
       FROM positions WHERE user_id=? AND dca_plan_id IS NOT NULL AND status IN ('pending','settled')
       AND COALESCE(execution_on,recorded_on) IS NOT NULL ORDER BY dca_plan_id,date`).bind(userId),
+    db.prepare(`SELECT q.code, q.share_class AS shareClass, q.channel_kind AS channel, previous.status AS previousStatus,
+      previous.daily_limit AS previousLimit, previous.effective_on AS previousEffectiveOn, previous.observed_at AS previousObservedAt
+      FROM quota_current q JOIN nasdaq_funds f ON f.code=q.code AND f.share_class=q.share_class
+      JOIN quota_observations previous ON previous.id=(
+        SELECT old.id FROM quota_observations old
+        WHERE old.code=q.code AND old.share_class=q.share_class AND old.channel_kind=q.channel_kind AND old.observed_at<q.observed_at
+        ORDER BY old.observed_at DESC, old.id DESC LIMIT 1
+      ) WHERE q.effective_on=? ORDER BY q.code,q.channel_kind`).bind(today),
   ]);
   const orders = (results[1].results as (Omit<QuotaOrder, "cash"> & { cash_debited: number | null; cost: number; fee_amount: number })[])
     .map((row) => ({ ...row, cash: row.cash_debited ?? sumMoney([row.cost, row.fee_amount]) }));
@@ -32,5 +40,5 @@ export async function readPersonalQuota(db: ReconcileD1, userId: string, funds: 
     frequency: plan.frequency, startDate: plan.startDate, weekday: plan.weekday, monthDay: plan.monthDay,
     recordedDates: recordedDates.get(plan.id) ?? [], accountedThrough: plan.importedThrough,
   }) }));
-  return buildPersonalQuota(funds, plans, orders, today);
+  return buildPersonalQuota(funds, plans, orders, today, results[3].results as import("@/lib/personal-quota").QuotaHistory[]);
 }
