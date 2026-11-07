@@ -52,7 +52,7 @@ describe("personal daily quota", () => {
     const funds = [fund("A", { agencyLimitScope: "combined", directLimitScope: "combined" }), fund("C", { agencyLimitScope: "combined", directLimitScope: "combined" })];
     const plans = [plan(), plan({ id: 2, symbol: "C", account: "jd", amount: 30 }), plan({ id: 3, channel: "direct", account: "gf_direct", amount: 10 })];
     const result = estimate(plans, [order({ cash: 15, symbol: "C" })], funds);
-    for (const row of Object.values(result)) expect(row).toMatchObject({ shared: true, remaining: 25, scheduled: 60, recorded: 15 });
+    for (const row of Object.values(result)) expect(row).toMatchObject({ shared: true, remaining: 25, scheduled: 60, recorded: 15, pressure: "none", affectedPlanCount: 0 });
     expect(result["C:direct"].ownPlanCount).toBe(0);
     expect(result["A:agency"].details).toHaveLength(4);
   });
@@ -64,8 +64,8 @@ describe("personal daily quota", () => {
   });
   it("does decimal subtraction and reports excess without a negative remaining amount", () => {
     expect(estimate([plan({ amount: 0.2 })], [order({ cash: 0.1 })], [fund("A", { agencyDailyLimit: 0.3 })])["A:agency"])
-      .toMatchObject({ remaining: 0, excess: 0 });
-    expect(estimate([plan({ amount: 110 })])["A:agency"]).toMatchObject({ remaining: 0, excess: 10 });
+      .toMatchObject({ remaining: 0, excess: 0, pressure: "none", affectedPlanCount: 0 });
+    expect(estimate([plan({ amount: 110 })])["A:agency"]).toMatchObject({ remaining: 0, excess: 10, pressure: "over_limit", affectedPlanCount: 1, plannedAmount: 110 });
   });
   it("does not invent a numeric balance for paused/unverified/unlimited/unknown-account rows", () => {
     for (const override of [{ agencyTradeStatus: "paused" }, { agencyStatus: "unverified" }, { agencyTradeStatus: "open" }, { agencyDailyLimit: null }] as Partial<PersonalQuotaFund>[]) {
@@ -76,5 +76,24 @@ describe("personal daily quota", () => {
     for (const account of [null, "other", "gf_direct"]) {
       expect(estimate([plan({ account })])["A:agency"]).toMatchObject({ state: "unknown", remaining: null });
     }
+  });
+  it("marks paused and unknown pools for review without claiming an external debit failed", () => {
+    expect(estimate([plan()], [], [fund("A", { agencyTradeStatus: "paused" })])["A:agency"])
+      .toMatchObject({ state: "paused", pressure: "paused", pausedScope: "pool", pauseIsShared: false, affectedPlanCount: 1 });
+    expect(estimate([plan()], [], [fund("A", { agencyQuoteEffectiveOn: "2026-11-03" })])["A:agency"])
+      .toMatchObject({ state: "unknown", pressure: "unknown", affectedPlanCount: 1 });
+  });
+  it("does not call a shared pool paused when only one member fund is paused", () => {
+    const funds = [fund("A", { agencyLimitScope: "combined" }), fund("C", { agencyLimitScope: "combined", agencyTradeStatus: "paused" })];
+    const plans = [plan(), plan({ id: 2, symbol: "C", account: "jd", amount: 30 })];
+    const result = estimate(plans, [], funds);
+    expect(result["C:agency"]).toMatchObject({ state: "paused", pressure: "paused", pausedScope: "member", affectedPlanCount: 1 });
+    expect(result["A:agency"]).toMatchObject({ state: "ready", pressure: "none", affectedPlanCount: 0 });
+  });
+  it("marks pool-wide pause explicitly only when every current member is paused", () => {
+    const funds = [fund("A", { agencyLimitScope: "combined", agencyTradeStatus: "paused" }), fund("C", { agencyLimitScope: "combined", agencyTradeStatus: "paused" })];
+    const result = estimate([plan(), plan({ id: 2, symbol: "C", account: "jd" })], [], funds);
+    expect(result["A:agency"]).toMatchObject({ pressure: "paused", pausedScope: "pool", pauseIsShared: true, affectedPlanCount: 2 });
+    expect(result["C:agency"]).toMatchObject({ pressure: "paused", pausedScope: "pool", pauseIsShared: true, affectedPlanCount: 2 });
   });
 });

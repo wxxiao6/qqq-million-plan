@@ -7,7 +7,7 @@ describe("额度雷达个人额度明细", () => {
   it("展示预计超额与共享额度池里的基金账户安排", () => {
     const value: PersonalQuota = {
       ownPlanCount: 2, shared: true, currency: "CNY", state: "ready", remaining: 0, excess: 30,
-      recorded: 20, scheduled: 110,
+      recorded: 20, scheduled: 110, pressure: "over_limit", pausedScope: null, pauseIsShared: false, affectedPlanCount: 2, plannedAmount: 110,
       plans: [{ id: 1, symbol: "012920", name: "华夏纳指", channel: "agency", account: "jd", amount: 30, frequency: "weekly", weekday: 1, monthDay: null, nextDebitDate: "2026-11-09" }],
       details: [
         { symbol: "016452", name: "南方纳指", account: "alipay", recorded: 20, scheduled: 80 },
@@ -16,6 +16,8 @@ describe("额度雷达个人额度明细", () => {
     };
     const html = renderToStaticMarkup(<PersonalQuotaEstimate value={value} />);
     expect(html).toContain("今日预计超额");
+    expect(html).toContain("该额度池今日预计超出");
+    expect(html).toContain("不会自动暂停外部平台扣款");
     expect(html).toContain("查看额度池明细（2）");
     expect(html).toContain("支付宝");
     expect(html).toContain("京东");
@@ -28,7 +30,7 @@ describe("额度雷达个人额度明细", () => {
   it("独占额度行不会误称共享额度", () => {
     const value: PersonalQuota = {
       ownPlanCount: 1, shared: false, currency: "CNY", state: "ready", remaining: 80, excess: 0,
-      recorded: 0, scheduled: 20,
+      recorded: 0, scheduled: 20, pressure: "none", pausedScope: null, pauseIsShared: false, affectedPlanCount: 0, plannedAmount: 20,
       plans: [],
       details: [{ symbol: "016452", name: "南方纳指", account: "alipay", recorded: 0, scheduled: 20 }],
     };
