@@ -35,6 +35,7 @@ describe("定投流水批量核对", () => {
         expect("ok" in localPreview).toBe(false);
         if ("ok" in localPreview) return;
         expect(localPreview.counts).toMatchObject({ matched: 1, duplicate: 0, conflict: 0, unmatched: 0, error: 0 });
+        expect(localPreview.rows[0]).toMatchObject({ result: "matched", oldCost: 10, input: { cash: 12, fee: 1 } });
         expect(await previewDcaTransactionsD1(binding(cloud), csv, "owner")).toEqual(localPreview);
         const localImport = importDcaTransactions(csv, "owner", "file");
         const d1Import = await importDcaTransactionsD1(binding(cloud), csv, "owner", "file");

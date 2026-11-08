@@ -7,8 +7,8 @@ import { accountLabel } from "@/components/labels";
 import { Money } from "@/components/money";
 import { ResolvePendingForm } from "@/components/holdings/pending-forms";
 import { Card } from "@/components/ui/card";
-import { sumMoney } from "@/lib/decimal";
-import { formatMoney } from "@/lib/format";
+import { decimal, sumMoney } from "@/lib/decimal";
+import { formatMoney, formatSignedMoney } from "@/lib/format";
 import { parseCsv } from "@/lib/csv";
 import { appendDcaTransactionCsv, DCA_TRANSACTION_FIELDS, DCA_TRANSACTION_FIELD_LABELS, dcaCsvHeadersSignature, forgetDcaCsvColumnMapping, isCompleteDcaCsvColumnMapping, loadDcaCsvColumnMapping, mapDcaTransactionCsv, saveDcaCsvColumnMapping, suggestDcaCsvColumnMapping, type DcaCsvColumnMapping } from "@/lib/dca-csv-mapping";
 import { importDcaTransactionCsv, previewDcaTransactionCsv } from "@/server/ledger/actions";
@@ -65,6 +65,12 @@ export function summarizeInvestmentTransactions(rows: PositionDetail[]) {
     pending: sumMoney(transactions.filter((row) => row.status === "pending").map((row) => row.cashDebited)),
     confirmed: sumMoney(transactions.filter((row) => row.status === "settled").map((row) => row.cashDebited)),
   };
+}
+
+export function dcaImportCostComparison(row: DcaTransactionPreview["rows"][number]) {
+  if (row.result !== "matched" || !row.input || row.oldCost == null) return null;
+  const actualCost = decimal(row.input.cash).minus(row.input.fee).toNumber();
+  return { plannedCost: row.oldCost, actualCost, difference: decimal(actualCost).minus(row.oldCost).toNumber() };
 }
 
 function statusLabel(status: PositionDetail["status"]) {
@@ -256,9 +262,10 @@ function DcaTransactionImport() {
       {preview && "ok" in preview && !preview.ok ? <p role="alert" className="text-sm text-destructive">{preview.error}</p> : null}
       {validPreview ? <section className="grid gap-2 rounded-xl border p-3 text-sm">
         <p className="font-medium">共 {validPreview.counts.total} 行：唯一匹配 {validPreview.counts.matched}，重复跳过 {validPreview.counts.duplicate}，需人工核查 {validPreview.counts.conflict}，无对应定投 {validPreview.counts.unmatched}，格式错误 {validPreview.counts.error}。</p>
-        <div className="max-h-72 overflow-auto rounded-lg border"><table className="w-full min-w-[820px] text-left text-xs">
-          <thead className="sticky top-0 bg-muted"><tr>{["行", "平台", "基金", "申购日", "实际扣款", "确认份额", "核对结果"].map((item) => <th key={item} className="px-2 py-2 font-medium">{item}</th>)}</tr></thead>
-          <tbody>{validPreview.rows.map((row) => <tr key={row.line} className="border-t align-top"><td className="px-2 py-2">{row.line}</td><td className="px-2 py-2">{row.input ? accountLabel(row.input.account) : "—"}</td><td className="px-2 py-2 font-mono">{row.input?.symbol ?? "—"}</td><td className="px-2 py-2 font-mono">{row.input?.executionOn ?? "—"}</td><td className="px-2 py-2">{row.input ? formatMoney(row.input.cash) : "—"}</td><td className="px-2 py-2">{row.input?.shares.toLocaleString("zh-CN", { maximumFractionDigits: 4 }) ?? "—"}</td><td className={`px-2 py-2 ${row.result === "conflict" || row.result === "error" ? "text-destructive" : row.result === "matched" ? "text-emerald-700" : "text-muted-foreground"}`}><span className="font-medium">{row.result === "matched" ? "可核对" : row.result === "duplicate" ? "重复" : row.result === "conflict" ? "冲突" : row.result === "unmatched" ? "未匹配" : "格式错误"}</span><p className="mt-0.5">{row.message}</p></td></tr>)}</tbody>
+        <p className="text-xs text-muted-foreground">唯一匹配行会并列显示原计划成本与实际净申购成本（扣款减手续费）；差额只用于核对，点击确认后才更新账本。</p>
+        <div className="max-h-72 overflow-auto rounded-lg border"><table className="w-full min-w-[980px] text-left text-xs">
+          <thead className="sticky top-0 bg-muted"><tr>{["行", "平台", "基金", "申购日", "实际扣款", "计划 / 实际成本差额", "确认份额", "核对结果"].map((item) => <th key={item} className="px-2 py-2 font-medium">{item}</th>)}</tr></thead>
+          <tbody>{validPreview.rows.map((row) => { const comparison = dcaImportCostComparison(row); return <tr key={row.line} className="border-t align-top"><td className="px-2 py-2">{row.line}</td><td className="px-2 py-2">{row.input ? accountLabel(row.input.account) : "—"}</td><td className="px-2 py-2 font-mono">{row.input?.symbol ?? "—"}</td><td className="px-2 py-2 font-mono">{row.input?.executionOn ?? "—"}</td><td className="px-2 py-2">{row.input ? formatMoney(row.input.cash) : "—"}{row.input ? <p className="mt-1 text-muted-foreground">手续费 {formatMoney(row.input.fee)}</p> : null}</td><td className="px-2 py-2">{comparison ? <><p>原计划 <strong>{formatMoney(comparison.plannedCost)}</strong></p><p className="mt-1">实际净成本 {formatMoney(comparison.actualCost)}</p><p className={`mt-1 font-medium ${comparison.difference === 0 ? "text-muted-foreground" : "text-limit"}`}>差额 {formatSignedMoney(comparison.difference)}</p></> : "—"}</td><td className="px-2 py-2">{row.input?.shares.toLocaleString("zh-CN", { maximumFractionDigits: 4 }) ?? "—"}</td><td className={`px-2 py-2 ${row.result === "conflict" || row.result === "error" ? "text-destructive" : row.result === "matched" ? "text-emerald-700" : "text-muted-foreground"}`}><span className="font-medium">{row.result === "matched" ? "可核对" : row.result === "duplicate" ? "重复" : row.result === "conflict" ? "冲突" : row.result === "unmatched" ? "未匹配" : "格式错误"}</span><p className="mt-0.5">{row.message}</p></td></tr>; })}</tbody>
         </table></div>
       </section> : null}
     </div>

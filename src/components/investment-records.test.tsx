@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { InvestmentRecords, investmentRecordFilterUrl, isPurchaseTransaction, readInvestmentRecordFilters, summarizeInvestmentTransactions } from "./investment-records";
+import { dcaImportCostComparison, InvestmentRecords, investmentRecordFilterUrl, isPurchaseTransaction, readInvestmentRecordFilters, summarizeInvestmentTransactions } from "./investment-records";
 import type { PositionDetail } from "@/server/ledger";
 
 vi.mock("next/link", () => ({ default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props}>{children}</a> }));
@@ -27,6 +27,16 @@ describe("投资记录页", () => {
   it("忽略未知状态并移除全部默认筛选", () => {
     expect(readInvestmentRecordFilters("?status=unknown&account=&month=all")).toEqual({ status: "all", account: "all", month: "all", importBatch: null });
     expect(investmentRecordFilterUrl({ status: "all", account: "all", month: "all", importBatch: null }, "?status=pending")).toBe("/records");
+  });
+
+  it("按净申购成本计算预览差额，不把手续费误算成投资成本", () => {
+    const matched = { result: "matched", oldCost: 10, input: { cash: 12, fee: 1 } } as Parameters<typeof dcaImportCostComparison>[0];
+    expect(dcaImportCostComparison(matched)).toEqual({ plannedCost: 10, actualCost: 11, difference: 1 });
+    expect(dcaImportCostComparison({ ...matched, oldCost: 12 })).toEqual({ plannedCost: 12, actualCost: 11, difference: -1 });
+    expect(dcaImportCostComparison({ ...matched, input: { ...matched.input!, cash: 11, fee: 1 } })).toEqual({ plannedCost: 10, actualCost: 10, difference: 0 });
+    expect(dcaImportCostComparison({ ...matched, result: "conflict" })).toBeNull();
+    expect(dcaImportCostComparison({ ...matched, input: null })).toBeNull();
+    expect(dcaImportCostComparison({ ...matched, oldCost: undefined })).toBeNull();
   });
 
   it("按平台、月份和状态提供可理解的账本字段", () => {
