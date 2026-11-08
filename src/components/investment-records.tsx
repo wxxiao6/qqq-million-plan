@@ -22,9 +22,11 @@ import type { PositionDetail } from "@/server/ledger";
 import type { DcaImportBatchSummary } from "@/server/ledger/import-batches";
 
 type StatusFilter = "all" | PositionDetail["status"];
+type ImportAccount = PositionDetail["account"];
 type RecordFilters = { status: StatusFilter; account: string; month: string; importBatch: string | null };
 type CsvPreviewState = DcaTransactionPreview | { ok: false; error: string };
 const DCA_TRANSACTION_CSV_HEADER = DCA_TRANSACTION_FIELDS.join(",");
+const IMPORT_ACCOUNTS: ImportAccount[] = ["alipay", "jd", "cmb", "gf_direct", "other"];
 const DEFAULT_RECORD_FILTERS: RecordFilters = { status: "all", account: "all", month: "all", importBatch: null };
 
 export function readInvestmentRecordFilters(search: string): RecordFilters {
@@ -131,6 +133,7 @@ function DcaTransactionImport() {
   const [busy, setBusy] = useState(false);
   const [success, setSuccess] = useState<string | null>(null);
   const [sourceKind, setSourceKind] = useState<"file" | "paste">("paste");
+  const [fileAccount, setFileAccount] = useState<ImportAccount | null>(null);
   const [rememberMapping, setRememberMapping] = useState(false);
   const [mappingNotice, setMappingNotice] = useState<string | null>(null);
   const headers = useMemo(() => {
@@ -153,7 +156,7 @@ function DcaTransactionImport() {
     setBusy(true); setError(null); setSuccess(null);
     let batch = stagedCsv;
     if (csv.trim()) {
-      const mapped = mapDcaTransactionCsv(csv, mapping);
+      const mapped = mapDcaTransactionCsv(csv, mapping, sourceKind === "file" ? fileAccount ?? undefined : undefined);
       if (!mapped.ok) { setError(mapped.error); setBusy(false); return; }
       const combined = appendDcaTransactionCsv(batch, mapped.csv);
       if (!combined.ok) { setError(combined.error); setBusy(false); return; }
@@ -166,7 +169,7 @@ function DcaTransactionImport() {
     finally { setBusy(false); }
   }
   function stageCurrentFile() {
-    const mapped = mapDcaTransactionCsv(csv, mapping);
+    const mapped = mapDcaTransactionCsv(csv, mapping, fileAccount ?? undefined);
     if (!mapped.ok) { setError(mapped.error); return; }
     const combined = appendDcaTransactionCsv(stagedCsv, mapped.csv);
     if (!combined.ok) { setError(combined.error); return; }
@@ -199,20 +202,21 @@ function DcaTransactionImport() {
           const file = event.currentTarget.files?.[0];
           if (!file) return;
           const input = event.currentTarget;
-          try { setSourceKind("file"); changeCsv(await file.text()); input.value = ""; }
+          try { setSourceKind("file"); setFileAccount(null); changeCsv(await file.text()); input.value = ""; }
           catch { setError("无法读取该文件，请确认它是 UTF-8 编码的 CSV。"); }
         }} />
         <a className="text-sm font-medium text-copper hover:underline" href={`data:text/csv;charset=utf-8,${encodeURIComponent(`${DCA_TRANSACTION_CSV_HEADER}\n`)}`} download="定投流水核对模板.csv">下载标准模板</a>
       </div>
       {stagedRows > 0 ? <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-lg bg-muted/60 px-3 py-2 text-sm"><span>本次已加入 {stagedRows} 笔流水；只保存在当前页面，尚未导入。</span><Button type="button" size="sm" variant="outline" onClick={clearStagedFiles}>清空本次批次</Button></div> : null}
-      <Textarea id="dca-transaction-csv" value={csv} disabled={stagedRows > 0} onChange={(event) => { setSourceKind("paste"); changeCsv(event.target.value); }} rows={4} className="min-h-24 font-mono text-xs" placeholder={stagedRows ? "清空本次批次后可粘贴流水" : 'account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\nalipay,016452,2026-11-05,500,1,432.15,2026-11-06,2026-11-07,before_15'} />
+      <Textarea id="dca-transaction-csv" value={csv} disabled={stagedRows > 0} onChange={(event) => { setSourceKind("paste"); setFileAccount(null); changeCsv(event.target.value); }} rows={4} className="min-h-24 font-mono text-xs" placeholder={stagedRows ? "清空本次批次后可粘贴流水" : 'account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\nalipay,016452,2026-11-05,500,1,432.15,2026-11-06,2026-11-07,before_15'} />
+      {sourceKind === "file" && csv.trim() ? <label className="grid max-w-sm gap-1.5 text-xs text-muted-foreground">购买账户识别方式<select aria-label="购买账户识别方式" value={fileAccount ?? "column"} onChange={(event) => { setFileAccount(event.target.value === "column" ? null : event.target.value as ImportAccount); setPreparedCsv(null); setPreview(null); }} className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground"><option value="column">从本文件账户列读取</option>{IMPORT_ACCOUNTS.map((value) => <option key={value} value={value}>本文件全部属于：{accountLabel(value)}</option>)}</select><span>当一个文件只包含一个购买账户，而导出文件没有账户代码列时，可在此指定。</span></label> : null}
       {headers.length ? <fieldset className="grid gap-3 rounded-xl border border-border p-3">
         <legend className="px-1 text-sm font-medium">核对字段对应列</legend>
         <p className="text-xs leading-relaxed text-muted-foreground">系统根据表头预选了可能的对应列，请逐项核对。每个字段必须对应不同列；确认后才会生成标准流水并进行匹配。</p>
         <div className="grid gap-3 sm:grid-cols-3">
           {DCA_TRANSACTION_FIELDS.map((field) => <label key={field} className="grid gap-1.5 text-xs text-muted-foreground">
             {DCA_TRANSACTION_FIELD_LABELS[field]}
-            <select aria-label={`${DCA_TRANSACTION_FIELD_LABELS[field]}对应列`} value={mapping[field] == null ? "" : String(mapping[field])}
+            <select aria-label={`${DCA_TRANSACTION_FIELD_LABELS[field]}对应列`} disabled={field === "account" && sourceKind === "file" && fileAccount != null} value={field === "account" && sourceKind === "file" && fileAccount != null ? "override" : mapping[field] == null ? "" : String(mapping[field])}
               onChange={(event) => {
                 const nextOverrides = { ...columnOverrides, [field]: event.target.value === "" ? undefined : Number(event.target.value) };
                 setColumnOverrides(nextOverrides); setPreparedCsv(null); setPreview(null);
@@ -222,6 +226,7 @@ function DcaTransactionImport() {
               }}
               className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground">
               <option value="">选择一列</option>
+              {field === "account" && sourceKind === "file" && fileAccount != null ? <option value="override">由文件账户设置填写</option> : null}
               {headers.map((header, index) => <option key={index} value={index}>第 {index + 1} 列：{header || "空列名"}</option>)}
             </select>
           </label>)}
@@ -244,7 +249,7 @@ function DcaTransactionImport() {
       {error ? <FormError error={error} /> : null}
       {success ? <p role="status" className="rounded-lg bg-gain/10 px-3 py-2 text-sm text-gain">{success}</p> : null}
       <div className="flex flex-wrap gap-2">
-        {sourceKind === "file" && csv.trim() ? <Button type="button" variant="outline" size="sm" disabled={busy || !isCompleteDcaCsvColumnMapping(headers, mapping)} onClick={stageCurrentFile}>加入本次批次</Button> : null}
+        {sourceKind === "file" && csv.trim() ? <Button type="button" variant="outline" size="sm" disabled={busy || !isCompleteDcaCsvColumnMapping(headers, mapping, fileAccount != null)} onClick={stageCurrentFile}>加入本次批次</Button> : null}
         <Button type="button" variant="outline" size="sm" disabled={busy || (!csv.trim() && !stagedCsv)} onClick={() => void previewFile()}>{busy ? "处理中…" : stagedRows ? `预览全部批次（${stagedRows}${csv.trim() ? " + 当前文件" : ""} 笔）` : "检查列并预览"}</Button>
         {validPreview?.counts.matched ? <Button type="button" size="sm" disabled={busy} onClick={() => void applyMatches()}>{busy ? "核对中…" : `确认核对 ${validPreview.counts.matched} 笔`}</Button> : null}
       </div>

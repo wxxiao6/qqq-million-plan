@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { parseCsv } from "@/lib/csv";
-import { appendDcaTransactionCsv, DCA_TRANSACTION_FIELDS, forgetDcaCsvColumnMapping, loadDcaCsvColumnMapping, mapDcaTransactionCsv, saveDcaCsvColumnMapping, suggestDcaCsvColumnMapping } from "./dca-csv-mapping";
+import { appendDcaTransactionCsv, DCA_TRANSACTION_FIELDS, forgetDcaCsvColumnMapping, isCompleteDcaCsvColumnMapping, loadDcaCsvColumnMapping, mapDcaTransactionCsv, saveDcaCsvColumnMapping, suggestDcaCsvColumnMapping } from "./dca-csv-mapping";
 
 describe("定投流水 CSV 列映射", () => {
   it("识别常见中文表头并保留 BOM 文件的首列", () => {
@@ -72,5 +72,22 @@ describe("定投流水 CSV 列映射", () => {
     expect(combined.ok).toBe(true);
     if (!combined.ok) return;
     expect(parseCsv(combined.csv)[1][8]).toBe('before, "15"\nreview');
+  });
+
+  it("允许为不含账户列的单账户文件指定购买平台账户", () => {
+    const csv = "基金代码,申购日期,扣款金额,手续费,确认份额,T日,确认日期,受理时段\n016452,2026-11-05,500,1,432.15,2026-11-06,2026-11-07,before_15";
+    const mapping = { symbol: 0, execution_on: 1, cash_debited: 2, fee_amount: 3, shares: 4, t_date: 5, confirmed_on: 6, cutoff_period: 7 };
+    expect(isCompleteDcaCsvColumnMapping(parseCsv(csv)[0], mapping, true)).toBe(true);
+    const mapped = mapDcaTransactionCsv(csv, mapping, "jd");
+    expect(mapped.ok).toBe(true);
+    if (mapped.ok) expect(parseCsv(mapped.csv)[1].slice(0, 3)).toEqual(["jd", "016452", "2026-11-05"]);
+    expect(mapDcaTransactionCsv(csv, mapping)).toMatchObject({ ok: false, error: "请为每个必需字段选择对应列" });
+  });
+
+  it("混合账户文件继续按行保留各自购买账户", () => {
+    const csv = "account,symbol,execution_on,cash_debited,fee_amount,shares,t_date,confirmed_on,cutoff_period\nalipay,016452,2026-11-05,500,1,432.15,2026-11-06,2026-11-07,before_15\njd,019547,2026-11-06,300,0.6,250.25,2026-11-07,2026-11-10,after_15";
+    const mapped = mapDcaTransactionCsv(csv, Object.fromEntries(DCA_TRANSACTION_FIELDS.map((field, index) => [field, index])));
+    expect(mapped.ok).toBe(true);
+    if (mapped.ok) expect(parseCsv(mapped.csv).slice(1).map((row) => row[0])).toEqual(["alipay", "jd"]);
   });
 });

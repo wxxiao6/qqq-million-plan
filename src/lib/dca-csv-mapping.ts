@@ -1,4 +1,5 @@
 import { parseCsv } from "@/lib/csv";
+import type { Account } from "@/server/ledger";
 
 export const DCA_TRANSACTION_FIELDS = [
   "account", "symbol", "execution_on", "cash_debited", "fee_amount", "shares", "t_date", "confirmed_on", "cutoff_period",
@@ -40,8 +41,9 @@ export function dcaCsvHeadersSignature(headers: string[]) {
   return JSON.stringify(headers.map(headerKey));
 }
 
-export function isCompleteDcaCsvColumnMapping(headers: string[], mapping: DcaCsvColumnMapping) {
-  const indexes = DCA_TRANSACTION_FIELDS.map((field) => mapping[field]);
+export function isCompleteDcaCsvColumnMapping(headers: string[], mapping: DcaCsvColumnMapping, accountProvided = false) {
+  const fields = DCA_TRANSACTION_FIELDS.filter((field) => !(accountProvided && field === "account"));
+  const indexes = fields.map((field) => mapping[field]);
   return headers.length > 0 && indexes.every((index) => index != null && Number.isInteger(index) && index >= 0 && index < headers.length)
     && new Set(indexes).size === indexes.length;
 }
@@ -89,22 +91,24 @@ export function suggestDcaCsvColumnMapping(headers: string[]): DcaCsvColumnMappi
   return result;
 }
 
-export function mapDcaTransactionCsv(csv: string, mapping: DcaCsvColumnMapping): { ok: true; csv: string } | { ok: false; error: string } {
+export function mapDcaTransactionCsv(csv: string, mapping: DcaCsvColumnMapping, accountOverride?: Account): { ok: true; csv: string } | { ok: false; error: string } {
   let rows: string[][];
   try { rows = parseCsv(csv); }
   catch (error) { return { ok: false, error: error instanceof Error ? error.message : "CSV 格式不合法" }; }
   if (rows.length < 2) return { ok: false, error: "CSV 需要包含表头和至少一条流水" };
   if (rows.length - 1 > 500) return { ok: false, error: "单次最多核对 500 行，请拆分文件" };
-  const indexes = DCA_TRANSACTION_FIELDS.map((field) => mapping[field]);
+  const mappedFields = DCA_TRANSACTION_FIELDS.filter((field) => !(accountOverride && field === "account"));
+  const indexes = mappedFields.map((field) => mapping[field]);
   if (indexes.some((index) => index == null || !Number.isInteger(index) || index < 0 || index >= rows[0].length)) {
     return { ok: false, error: "请为每个必需字段选择对应列" };
   }
   if (new Set(indexes).size !== indexes.length) return { ok: false, error: "每个必需字段须对应不同的 CSV 列" };
 
   const quote = (value: string) => /[",\r\n]/.test(value) ? `"${value.replaceAll('"', '""')}"` : value;
+  const fieldIndexes = new Map(mappedFields.map((field, index) => [field, indexes[index]]));
   const normalized = [
     DCA_TRANSACTION_FIELDS.join(","),
-    ...rows.slice(1).map((row) => indexes.map((index) => row[index!] ?? "").map(quote).join(",")),
+    ...rows.slice(1).map((row) => DCA_TRANSACTION_FIELDS.map((field) => quote(field === "account" && accountOverride ? accountOverride : row[fieldIndexes.get(field)!] ?? "")).join(",")),
   ].join("\n");
   return { ok: true, csv: normalized };
 }
