@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PositionDetail } from "@/server/ledger";
-import { filterHoldingPositions, fundIncomeDate, groupHoldingChannels, groupNasdaqHoldings, isQdiiFund, sortHoldingGroups, summarizeNasdaqHoldings } from "./holdings-dashboard";
+import { filterHoldingPositions, filterHoldingPurchaseScope, fundIncomeDate, groupHoldingChannels, groupNasdaqHoldings, isQdiiFund, sortHoldingGroups, summarizeNasdaqHoldings } from "./holdings-dashboard";
 
 function row(input: Partial<PositionDetail> & Pick<PositionDetail, "id" | "symbol" | "status">): PositionDetail {
   return {
@@ -14,6 +14,21 @@ function row(input: Partial<PositionDetail> & Pick<PositionDetail, "id" | "symbo
 }
 
 describe("持仓管理汇总", () => {
+  it("持仓平台范围合并同一管理人的份额并保留未识别分组", () => {
+    const rows = [
+      row({ id: 1, symbol: "016452", status: "settled", account: "gf_direct" }),
+      row({ id: 2, symbol: "016453", status: "pending", account: "gf_direct" }),
+      row({ id: 3, symbol: "016452", status: "settled", account: "jd" }),
+      row({ id: 4, symbol: "999991", status: "settled", account: "gf_direct" }),
+    ];
+    const managers = { "016452": "南方基金管理股份有限公司", "016453": "南方基金" };
+    const scoped = (account: string) => filterHoldingPurchaseScope(rows, managers, account).map(({ id }) => id);
+    expect(scoped("direct:南方基金")).toEqual([1, 2]);
+    expect(scoped("direct:__unknown__")).toEqual([4]);
+    expect(scoped("gf_direct")).toEqual([1, 2, 4]);
+    expect(scoped("agency")).toEqual([3]);
+  });
+
   it("组合单日收益按展示日期归集，不混加不同日期的收益", () => {
     const groups = groupNasdaqHoldings([
       row({ id: 1, symbol: "021778", status: "settled", navAsOf: "2026-10-08", today: 242.18 }),

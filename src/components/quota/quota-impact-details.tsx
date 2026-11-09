@@ -2,7 +2,6 @@ import Link from "next/link";
 import { dcaFilterHref } from "@/lib/dca-navigation";
 import { formatMoney } from "@/lib/format";
 import type { DatedQuotaRule, QuotaAssessment, QuotaImpact } from "@/lib/quota-impact";
-import { dcaAccountLabel } from "@/components/labels";
 import { OverviewMoney } from "@/components/overview/overview-values";
 
 export function QuotaRuleBasis({ rule }: { rule: DatedQuotaRule }) {
@@ -18,7 +17,7 @@ export function QuotaRuleBasis({ rule }: { rule: DatedQuotaRule }) {
 
 function planFilter(plan: QuotaAssessment["plan"]) {
   return dcaFilterHref({ status: "active", query: plan.symbol, channel: plan.channelKind,
-    detail: plan.channelKind === "agency" ? plan.account ?? "all" : "all" });
+    detail: plan.platform.detail });
 }
 
 export function QuotaImpactDetails({ impact, links = false }: { impact: QuotaImpact; links?: boolean }) {
@@ -34,7 +33,7 @@ export function QuotaImpactDetails({ impact, links = false }: { impact: QuotaImp
     {links ? <ul className="space-y-1 text-xs">
       {impact.plans.map((plan) => <li key={plan.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-1">
         <Link href={planFilter(plan) + "#dca-plans"} className="underline underline-offset-2 hover:text-copper">
-          {plan.name ?? plan.symbol} · {plan.account ? dcaAccountLabel(plan.account) : "平台待核实"}
+          {plan.name ?? plan.symbol} · {plan.platform.label}
         </Link>
         <time dateTime={plan.date} className="text-muted-foreground">{plan.date}</time>
         <OverviewMoney value={plan.amount} />

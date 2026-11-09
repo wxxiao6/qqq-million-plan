@@ -1,4 +1,5 @@
 import { recordQueryRules } from "./record-filters";
+import { isSafePlatformDetail } from "./purchase-platform";
 import { FUND_THEME_LABELS } from "./fund-theme";
 
 type QueryValue = string | string[] | undefined;
@@ -8,7 +9,7 @@ type Destination = { label: string; filters?: Record<string, Filter> };
 const oneOf = (...values: string[]): Filter => (value) => values.includes(value);
 const isRecordId: Filter = (value) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0;
 
-const holdingsFilters = { fund: (value: string) => /^\d{6}$/.test(value), account: recordQueryRules.account };
+const holdingsFilters = { fund: (value: string) => /^\d{6}$/.test(value), account: (value: string) => value === "agency" || recordQueryRules.account(value) };
 
 const DESTINATIONS: Record<string, Destination> = {
   "/": { label: "总览" },
@@ -24,7 +25,7 @@ const DESTINATIONS: Record<string, Destination> = {
       account: oneOf("gf_direct", "alipay", "cmb", "jd"),
       planStatus: oneOf("all", "active", "paused", "ended"),
       planChannel: oneOf("all", "direct", "agency"),
-      platform: (value) => value.length > 0 && value.length <= 100 && !/[\r\n]/.test(value),
+      platform: isSafePlatformDetail,
       q: (value) => value.length <= 100 && !/[\r\n]/.test(value),
       scope: oneOf("today", "week"),
     },

@@ -44,7 +44,7 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
     return { board, records: listDcaExecutionHistory().filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
   })();
   const [{ board, records, managers }, monthlyBudget] = await Promise.all([data, budget]);
-  const installments = nextQuotaInstallments(board.plans, records, today);
+  const installments = nextQuotaInstallments(board.plans, records, today, managers);
   const funds = params.add === "1" || installments.length ? await listNasdaqFundsForRuntime() : [];
   const rules = installments.length ? await readQuotaImpactRules(await database, funds, today) : {};
   const prefill = resolveDcaAddPrefill(params, board.candidates, (candidate, channel) => {
@@ -54,7 +54,7 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
     return rule.state === "open" || (rule.state === "limited" && (rule.limit ?? 0) > 0);
   });
   const filters = readDcaFilters(params);
-  if (filters.detail !== "all" && !salesDetails(board.plans, managers, filters.channel).includes(filters.detail)) filters.detail = "all";
+  if (filters.channel !== "direct" && filters.detail !== "all" && !salesDetails(board.plans, managers, filters.channel).includes(filters.detail)) filters.detail = "all";
 
   return <>
     <PageHeader title="我的定投" lead="查看今天和接下来一周的安排，按平台整理投入。"

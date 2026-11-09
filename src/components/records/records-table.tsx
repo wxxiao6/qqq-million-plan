@@ -7,7 +7,7 @@ import { ResolvePendingForm } from "@/components/holdings/pending-forms";
 import { Money, Qty } from "@/components/money";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
-import { accountLabel } from "@/components/labels";
+import { purchasePlatform } from "@/lib/purchase-platform";
 import { RECORD_STATE_LABELS } from "@/lib/record-filters";
 import type { InvestmentRecord, readInvestmentRecords } from "@/server/records/read";
 import { CorrectRecord } from "./correct-record";
@@ -70,8 +70,8 @@ export function RecordsTable({ rows }: { rows: InvestmentRecord[] }) {
       <tbody className="divide-y divide-border/70">
         {rows.map((record) => {
           const closed = record.status === "failed" || record.status === "cancelled";
-          const platform = record.account === "gf_direct" ? record.manager ?? "基金公司直销" : accountLabel(record.account);
-          const holding = new URLSearchParams({ fund: record.symbol, account: record.account });
+          const platform = purchasePlatform(record, { [record.symbol]: record.manager });
+          const holding = new URLSearchParams({ fund: record.symbol, account: platform.key });
           return <tr key={record.id} className="align-top hover:bg-muted/25">
             <td className="whitespace-nowrap px-4 py-3">
               <p className="font-mono">{record.executionOn ?? record.recordedOn ?? "待补充"}</p>
@@ -79,7 +79,7 @@ export function RecordsTable({ rows }: { rows: InvestmentRecord[] }) {
             </td>
             <th scope="row" className="px-4 py-3 font-medium">
               {record.name}
-              <span className="mt-1 block text-xs font-normal text-muted-foreground">{record.symbol} · {platform}</span>
+              <span className="mt-1 block text-xs font-normal text-muted-foreground">{record.symbol} · {platform.label}</span>
             </th>
             <td className="whitespace-nowrap px-4 py-3">
               {record.planId != null ? "定投申购" : "单笔申购"}
@@ -104,7 +104,7 @@ export function RecordsTable({ rows }: { rows: InvestmentRecord[] }) {
               <div className="flex flex-wrap items-center gap-2">
                 {record.status === "pending" && <ResolvePendingForm id={record.id} executionOn={record.executionOn}
                   cutoffPeriod={record.cutoffPeriod}
-                  description={<>{record.name} · {platform} · <PrivateMoney visible={visible} value={record.cashDebited} /></>} />}
+                  description={<>{record.name} · {platform.label} · <PrivateMoney visible={visible} value={record.cashDebited} /></>} />}
                 {!closed && record.planId != null && <CorrectRecord record={{
                   positionId: record.id, cashDebited: record.cashDebited, feeAmount: record.feeAmount,
                 }} />}

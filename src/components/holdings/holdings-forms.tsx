@@ -7,6 +7,7 @@ import { useRouter } from "next/navigation";
 import { ArrowRight, Calculator, Check, ChevronDown, Loader2, Pencil, Trash2, Upload } from "lucide-react";
 import { FormError } from "@/components/form-error";
 import { ACCOUNT_LABELS, type AccountKey, type PositionStatus } from "@/components/labels";
+import { purchasePlatform } from "@/lib/purchase-platform";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -100,7 +101,8 @@ export function PositionForm({
   const manualRows = duplicateRows.filter((position) => position.dcaPlanId == null);
   const duplicate = manualRows.find((position) => position.status === "settled") ?? manualRows[0];
   const dcaRows = duplicateRows.filter((position) => position.dcaPlanId != null);
-  const platformName = channel === "direct" ? selectedFund?.manager ?? fundManagers?.[selectedSymbol] ?? "基金公司" : ACCOUNT_LABELS[account as AccountKey];
+  const platformName = purchasePlatform({ symbol: selectedSymbol, account: selectedAccount },
+    { [selectedSymbol]: selectedFund?.manager ?? fundManagers?.[selectedSymbol] }).label;
   const formId = `position-${initial?.id ?? "new"}`;
 
   function changeEntryMode(mode: EntryMode) {

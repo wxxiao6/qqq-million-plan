@@ -1,4 +1,4 @@
-import { accountLabel } from "@/components/labels";
+import { purchasePlatform } from "@/lib/purchase-platform";
 import { RECORD_STATE_LABELS } from "@/lib/record-filters";
 import type { InvestmentRecord } from "./read";
 
@@ -20,7 +20,7 @@ export function investmentRecordsCsv(rows: InvestmentRecord[]) {
       row.executionOn ?? row.recordedOn,
       row.symbol,
       row.name,
-      row.account === "gf_direct" ? row.manager ?? "基金公司直销" : accountLabel(row.account),
+      purchasePlatform(row, { [row.symbol]: row.manager }).label,
       row.planId != null ? "定投申购" : "单笔申购",
       row.state === "estimated" && !row.automatic ? "份额估算" : RECORD_STATE_LABELS[row.state],
       closed ? "原申请" : row.automatic ? "计划估算" : "实际扣款",

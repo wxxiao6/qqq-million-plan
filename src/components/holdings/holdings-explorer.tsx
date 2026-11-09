@@ -3,15 +3,14 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronDown, RotateCcw } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
-import { accountLabel } from "@/components/labels";
+import { purchasePlatform } from "@/lib/purchase-platform";
 import { Money, Qty } from "@/components/money";
 import { decimal } from "@/lib/decimal";
 import { HOLDING_FUND_LABELS, type HoldingFundCategory, type HoldingFundScope } from "@/lib/fund-category";
 import {
-  filterHoldingFundScope, filterHoldingPositions, groupHoldingChannels, groupNasdaqHoldings,
+  filterHoldingFundScope, filterHoldingPositions, filterHoldingPurchaseScope, groupHoldingChannels, groupNasdaqHoldings,
   sortHoldingGroups, summarizeNasdaqHoldings, type HoldingChannelGroup, type HoldingGroup, type HoldingSortOrder,
 } from "@/lib/holdings-dashboard";
-import { filterBySalesChannel } from "@/lib/sales-channel-filter";
 import type { PositionDetail } from "@/server/ledger";
 import { HoldingsFilters } from "./holdings-filters";
 import { DeletePositionButton, PositionForm } from "./holdings-forms";
@@ -65,28 +64,25 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
   const [scope, setScope] = useState<HoldingFundScope>("all");
   const [query, setQuery] = useState(initialFund);
   const [platform, setPlatform] = useState(initialAccount);
-  const [manager, setManager] = useState("all");
   const [sort, setSort] = useState<HoldingSortOrder>("value");
   const showNumbers = useAmountVisibility();
 
   const groups = useMemo(() => {
     const scoped = filterHoldingFundScope(positions, names, scope, fundCategories);
-    const matched = filterHoldingPositions(scoped, names, query, platform === "agency" ? "all" : platform);
-    const channel = platform === "agency" ? "agency" : platform === "gf_direct" ? "direct" : "all";
-    return groupNasdaqHoldings(filterBySalesChannel(matched, managers, channel, manager), names, qdiiFunds, fundCategories);
-  }, [positions, names, managers, qdiiFunds, fundCategories, query, platform, manager, scope]);
+    const matched = filterHoldingPositions(scoped, names, query, "all");
+    return groupNasdaqHoldings(filterHoldingPurchaseScope(matched, managers, platform), names, qdiiFunds, fundCategories);
+  }, [positions, names, managers, qdiiFunds, fundCategories, query, platform, scope]);
 
   const summary = useMemo(() => summarizeNasdaqHoldings(groups), [groups]);
   const sortedGroups = useMemo(() => sortHoldingGroups(groups, sort), [groups, sort]);
   const isFiltered = platform !== "all" || query.trim() !== "" || scope !== "all";
-  const canReset = query !== "" || scope !== "all" || platform !== "all" || manager !== "all" || sort !== "value";
+  const canReset = query !== "" || scope !== "all" || platform !== "all" || sort !== "value";
   const hasActivePositions = positions.some((position) => position.status === "settled" || position.status === "pending");
 
   function resetFilters() {
     setQuery("");
     setScope("all");
     setPlatform("all");
-    setManager("all");
     setSort("value");
   }
 
@@ -144,9 +140,8 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
         </div>
       </div>
 
-      <HoldingsFilters rows={positions} managers={managers} query={query} scope={scope} platform={platform} manager={manager} sort={sort}
-        onQueryChange={setQuery} onScopeChange={setScope} onPlatformChange={(value) => { setPlatform(value); setManager("all"); }}
-        onManagerChange={setManager} onSortChange={setSort} />
+      <HoldingsFilters rows={positions} managers={managers} query={query} scope={scope} platform={platform} sort={sort}
+        onQueryChange={setQuery} onScopeChange={setScope} onPlatformChange={setPlatform} onSortChange={setSort} />
 
       <div id="holdings-results" className="space-y-3">
         {sortedGroups.length ? sortedGroups.map((group) => <HoldingCard key={group.symbol} group={group} showNumbers={showNumbers}
@@ -211,7 +206,7 @@ function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers
   fundOptions: Record<string, string>;
   fundManagers: Record<string, string>;
 }) {
-  const label = channel.account === "gf_direct" ? fundManagers[group.symbol] ?? "基金公司" : accountLabel(channel.account);
+  const label = purchasePlatform({ account: channel.account, symbol: group.symbol }, fundManagers).label;
   const settled = channel.settledPositions.length > 0;
   const balanceAsOf = channel.settledPositions.find((position) => position.balanceAsOf)?.balanceAsOf;
   return <article aria-label={`${label}持仓明细`} className="space-y-3 rounded-xl border border-border bg-card px-4 py-3">

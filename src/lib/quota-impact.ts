@@ -3,6 +3,7 @@ import { nextDcaInstallment, type DcaInstallment } from "./dca-schedule";
 import { decimal, roundMoney, sumMoney } from "./decimal";
 import { beijingDateISOFromInstant, isISODate } from "./format";
 import { documentedQuotaPool, QUOTA_CHANNELS, quotaEvidenceUrl, quotaRule, type QuotaSummaryRow } from "./nasdaq-quota-summary";
+import { purchasePlatform } from "./purchase-platform";
 import { quotaOrderDay } from "./personal-quota";
 import { defaultQuotaScope, type ChannelKind } from "./quota-math";
 
@@ -70,12 +71,16 @@ export function buildQuotaRuleIndex(funds: QuotaImpactFund[], observations: Quot
 }
 
 type PlanIdentity = Pick<DcaPlanView, "id" | "symbol" | "name" | "channelKind" | "account">;
-export type QuotaInstallment = PlanIdentity & { date: string; quotaDate: string; amount: number };
+export type QuotaInstallment = PlanIdentity & { date: string; quotaDate: string; amount: number; platform: ReturnType<typeof purchasePlatform> };
 export type QuotaImpactContext = { today: string; rules: QuotaRuleIndex; installments: QuotaInstallment[] };
 
-export function quotaInstallment(plan: PlanIdentity, installment: Pick<DcaInstallment, "date" | "amount" | "cutoffPeriod">): QuotaInstallment {
+export function quotaInstallment(
+  plan: PlanIdentity,
+  installment: Pick<DcaInstallment, "date" | "amount" | "cutoffPeriod">,
+  platform = purchasePlatform(plan, {}),
+): QuotaInstallment {
   const { id, symbol, name, channelKind, account } = plan;
-  return { id, symbol, name, channelKind, account, date: installment.date, amount: installment.amount,
+  return { id, symbol, name, channelKind, account, platform, date: installment.date, amount: installment.amount,
     quotaDate: quotaOrderDay(installment.date, installment.cutoffPeriod ?? "before_15") };
 }
 
@@ -83,6 +88,7 @@ export function nextQuotaInstallments(
   plans: DcaPlanView[],
   records: { planId: number; status: string; executionOn: string | null; recordedOn: string | null }[],
   today: string,
+  managers: Record<string, string> = {},
 ) {
   const booked = new Map<number, string[]>();
   for (const record of records) {
@@ -94,7 +100,7 @@ export function nextQuotaInstallments(
   }
   return plans.flatMap((plan) => {
     const next = nextDcaInstallment(plan, today, booked.get(plan.id));
-    return next ? [quotaInstallment(plan, next)] : [];
+    return next ? [quotaInstallment(plan, next, purchasePlatform(plan, managers))] : [];
   });
 }
 
@@ -137,7 +143,7 @@ export function assessQuotaImpacts({ today, rules, installments }: QuotaImpactCo
 export function quotaEditAssessment(context: QuotaImpactContext, plan: DcaPlanView, adjusted: DcaInstallment | null, effectiveOn: string) {
   const existing = context.installments.find((item) => item.id === plan.id);
   if (!existing) return null;
-  const projected = adjusted && existing.date >= effectiveOn ? quotaInstallment(plan, adjusted) : existing;
+  const projected = adjusted && existing.date >= effectiveOn ? quotaInstallment(plan, adjusted, existing.platform) : existing;
   const installments = context.installments.map((item) => item.id === plan.id ? projected : item);
   const { assessments, impacts } = assessQuotaImpacts({ ...context, installments });
   const assessment = assessments.find((item) => item.plan.id === plan.id);

@@ -20,6 +20,15 @@ describe("login navigation", () => {
       .toBe("/quota?channel=direct&usdChannel=agency&sort=tracking_asc&type=sp500");
   });
 
+  it("keeps a direct company selection through the three protected entry points", () => {
+    const account = new URLSearchParams({ account: "direct:南方基金" });
+    const plan = new URLSearchParams({ planChannel: "direct", platform: "direct:南方基金" });
+    for (const url of [`/holdings?${account}`, `/records?${account}`, `/dca?${plan}`]) {
+      const next = new URL(loginHref(url), "http://localhost").searchParams.get("next");
+      expect(resolveLoginDestination(next ?? undefined).href).toBe(url);
+    }
+  });
+
   it.each(["/dca?record=1&record=2", "/dca?record=0", "/dca?record=9007199254740992", "/dca?record=%2F%2Fevil.example", "/dca?next=//example.com"])("discards invalid or unknown parameters in %s", (next) => {
     expect(resolveLoginDestination(next).href).toBe("/dca");
   });

@@ -11,7 +11,7 @@ export function OverviewPlatforms({ platforms }: { platforms: InvestmentOverview
       <p className="text-sm text-muted-foreground">{platforms.length} 个购买平台</p>
     </div>
     <div className="grid gap-3 lg:grid-cols-3">
-      {platforms.map(({ account, label, holdings, holdingsHref, planCount, activePlanCount, monthProjected, dcaHref }) =>
+      {platforms.map(({ account, label, holdings, holdingsHref, planCount, activePlanCount, monthProjected, dcaHref, recordsHref }) =>
         <article key={account} aria-label={label} className="flex min-w-0 flex-col rounded-2xl border border-border bg-card p-5">
           <h3 className="flex items-center gap-2 font-semibold">
             <span className="rounded-lg bg-secondary p-2 text-copper"><Landmark className="size-4" aria-hidden /></span>{label}
@@ -43,6 +43,9 @@ export function OverviewPlatforms({ platforms }: { platforms: InvestmentOverview
             </Link> : null}
             {dcaHref ? <Link href={dcaHref} aria-label={`查看${label}定投`} className="inline-flex items-center gap-1 text-xs font-medium hover:text-copper">
               查看定投 <ArrowUpRight className="size-3.5" aria-hidden />
+            </Link> : null}
+            {recordsHref ? <Link href={recordsHref} aria-label={`查看${label}投资记录`} className="inline-flex items-center gap-1 text-xs font-medium hover:text-copper">
+              投资记录 <ArrowUpRight className="size-3.5" aria-hidden />
             </Link> : null}
           </div>
         </article>)}

@@ -239,7 +239,7 @@ export default async function QuotaPage({
     readQuotaImpactRules(db, allFunds, today),
     user ? loadOverviewDca() : null,
   ]);
-  const installments = dca ? nextQuotaInstallments(dca.plans, dca.records, today) : [];
+  const installments = dca ? nextQuotaInstallments(dca.plans, dca.records, today, dca.managers) : [];
   const { impacts, assessments } = assessQuotaImpacts({ today, rules, installments });
   const quotaLabels = { scheduled: "今日额度待更新", collecting: "今日额度采集中", collected: "采集完成，等待上传", uploaded: "今日额度已更新", partial: "今日额度部分更新", failed: "今日额度采集失败", missing: "尚未收到今日额度" };
   const funds = currentQuotaRows(allFunds, today);

@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, Info, Loader2, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { ACCOUNT_LABELS } from "@/components/labels";
+import { purchasePlatform } from "@/lib/purchase-platform";
 import { FormError } from "@/components/form-error";
 import { FilterSelect } from "@/components/filter-select";
 import { Button } from "@/components/ui/button";
@@ -44,7 +45,7 @@ export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLa
   const validCash = cash.trim() !== "" && Number.isFinite(cashNumber) && cashNumber >= 0.01;
   const validFee = Number.isFinite(feeNumber) && feeNumber >= 0 && (!validCash || feeNumber < cashNumber);
   const missing = !symbol ? "请从搜索结果中选择基金" : !isISODate(executionOn) ? "请填写实际申购日期" : !cutoff ? "请选择 15:00 前或后" : !validCash ? "请输入不小于 0.01 元的扣款金额" : !validFee ? "手续费须为非负数，且小于扣款金额" : null;
-  const platform = account === "gf_direct" ? managers[symbol] ?? "基金公司直购" : ACCOUNT_LABELS[account];
+  const platform = purchasePlatform({ symbol, account }, managers).label;
 
   return <Dialog open={open} onOpenChange={(next) => {
     if (busy) return;

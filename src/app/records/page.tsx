@@ -6,6 +6,7 @@ import { PageHeader } from "@/components/region";
 import { PendingSubscriptionForm } from "@/components/holdings/pending-forms";
 import { RecordsSummary, RecordsTable } from "@/components/records/records-table";
 import { ReconciliationDialog } from "@/components/records/reconciliation-dialog";
+import { parseDirectPlatformKey, rawAccountForPlatform, salesPlatform } from "@/lib/purchase-platform";
 import { formatBeijingDateTime } from "@/lib/format";
 import { readRecentReconciliations } from "@/server/records/reconciliation";
 import { Button } from "@/components/ui/button";
@@ -25,10 +26,14 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
   if (!user) redirect(loginHref(recordsHref(filters)));
 
   const db = await investmentRecordsD1();
-  const [{ rows, totals, names, managers, plans }, batches] = await Promise.all([
+  const [{ rows, totals, names, managers, plans, directPlatforms }, batches] = await Promise.all([
     readInvestmentRecords(user.id, filters, db),
     readRecentReconciliations(user.id, db),
   ]);
+  const selectedCompany = parseDirectPlatformKey(filters.account);
+  const companyOptions = selectedCompany && !directPlatforms.some(({ value }) => value === selectedCompany)
+    ? [...directPlatforms, { value: selectedCompany, label: salesPlatform("direct", selectedCompany).label }]
+    : directPlatforms;
   const pageCount = Math.max(1, Math.ceil(totals.count / RECORDS_PAGE_SIZE));
   if (filters.page > pageCount) redirect(recordsHref({ ...filters, page: pageCount }));
 
@@ -42,7 +47,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
         </Button> : <Button type="button" variant="outline" size="sm" disabled><Download aria-hidden="true" />导出筛选结果</Button>}
         <ReconciliationDialog />
         <PendingSubscriptionForm names={names} plans={plans} managers={managers} triggerLabel="记录实际申购"
-          initialAccount={filters.account || undefined} initialSymbol={filters.fund} />
+          initialAccount={rawAccountForPlatform(filters.account) ?? undefined} initialSymbol={filters.fund} />
       </div>}
     />
     <form action="/records" method="get" key={recordsHref({ ...filters, page: 1 })}
@@ -51,7 +56,10 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
       <label className="grid min-w-28 gap-1.5 text-xs text-muted-foreground">购买平台
         <select name="account" defaultValue={filters.account} className={selectClass}>
           <option value="">全部平台</option>
-          {PLATFORM_ORDER.map((value) => <option key={value} value={value}>{ACCOUNT_LABELS[value]}</option>)}
+          {PLATFORM_ORDER.map((value) => <option key={value} value={value}>{value === "gf_direct" ? "全部基金公司直销" : ACCOUNT_LABELS[value]}</option>)}
+          {companyOptions.length > 0 ? <optgroup label="基金公司直销">
+            {companyOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+          </optgroup> : null}
         </select>
       </label>
       <label className="grid min-w-32 gap-1.5 text-xs text-muted-foreground">申购月份

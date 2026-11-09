@@ -9,7 +9,6 @@ import { QuotaImpactDetails, QuotaInsufficient, QuotaRuleBasis } from "@/compone
 import { FormError } from "@/components/form-error";
 import {
   channelLabel,
-  dcaAccountLabel,
   DCA_ACCOUNT_LABELS,
   DCA_FEE_KIND_LABELS,
   DCA_FREQUENCY_LABELS,
@@ -56,6 +55,7 @@ import {
   type DcaShareCandidate,
 } from "@/lib/dca";
 import { dcaTermsOn, nextDcaScheduleInstallment, pendingDcaRevision, revisedDcaTerms } from "@/lib/dca-schedule";
+import { purchasePlatform } from "@/lib/purchase-platform";
 import { quotaEditAssessment } from "@/lib/quota-impact";
 import { beijingTodayISO, isISODate, shiftISO, todayISO } from "@/lib/format";
 import { previewDcaCreation, validateDcaCreation, type DcaCreationMode } from "@/lib/dca-creation";
@@ -212,8 +212,7 @@ export function DcaPlanForm({
   const selected = candidates.find((row) => row.key === (initial ? shareKey(initial.symbol, initial.shareClass) : share));
   const identity = initial ?? (selected && { symbol: selected.symbol, shareClass: selected.shareClass, channelKind, account });
   const editAccountError = initial && !isLegalDcaAccount(initial.channelKind, initial.account) ? DCA_EDIT_ACCOUNT_UNRESOLVED : null;
-  let purchasePlatform = initial?.account ? dcaAccountLabel(initial.account) : "未记录";
-  if (initial?.account === "gf_direct") purchasePlatform = managers[initial.symbol] ?? purchasePlatform;
+  const purchasePlatformName = initial ? purchasePlatform(initial, managers).label : null;
   const cellStatus =
     identity?.channelKind === "direct"
       ? (selected?.directStatus ?? null)
@@ -391,7 +390,7 @@ export function DcaPlanForm({
                   <div><dt className="text-xs text-muted-foreground">购买渠道</dt><dd>{channelLabel(initial.channelKind)}</dd></div>
                   <div className="col-span-2">
                     <dt className="text-xs text-muted-foreground">购买平台</dt>
-                    <dd>{purchasePlatform}</dd>
+                    <dd>{purchasePlatformName}</dd>
                   </div>
                 </dl>
                 <p className="text-xs leading-relaxed text-muted-foreground">如需更换基金或购买位置，请新建计划。原计划的历史记录保留在原购买平台。</p>
@@ -400,7 +399,7 @@ export function DcaPlanForm({
               <div className="grid grid-cols-2 gap-2" role="group" aria-label="购买渠道">
                 {([["agency", "第三方平台", "支付宝、银行等"], ["direct", "基金公司直购", "基金公司 App / 官网"]] as const).map(([value, label, hint]) => <button key={value} type="button" aria-pressed={channelKind === value} onClick={() => onChannelChange(value)} className={`relative min-w-0 rounded-xl border px-3 py-3 text-left focus-visible:outline-2 focus-visible:outline-ring ${channelKind === value ? "border-copper bg-copper/5" : "border-border hover:bg-muted/40"}`}><span className="block pr-4 text-sm font-medium">{label}</span><span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{hint}</span>{channelKind === value ? <Check className="absolute right-3 top-3.5 size-3.5 text-copper" aria-hidden="true" /> : null}</button>)}
               </div>
-              {channelKind === "agency" ? <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3"><Label htmlFor={`dca-platform-${formId}`}>购买平台</Label><Select value={account} onValueChange={(value) => setAccount(value as DcaAccount)}><SelectTrigger id={`dca-platform-${formId}`} className="h-11 w-full"><SelectValue /></SelectTrigger><SelectContent>{channelAccounts.map((value) => <SelectItem key={value} value={value}>{DCA_ACCOUNT_LABELS[value]}</SelectItem>)}</SelectContent></Select></div> : <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">{selected ? managers[selected.symbol] ?? "基金公司直购" : "选择基金后，自动匹配所属基金公司。"}</p>}
+              {channelKind === "agency" ? <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3"><Label htmlFor={`dca-platform-${formId}`}>购买平台</Label><Select value={account} onValueChange={(value) => setAccount(value as DcaAccount)}><SelectTrigger id={`dca-platform-${formId}`} className="h-11 w-full"><SelectValue /></SelectTrigger><SelectContent>{channelAccounts.map((value) => <SelectItem key={value} value={value}>{DCA_ACCOUNT_LABELS[value]}</SelectItem>)}</SelectContent></Select></div> : <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">{selected ? purchasePlatform({ symbol: selected.symbol, account: "gf_direct" }, managers).label : "选择基金后，自动匹配所属基金公司。"}</p>}
               <div className="grid gap-2">
                 <Label htmlFor={`dca-fund-${formId}`}>基金名称或代码</Label>
                 {selected && !fundOpen ? <div className="flex items-start gap-3 rounded-xl border border-copper/25 bg-copper/5 p-3.5"><Check className="mt-0.5 size-4 shrink-0 text-copper" aria-hidden="true" /><div className="min-w-0 flex-1"><p className="text-sm font-medium leading-relaxed">{selected.name}</p><p className="mt-1 font-mono text-xs text-muted-foreground">{selected.symbol} · {selected.shareClass} 类</p></div><button type="button" className="text-xs text-copper underline underline-offset-4" onClick={() => { setFundSearch(""); setFundOpen(true); setFundActiveIndex(0); requestAnimationFrame(() => fundInput.current?.focus()); }}>更换</button></div> : <div className="relative" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFundOpen(false); }}>

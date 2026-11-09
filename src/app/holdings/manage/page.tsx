@@ -3,7 +3,7 @@ import { HoldingBalanceDialog } from "@/components/holdings/balance-dialog";
 import { HoldingsDataDialog, PositionForm } from "@/components/holdings/holdings-forms";
 import { HoldingsExplorer } from "@/components/holdings/holdings-explorer";
 import { PendingSubscriptionForm } from "@/components/holdings/pending-forms";
-import { PLATFORM_ORDER } from "@/components/labels";
+import { purchaseAccountFilter, rawAccountForPlatform } from "@/lib/purchase-platform";
 import { PageHeader } from "@/components/region";
 import { loginHref } from "@/lib/auth-navigation";
 import { beijingTodayISO } from "@/lib/format";
@@ -18,7 +18,7 @@ type HoldingsParams = { fund?: string | string[]; account?: string | string[] };
 export default async function HoldingsManagePage({ searchParams }: { searchParams: Promise<HoldingsParams> }) {
   const { fund, account } = await searchParams;
   const initialFund = typeof fund === "string" && /^\d{6}$/.test(fund) ? fund : "";
-  const initialAccount = PLATFORM_ORDER.find((platform) => platform === account) ?? "all";
+  const initialAccount = account === "agency" ? "agency" : purchaseAccountFilter(account) ?? "all";
   const user = await getCurrentUser();
   if (!user) {
     const query = new URLSearchParams();
@@ -39,7 +39,7 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
         <HoldingsDataDialog kind="nav" defaultSymbol={initialFund || undefined} />
         <HoldingsDataDialog kind="positions" />
         <PendingSubscriptionForm names={pendingNames} plans={plans} managers={managers} />
-        <HoldingBalanceDialog key={`${initialFund}:${initialAccount}`} initialFund={initialFund} initialAccount={initialAccount} today={beijingTodayISO()} funds={pendingNames} baselines={baselines} />
+        <HoldingBalanceDialog key={`${initialFund}:${initialAccount}`} initialFund={initialFund} initialAccount={rawAccountForPlatform(initialAccount) ?? "all"} today={beijingTodayISO()} funds={pendingNames} baselines={baselines} />
         <PositionForm calibratedPositions={baselines} fundOptions={names} fundManagers={managers} existingPositions={positions.filter((position) => !position.balanceAsOf).map(({ id, account, symbol, status, dcaPlanId }) => ({ id, account, symbol, status, dcaPlanId }))} />
       </div>}
     />

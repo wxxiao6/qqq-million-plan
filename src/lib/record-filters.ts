@@ -1,4 +1,4 @@
-import { PLATFORM_ORDER, type AccountKey } from "@/components/labels";
+import { purchaseAccountFilter, type PurchaseAccountFilter } from "./purchase-platform";
 
 export const RECORD_STATES = ["pending", "estimated", "settled", "failed", "cancelled"] as const;
 export type RecordState = typeof RECORD_STATES[number];
@@ -11,7 +11,7 @@ export const RECORD_STATE_LABELS: Record<RecordState, string> = {
 };
 
 export type RecordFilters = {
-  account: AccountKey | "";
+  account: PurchaseAccountFilter | "";
   month: string;
   fund: string;
   status: RecordState | "";
@@ -22,7 +22,7 @@ export type RecordFilters = {
 export type RecordSearch = Record<string, string | string[] | undefined>;
 
 export const recordQueryRules = {
-  account: (value: string) => PLATFORM_ORDER.includes(value as AccountKey),
+  account: (value: string) => purchaseAccountFilter(value) != null,
   month: (value: string) => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value),
   fund: (value: string) => /^[\p{L}\p{N} ()（）.·—-]{1,60}$/u.test(value) && value.trim().length > 0,
   status: (value: string) => RECORD_STATES.includes(value as RecordState),
@@ -36,7 +36,7 @@ export function parseRecordFilters(search: RecordSearch): RecordFilters {
     return typeof value === "string" && recordQueryRules[key](value) ? value.trim() : "";
   }
   return {
-    account: valueFor("account") as RecordFilters["account"],
+    account: purchaseAccountFilter(valueFor("account")) ?? "",
     month: valueFor("month"),
     fund: valueFor("fund"),
     status: valueFor("status") as RecordFilters["status"],

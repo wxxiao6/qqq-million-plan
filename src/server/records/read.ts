@@ -3,6 +3,7 @@ import { PENDING_FUNDS_SQL } from "@/server/funds/personal";
 import type { ReconcileD1 } from "@/server/ledger/reconcile-d1";
 import type { Account, CutoffPeriod, PositionStatus } from "@/server/ledger";
 import { dcaFrequencyLabel, type DcaFrequency } from "@/lib/dca";
+import { directPlatformKey, directPlatformOptions, parseDirectPlatformKey } from "@/lib/purchase-platform";
 import type { RecordFilters, RecordState } from "@/lib/record-filters";
 
 export const RECORDS_PAGE_SIZE = 40;
@@ -52,15 +53,30 @@ const DEBIT_CENTS = `CAST(ROUND((${DEBIT})*100,0) AS INTEGER)`;
 const PICKER_PLANS_SQL = `SELECT id,symbol,account,amount,frequency,weekday,month_day AS monthDay,status
   FROM dca_plans WHERE user_id=? AND exposure='nasdaq' AND ended_at IS NULL AND status IN ('active','paused') ORDER BY id`;
 
-function recordQuery(userId: string, filters: RecordFilters) {
-  const terms = [
-    "p.user_id=?",
-    "p.exposure IN ('nasdaq','fund')",
-    // Opening balances without execution provenance are holdings, not acquisitions.
-    "(p.execution_on IS NOT NULL OR p.order_origin IS NOT NULL OR p.dca_plan_id IS NOT NULL OR p.t_date IS NOT NULL OR p.status='pending')",
-  ];
+// Opening balances without execution provenance are holdings, not acquisitions.
+const RECORD_TERMS = [
+  "p.user_id=?",
+  "p.exposure IN ('nasdaq','fund')",
+  "(p.execution_on IS NOT NULL OR p.order_origin IS NOT NULL OR p.dca_plan_id IS NOT NULL OR p.t_date IS NOT NULL OR p.status='pending')",
+];
+
+type DirectRecordFund = { symbol: string; manager: string | null };
+const DIRECT_RECORD_FUNDS_SQL = `SELECT DISTINCT p.symbol,f.manager
+  FROM positions p LEFT JOIN funds f ON f.code=p.symbol
+  WHERE ${RECORD_TERMS.join(" AND ")} AND p.account='gf_direct'`;
+
+function recordQuery(userId: string, filters: RecordFilters, directFunds: DirectRecordFund[]) {
+  const terms = [...RECORD_TERMS];
   const values: (string | number)[] = [userId];
-  if (filters.account) { terms.push("p.account=?"); values.push(filters.account); }
+  const company = parseDirectPlatformKey(filters.account);
+  if (company) {
+    const symbols = directFunds.filter(({ manager }) => directPlatformKey(manager) === company).map(({ symbol }) => symbol);
+    terms.push("p.account='gf_direct'", "p.symbol IN (SELECT value FROM json_each(?))");
+    values.push(JSON.stringify(symbols));
+  } else if (filters.account) {
+    terms.push("p.account=?");
+    values.push(filters.account);
+  }
   if (filters.month) { terms.push(`SUBSTR(${EXECUTION_DATE},1,7)=?`); values.push(filters.month); }
   if (filters.fund) {
     terms.push("(INSTR(LOWER(p.symbol),LOWER(?))>0 OR INSTR(LOWER(f.name),LOWER(?))>0)");
@@ -88,10 +104,14 @@ function recordQuery(userId: string, filters: RecordFilters) {
   };
 }
 
-function assembleRecords(rows: InvestmentRecord[], totals: Totals, funds: PickerFund[], plans: PickerPlan[]) {
+function assembleRecords(rows: InvestmentRecord[], totals: Totals, funds: PickerFund[], plans: PickerPlan[], directFunds: DirectRecordFund[]) {
   return {
     rows,
     totals,
+    directPlatforms: directPlatformOptions(
+      directFunds.map(({ symbol }) => ({ symbol, account: "gf_direct" })),
+      Object.fromEntries(directFunds.map(({ symbol, manager }) => [symbol, manager])),
+    ),
     names: Object.fromEntries(funds.map((fund) => [fund.code, fund.name])),
     managers: Object.fromEntries(funds.flatMap((fund) => fund.manager ? [[fund.code, fund.manager]] : [])),
     plans: plans.map((plan) => ({
@@ -101,35 +121,54 @@ function assembleRecords(rows: InvestmentRecord[], totals: Totals, funds: Picker
   };
 }
 
+async function readDirectFundsD1(db: ReconcileD1, userId: string) {
+  const [funds] = await db.batch([db.prepare(DIRECT_RECORD_FUNDS_SQL).bind(userId)]);
+  return funds.results as DirectRecordFund[];
+}
+
 export async function readInvestmentRecords(userId: string, filters: RecordFilters, d1?: ReconcileD1) {
-  const { list, totals, values } = recordQuery(userId, filters);
-  const paginated = `${list} LIMIT ? OFFSET ?`;
   const page = [RECORDS_PAGE_SIZE, (filters.page - 1) * RECORDS_PAGE_SIZE];
   if (d1) {
+    const directFunds = await readDirectFundsD1(d1, userId);
+    const { list, totals, values } = recordQuery(userId, filters, directFunds);
     const [rows, aggregate, funds, plans] = await d1.batch([
-      d1.prepare(paginated).bind(...values, ...page),
+      d1.prepare(`${list} LIMIT ? OFFSET ?`).bind(...values, ...page),
       d1.prepare(totals).bind(...values),
       d1.prepare(PENDING_FUNDS_SQL).bind(),
       d1.prepare(PICKER_PLANS_SQL).bind(userId),
     ]);
     return assembleRecords(rows.results as InvestmentRecord[], aggregate.results[0] as Totals,
-      funds.results as PickerFund[], plans.results as PickerPlan[]);
+      funds.results as PickerFund[], plans.results as PickerPlan[], directFunds);
   }
 
   const db = getDb();
-  return db.transaction(() => assembleRecords(
-    db.prepare(paginated).all(...values, ...page) as InvestmentRecord[],
-    db.prepare(totals).get(...values) as Totals,
-    db.prepare(PENDING_FUNDS_SQL).all() as PickerFund[],
-    db.prepare(PICKER_PLANS_SQL).all(userId) as PickerPlan[],
-  ))();
+  return db.transaction(() => {
+    const directFunds = db.prepare(DIRECT_RECORD_FUNDS_SQL).all(userId) as DirectRecordFund[];
+    const { list, totals, values } = recordQuery(userId, filters, directFunds);
+    return assembleRecords(
+      db.prepare(`${list} LIMIT ? OFFSET ?`).all(...values, ...page) as InvestmentRecord[],
+      db.prepare(totals).get(...values) as Totals,
+      db.prepare(PENDING_FUNDS_SQL).all() as PickerFund[],
+      db.prepare(PICKER_PLANS_SQL).all(userId) as PickerPlan[],
+      directFunds,
+    );
+  })();
 }
 
 export async function readInvestmentRecordsForExport(userId: string, filters: RecordFilters, d1?: ReconcileD1) {
-  const { list, values } = recordQuery(userId, filters);
-  if (!d1) return getDb().prepare(list).all(...values) as InvestmentRecord[];
-  const [rows] = await d1.batch([d1.prepare(list).bind(...values)]);
-  return rows.results as InvestmentRecord[];
+  const byCompany = parseDirectPlatformKey(filters.account) != null;
+  if (d1) {
+    const directFunds = byCompany ? await readDirectFundsD1(d1, userId) : [];
+    const { list, values } = recordQuery(userId, filters, directFunds);
+    const [rows] = await d1.batch([d1.prepare(list).bind(...values)]);
+    return rows.results as InvestmentRecord[];
+  }
+  const db = getDb();
+  return db.transaction(() => {
+    const directFunds = byCompany ? db.prepare(DIRECT_RECORD_FUNDS_SQL).all(userId) as DirectRecordFund[] : [];
+    const { list, values } = recordQuery(userId, filters, directFunds);
+    return db.prepare(list).all(...values) as InvestmentRecord[];
+  })();
 }
 
 export async function investmentRecordsD1(): Promise<ReconcileD1 | undefined> {

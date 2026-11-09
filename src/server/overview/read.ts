@@ -23,7 +23,7 @@ export async function loadOverviewDca() {
 export async function loadInvestmentOverview(today = beijingTodayISO()) {
   const user = await requireUser();
   const [holdings, { plans, records, managers }] = await Promise.all([loadFundHoldings(user.id), loadOverviewDca()]);
-  const installments = nextQuotaInstallments(plans, records, today);
+  const installments = nextQuotaInstallments(plans, records, today, managers);
   let quotaImpacts: ReturnType<typeof assessQuotaImpacts>["impacts"] = [];
   if (installments.length) {
     const [database, funds] = await Promise.all([fundDatabase(), listNasdaqFundsForRuntime()]);

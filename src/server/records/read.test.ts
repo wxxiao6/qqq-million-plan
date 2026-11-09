@@ -34,6 +34,7 @@ function addUsers() {
 
 function addRecord(input: {
   account?: string;
+  symbol?: string;
   status?: string;
   date?: string | null;
   cash?: number;
@@ -42,12 +43,12 @@ function addRecord(input: {
   nav?: number;
 } = {}) {
   const {
-    account = "alipay", status = "pending", date = "2026-11-05", cash = 500.25, owner = "owner", auto = 0, nav = null,
+    account = "alipay", symbol = "016452", status = "pending", date = "2026-11-05", cash = 500.25, owner = "owner", auto = 0, nav = null,
   } = input;
   const row = ledger.db.prepare(`INSERT INTO positions(account,exposure,symbol,shares,cost,status,recorded_on,
       updated_at,cash_debited,fee_amount,execution_on,cutoff_period,order_origin,auto_generated,t_nav,user_id)
-    VALUES (?,'nasdaq','016452',?,?,?,'2026-11-06','2026-11-07',?,0,?,'before_15',?,?,?,?)`)
-    .run(account, status === "settled" ? 100 : null, cash, status, date == null ? null : cash, date,
+    VALUES (?,'nasdaq',?,?,?,?,'2026-11-06','2026-11-07',?,0,?,'before_15',?,?,?,?)`)
+    .run(account, symbol, status === "settled" ? 100 : null, cash, status, date == null ? null : cash, date,
       date == null ? null : "manual", auto, nav, owner);
   return Number(row.lastInsertRowid);
 }
@@ -87,6 +88,37 @@ describe("investment record reads", () => {
     expect(exported.map((row) => row.id)).toEqual(jd.toReversed());
     expect(investmentRecordsCsv(exported)).toContain("京东");
     expect(investmentRecordsCsv(exported)).not.toContain("支付宝");
+  });
+
+  it("uses the same direct company for totals, pagination, export, and missing manager identities", async () => {
+    addUsers();
+    const addFund = ledger.db.prepare("INSERT INTO funds(code,name,manager,currency,venue,source_url,updated_at) VALUES (?, ?, ?, 'CNY', 'otc', 'fixture', '2026-11-01')");
+    for (const [symbol, manager] of [["999981", "南方基金管理股份有限公司"], ["999982", " 南方基金 "], ["999983", "广发基金管理有限公司"]]) {
+      addFund.run(symbol, symbol, manager);
+    }
+    const first = addRecord({ account: "gf_direct", symbol: "999981", status: "settled", cash: 10 });
+    const second = addRecord({ account: "gf_direct", symbol: "999982", status: "settled", cash: 20 });
+    addRecord({ account: "gf_direct", symbol: "999983", status: "settled", cash: 40 });
+    const unknown = addRecord({ account: "gf_direct", symbol: "999984", status: "settled", cash: 50 });
+    addRecord({ account: "jd", symbol: "999981", status: "settled", cash: 60 });
+    addRecord({ account: "gf_direct", symbol: "999981", status: "settled", cash: 70, owner: "member" });
+    const filters = parseRecordFilters({ account: "direct:南方基金" });
+    const local = await readInvestmentRecords("owner", filters);
+    expect(await readInvestmentRecords("owner", filters, binding(ledger.db))).toEqual(local);
+    expect(local.totals).toMatchObject({ count: 2, confirmedCents: 3000 });
+    expect(local.rows.map((row) => row.id)).toEqual([second, first]);
+    expect(local.rows.map((row) => row.account)).toEqual(["gf_direct", "gf_direct"]);
+    expect(local.directPlatforms).toEqual([
+      { value: "direct:广发基金", label: "广发基金" },
+      { value: "direct:南方基金", label: "南方基金" },
+      { value: "direct:__unknown__", label: "未识别基金公司" },
+    ]);
+    const exported = await readInvestmentRecordsForExport("owner", filters, binding(ledger.db));
+    expect(exported).toEqual(local.rows);
+    expect(investmentRecordsCsv(exported).match(/南方基金/g)).toHaveLength(2);
+    const unresolved = await readInvestmentRecords("owner", parseRecordFilters({ account: "direct:__unknown__" }));
+    expect(unresolved.rows.map((row) => row.id)).toEqual([unknown]);
+    expect((await readInvestmentRecords("owner", parseRecordFilters({ account: "gf_direct" }))).totals.count).toBe(4);
   });
 
   it.each(["sqlite", "d1"] as const)("explicit confirmation replaces the estimate and updates only the selected record on %s", async (runtime) => {

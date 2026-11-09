@@ -223,24 +223,8 @@ export function listNasdaqHoldingNames(): Record<string, string> {
   return Object.fromEntries(rows.map((row) => [row.code, row.name]));
 }
 
-export const NASDAQ_HOLDING_MANAGERS_SQL = `
-      SELECT f.code,
-             COALESCE(
-               (
-                 SELECT c.seller
-                 FROM nasdaq_fund_sales_channels c
-                 WHERE c.code = f.code
-                   AND c.channel_kind = 'direct'
-                   AND c.verification_status = 'verified'
-                   AND c.seller <> '基金管理人直销'
-                 ORDER BY c.seller
-                 LIMIT 1
-               ),
-               f.manager
-             ) AS manager
-      FROM nasdaq_funds f
-      WHERE f.currency = 'CNY' AND f.manager IS NOT NULL
-    `;
+// Use catalog management identity, independent of selling agents and quota evidence.
+export const NASDAQ_HOLDING_MANAGERS_SQL = "SELECT code,manager FROM funds WHERE manager IS NOT NULL";
 
 export function listNasdaqHoldingManagers(): Record<string, string> {
   const rows = getDb().prepare(NASDAQ_HOLDING_MANAGERS_SQL).all() as Array<{ code: string; manager: string }>;

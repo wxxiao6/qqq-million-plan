@@ -58,13 +58,28 @@ describe("投资总览", () => {
     });
   });
 
-  it("基金公司直销聚合管理人，历史不匹配计划仍可按原渠道找到", () => {
+  it("基金公司直销按两家管理人的合计分别导航，缺失管理人仍可查询", () => {
     const direct = { account: "gf_direct", channelKind: "direct" } as const;
-    const plans = [plan(1, direct), plan(2, { ...direct, symbol: "019547" }), plan(3, { account: "gf_direct" })];
-    const managers = { "016452": "南方基金", "019547": "广发基金" };
-    expect(buildInvestmentOverview(holdings(row(1, { account: "gf_direct" })), plans, [], managers, date).platforms).toMatchObject([
-      { account: "gf_direct", planCount: 2, holdingsHref: "/holdings?account=gf_direct", dcaHref: "/dca?planChannel=direct" },
-      { label: "平台待核实", planCount: 1, holdingsHref: null, dcaHref: "/dca?planChannel=agency&platform=gf_direct" },
-    ]);
+    const managers = { "016452": "南方基金", "016453": "南方基金管理股份有限公司", "019547": "广发基金", "019548": "广发基金管理有限公司" };
+    const fundCodes = Object.keys(managers);
+    const plans = [
+      ...fundCodes.map((symbol, index) => plan(index + 1, { ...direct, symbol })),
+      plan(5, { account: "gf_direct" }),
+    ];
+    const positions = holdings(...[...fundCodes, "999993"].map((symbol, index) =>
+      row(index + 1, { account: "gf_direct", symbol })));
+    const { platforms } = buildInvestmentOverview(positions, plans, [], managers, date);
+    const byAccount = Object.fromEntries(platforms.map((item) => [item.account, item]));
+    for (const company of ["南方基金", "广发基金"]) {
+      const key = `direct:${company}`;
+      const account = new URLSearchParams({ account: key });
+      expect(byAccount[key]).toMatchObject({
+        label: company, planCount: 2, holdings: { marketValue: 240, fundCount: 2 },
+        holdingsHref: `/holdings?${account}`, recordsHref: `/records?${account}`,
+        dcaHref: `/dca?${new URLSearchParams({ planChannel: "direct", platform: key })}`,
+      });
+    }
+    expect(byAccount["direct:__unknown__"]).toMatchObject({ label: "未识别基金公司", holdings: { marketValue: 120, fundCount: 1 } });
+    expect(byAccount["agency:gf_direct"]).toMatchObject({ label: "平台待核实", planCount: 1, holdingsHref: null, dcaHref: "/dca?planChannel=agency&platform=gf_direct" });
   });
 });

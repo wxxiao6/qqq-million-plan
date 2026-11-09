@@ -4,38 +4,35 @@ import { useEffect, useId, useRef } from "react";
 import { Search, X } from "lucide-react";
 import { FilterSelect } from "@/components/filter-select";
 import { accountLabel, PLATFORM_ORDER } from "@/components/labels";
-import { salesDetails, UNKNOWN_SALES_DETAIL, type SalesFilterRow } from "@/lib/sales-channel-filter";
+import { directPlatformOptions, parseDirectPlatformKey, salesPlatform, type PurchasePlatformRow } from "@/lib/purchase-platform";
 import type { HoldingSortOrder } from "@/lib/holdings-dashboard";
 import { HOLDING_FUND_SCOPES, type HoldingFundScope } from "@/lib/fund-category";
 
 const platforms = [
   { value: "all", label: "全部平台" },
   { value: "agency", label: "全部代销" },
-  ...PLATFORM_ORDER.map((value) => ({ value, label: value === "gf_direct" ? "基金公司直销" : accountLabel(value) })),
+  ...PLATFORM_ORDER.map((value) => ({ value, label: value === "gf_direct" ? "全部基金公司直销" : accountLabel(value) })),
 ];
 const sorts = [{ value: "gain", label: "持有收益排序" }, { value: "gainRate", label: "持有收益率排序" }, { value: "value", label: "持仓市值排序" }, { value: "dayGain", label: "单日收益排序" }, { value: "navDate", label: "净值日期排序" }] as const;
 
-export function HoldingsFilters({ rows, managers, query, scope, platform, manager, sort, onQueryChange, onScopeChange, onPlatformChange, onManagerChange, onSortChange }: {
-  rows: SalesFilterRow[];
+export function HoldingsFilters({ rows, managers, query, scope, platform, sort, onQueryChange, onScopeChange, onPlatformChange, onSortChange }: {
+  rows: PurchasePlatformRow[];
   managers: Record<string, string>;
   query: string;
   scope: HoldingFundScope;
   platform: string;
-  manager: string;
   sort: HoldingSortOrder;
   onQueryChange: (value: string) => void;
   onScopeChange: (value: HoldingFundScope) => void;
   onPlatformChange: (value: string) => void;
-  onManagerChange: (value: string) => void;
   onSortChange: (value: HoldingSortOrder) => void;
 }) {
   const search = useRef<HTMLInputElement>(null);
   const hintId = useId();
-  const showManagers = platform === "gf_direct";
-  const managerOptions = salesDetails(rows, managers, "direct").map((value) => ({
-    value,
-    label: value === UNKNOWN_SALES_DETAIL ? "基金公司待核实" : value,
-  }));
+  const companies = directPlatformOptions(rows, managers);
+  if (parseDirectPlatformKey(platform) && !companies.some(({ value }) => value === platform)) {
+    companies.push({ value: platform, label: salesPlatform("direct", platform).label });
+  }
 
   useEffect(() => {
     function focusSearch(event: KeyboardEvent) {
@@ -71,11 +68,10 @@ export function HoldingsFilters({ rows, managers, query, scope, platform, manage
     </div>
     <p id={hintId} className="sr-only">输入即筛选当前持仓。按 Escape 清空搜索，保留其他筛选条件。</p>
 
-    <div className={`mt-4 grid min-w-0 grid-cols-2 items-end gap-3 ${showManagers ? "lg:grid-cols-4" : "sm:grid-cols-3"}`}>
+    <div className="mt-4 grid min-w-0 grid-cols-2 items-end gap-3 sm:grid-cols-3">
       <FilterSelect label="范围" ariaLabel="持仓范围" value={scope} onValueChange={onScopeChange} options={HOLDING_FUND_SCOPES} triggerClassName="data-[size=default]:h-11" />
-      <FilterSelect label="购买平台" value={platform} onValueChange={onPlatformChange} options={platforms} triggerClassName="data-[size=default]:h-11" />
-      {showManagers ? <FilterSelect label="基金公司" value={manager} onValueChange={onManagerChange} options={[{ value: "all", label: "全部基金公司" }, ...managerOptions]} triggerClassName="data-[size=default]:h-11" /> : null}
-      <FilterSelect<HoldingSortOrder> label="排序" value={sort} onValueChange={onSortChange} options={sorts} className={showManagers ? undefined : "col-span-2 sm:col-span-1"} triggerClassName="data-[size=default]:h-11" />
+      <FilterSelect label="购买平台" value={platform} onValueChange={onPlatformChange} options={[...platforms, ...companies]} triggerClassName="data-[size=default]:h-11" />
+      <FilterSelect<HoldingSortOrder> label="排序" value={sort} onValueChange={onSortChange} options={sorts} className="col-span-2 sm:col-span-1" triggerClassName="data-[size=default]:h-11" />
     </div>
   </div>;
 }

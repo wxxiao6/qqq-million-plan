@@ -1,3 +1,4 @@
+import { parseDirectPlatformKey, purchaseChannel, purchasePlatform, type PurchasePlatformRow } from "./purchase-platform";
 import { decimal, roundMoney, sumDecimal, sumMoney } from "./decimal";
 import type { PositionDetail } from "@/server/ledger";
 import { advanceWeekdays } from "./format";
@@ -30,6 +31,15 @@ export function filterHoldingPositions(positions: PositionDetail[], names: Recor
     (!normalized || (exactCode ? position.symbol === normalized :
       `${position.symbol} ${names[position.symbol] ?? ""}`.toLocaleLowerCase().includes(normalized))),
   );
+}
+
+/** The holdings list and the history view use the same purchase-platform scope. */
+export function filterHoldingPurchaseScope<T extends PurchasePlatformRow>(rows: T[], managers: Record<string, string>, account: string): T[] {
+  if (account === "all") return rows;
+  if (account === "agency") return rows.filter((row) => purchaseChannel(row) === "agency");
+  const directPlatform = parseDirectPlatformKey(account);
+  if (directPlatform) return rows.filter((row) => purchasePlatform(row, managers).key === directPlatform);
+  return rows.filter((row) => row.account === account);
 }
 
 type HoldingSourceCounts = { estimatedCount: number; confirmedCount: number; recordedCount: number; baselineCount: number };
