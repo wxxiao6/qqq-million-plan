@@ -4,13 +4,14 @@ import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { useState } from "react";
 import { DropdownMenu } from "radix-ui";
-import { BriefcaseBusiness, CalendarDays, Check, ChevronDown, LoaderCircle, LogOut, Radar } from "lucide-react";
+import { BriefcaseBusiness, CalendarDays, Check, ChevronDown, ClipboardList, LoaderCircle, LogOut, Radar } from "lucide-react";
 import { toast } from "sonner";
 
 const PAGES = [
   { href: "/quota", label: "纳指雷达", icon: Radar },
   { href: "/holdings/manage", label: "我的持仓", icon: BriefcaseBusiness },
   { href: "/dca", label: "我的定投", icon: CalendarDays },
+  { href: "/records", label: "投资记录", icon: ClipboardList },
 ] as const;
 
 export function AccountMenu({ email }: { email: string }) {
