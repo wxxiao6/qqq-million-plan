@@ -1,6 +1,7 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
-import { dcaImportCostComparison, InvestmentRecords, investmentRecordFilterUrl, isPurchaseTransaction, readInvestmentRecordFilters, summarizeInvestmentTransactions } from "./investment-records";
+import { dcaImportCostComparison, filterInvestmentRecords, InvestmentRecords, investmentRecordFilterUrl, isPurchaseTransaction, readInvestmentRecordFilters, summarizeInvestmentTransactions } from "./investment-records";
+import { investmentRecordsCsv } from "@/lib/investment-record-export";
 import type { PositionDetail } from "@/server/ledger";
 
 vi.mock("next/link", () => ({ default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props}>{children}</a> }));
@@ -49,10 +50,33 @@ describe("投资记录页", () => {
     expect(html).toContain("南方纳指");
     expect(html).toContain("T日 2026-11-05");
     expect(html).toContain("确认份额 / 成本");
+    expect(html).toContain("导出当前 1 笔 CSV");
   });
 
   it("空账本显示空状态", () => {
-    expect(renderToStaticMarkup(<InvestmentRecords positions={[]} names={{}}/>)).toContain("当前筛选范围没有投资记录");
+    const html = renderToStaticMarkup(<InvestmentRecords positions={[]} names={{}}/>);
+    expect(html).toContain("当前筛选范围没有投资记录");
+    expect(html).toContain('disabled=""');
+  });
+
+  it("导出与账户、月份、状态和批次筛选后的页面行一致", () => {
+    const matching = row({ id: 4, account: "jd", executionOn: "2026-11-04", status: "settled", dcaImportBatchId: "batch-a" });
+    const otherAccount = row({ id: 5, account: "alipay", executionOn: "2026-11-04", status: "settled", dcaImportBatchId: "batch-a" });
+    const otherBatch = row({ id: 6, account: "jd", executionOn: "2026-11-04", status: "settled", dcaImportBatchId: "batch-b" });
+    const visible = filterInvestmentRecords([matching, otherAccount, otherBatch], { status: "settled", account: "jd", month: "2026-11", importBatch: "batch-a" });
+    const csv = investmentRecordsCsv(visible, { "016452": "南方纳指" }, {}, (account) => account);
+    expect(csv.split("\r\n").filter(Boolean)).toHaveLength(2);
+    expect(csv).toContain("南方纳指");
+    expect(csv).not.toContain("batch-b");
+    expect(csv).not.toContain("alipay");
+  });
+
+  it("导出 CSV 带 UTF-8 BOM，并正确转义特殊文本且防止公式注入", () => {
+    const csv = investmentRecordsCsv([row({ note: null })], { "016452": '南方, "纳指"\n第二行' }, {}, (account) => account);
+    expect(csv.startsWith("\uFEFF")).toBe(true);
+    expect(csv).toContain('"南方, ""纳指""\n第二行"');
+    const injected = investmentRecordsCsv([row()], { "016452": "=IMPORTXML(\"https://example.invalid\")" }, {}, (account) => account);
+    expect(injected).toContain("'=IMPORTXML(\"\"https://example.invalid\"\")");
   });
 
   it("显示可回看的导入批次摘要且不依赖文件名", () => {

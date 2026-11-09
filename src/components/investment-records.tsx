@@ -20,6 +20,7 @@ import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
 import type { PositionDetail } from "@/server/ledger";
 import type { DcaImportBatchSummary } from "@/server/ledger/import-batches";
+import { investmentRecordsCsv } from "@/lib/investment-record-export";
 
 type StatusFilter = "all" | PositionDetail["status"];
 type ImportAccount = PositionDetail["account"];
@@ -49,6 +50,12 @@ export function investmentRecordFilterUrl(filters: RecordFilters, current = "") 
   if (filters.importBatch) params.set("batch", filters.importBatch);
   const query = params.toString();
   return `/records${query ? `?${query}` : ""}`;
+}
+
+export function filterInvestmentRecords(positions: PositionDetail[], filters: RecordFilters) {
+  const { status, account, month, importBatch } = filters;
+  return positions.filter((row) => (status === "all" || row.status === status) && (account === "all" || row.account === account) && (month === "all" || (row.executionOn ?? row.recordedOn)?.startsWith(month)) && (importBatch == null || row.dcaImportBatchId === importBatch))
+    .sort((a, b) => (b.executionOn ?? b.recordedOn ?? "").localeCompare(a.executionOn ?? a.recordedOn ?? "") || b.id - a.id);
 }
 
 function mappingStorage(): Storage | null {
@@ -92,9 +99,19 @@ export function InvestmentRecords({ positions, names, managers = {}, importBatch
   const { status, account, month, importBatch } = filters;
   const months = useMemo(() => [...new Set(positions.map((row) => (row.executionOn ?? row.recordedOn)?.slice(0, 7)).filter((value): value is string => Boolean(value)))].sort().reverse(), [positions]);
   const accounts = useMemo(() => [...new Set(positions.map((row) => row.account))].sort(), [positions]);
-  const visible = useMemo(() => positions.filter((row) => (status === "all" || row.status === status) && (account === "all" || row.account === account) && (month === "all" || (row.executionOn ?? row.recordedOn)?.startsWith(month)) && (importBatch == null || row.dcaImportBatchId === importBatch))
-    .sort((a, b) => (b.executionOn ?? b.recordedOn ?? "").localeCompare(a.executionOn ?? a.recordedOn ?? "") || b.id - a.id), [positions, status, account, month, importBatch]);
+  const visible = useMemo(() => filterInvestmentRecords(positions, filters), [positions, filters]);
   const { pending, confirmed } = summarizeInvestmentTransactions(visible);
+
+  function exportVisibleRecords() {
+    if (!visible.length) return;
+    const csv = investmentRecordsCsv(visible, names, managers, accountLabel);
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "投资记录-当前筛选.csv";
+    link.click();
+    window.setTimeout(() => URL.revokeObjectURL(url), 0);
+  }
 
   return <div className="page-stack">
     <DcaTransactionImport />
@@ -105,7 +122,7 @@ export function InvestmentRecords({ positions, names, managers = {}, importBatch
     </div>
     {importBatches.length ? <section className="section-band" aria-label="最近导入批次"><div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">最近导入批次</h2><p className="mt-1 text-sm text-muted-foreground">保留核对结果摘要，不保存原始文件或文件名。</p></div>{importBatch ? <Button type="button" variant="outline" size="sm" onClick={() => updateFilters({ ...filters, importBatch: null })}>清除批次筛选</Button> : null}</div><div className="mt-4 grid gap-2 md:grid-cols-2 xl:grid-cols-3">{importBatches.map((batch) => <article key={batch.id} className={`rounded-xl border p-4 ${importBatch === batch.id ? "border-copper bg-copper/5" : "border-border"}`}><div className="flex items-center justify-between gap-3"><p className="font-medium">{batch.sourceKind === "file" ? "文件导入" : "手动粘贴"}</p><time className="text-xs text-muted-foreground">{new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short" }).format(new Date(batch.importedAt))}</time></div><p className="mt-2 text-sm text-muted-foreground">共 {batch.totalRows} 行 · 更新 {batch.updatedRows} · 重复 {batch.duplicateRows}</p><p className="mt-1 text-xs text-muted-foreground">待核查 {batch.conflictRows} · 未匹配 {batch.unmatchedRows} · 格式错误 {batch.errorRows}</p><Button type="button" variant="link" size="sm" className="mt-2 h-auto px-0" disabled={!batch.linkedRows} onClick={() => updateFilters({ status: "all", account: "all", month: "all", importBatch: batch.id })}>查看本批 {batch.linkedRows} 笔已更新记录</Button></article>)}</div></section> : null}
     <section className="section-band" aria-label="投资记录">
-      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">全部投资记录</h2><p className="mt-1 text-sm text-muted-foreground">按申购日期倒序排列；待确认记录需对照购买平台核实。</p></div><Link href="/holdings/manage" className="text-sm font-medium text-copper">查看持仓收益 →</Link></div>
+      <div className="flex flex-wrap items-end justify-between gap-3"><div><h2 className="text-lg font-semibold">全部投资记录</h2><p className="mt-1 text-sm text-muted-foreground">按申购日期倒序排列；待确认记录需对照购买平台核实。</p></div><div className="flex flex-wrap items-center gap-3"><Button type="button" variant="outline" size="sm" disabled={!visible.length} aria-label={`导出当前筛选的 ${visible.length} 笔投资记录 CSV`} onClick={exportVisibleRecords}>导出当前 {visible.length} 笔 CSV</Button><Link href="/holdings/manage" className="text-sm font-medium text-copper">查看持仓收益 →</Link></div></div>
       <div className="mt-5 grid grid-cols-3 gap-3 border-b border-border pb-4">
         <label className="grid gap-1.5 text-xs text-muted-foreground">记录状态<select aria-label="记录状态筛选" value={status} onChange={(event) => updateFilters({ ...filters, status: event.target.value as StatusFilter })} className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground">{([["all", "全部状态"], ["pending", "待确认"], ["settled", "已确认"], ["failed", "申购失败"], ["cancelled", "已撤单"]] as const).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label>
         <label className="grid gap-1.5 text-xs text-muted-foreground">购买平台<select aria-label="购买平台筛选" value={account} onChange={(event) => updateFilters({ ...filters, account: event.target.value })} className="h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground"><option value="all">全部平台</option>{accounts.map((value) => <option key={value} value={value}>{accountLabel(value)}</option>)}</select></label>
