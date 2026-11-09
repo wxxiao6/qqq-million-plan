@@ -332,7 +332,7 @@ export function DcaPlanForm({
         <form ref={formRef} onSubmit={onSubmit} className="flex max-h-[90dvh] min-h-0 flex-col" aria-busy={pending}>
           <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left sm:px-6">
             <DialogTitle>{initial ? "编辑定投计划" : "新增定投"}</DialogTitle>
-            <DialogDescription>选基金、填金额、设置节奏。到期自动记账，实际扣款以购买平台为准。</DialogDescription>
+            <DialogDescription>选基金、填金额、设置节奏。系统会按计划日生成投入估算；实际扣款以购买平台流水为准，可批量核对。</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto px-5 py-5 sm:px-6">
           {savedAndContinuing ? <p role="status" className="mb-4 rounded-lg bg-gain/10 px-3 py-2 text-sm text-gain">计划已保存。继续选择下一只基金；购买渠道、账户和投入节奏已保留。</p> : null}
@@ -375,7 +375,7 @@ export function DcaPlanForm({
               {!initial ? <div className="grid grid-cols-2 gap-2" role="group" aria-label="录入方式">{([["now", "从现在开始", "今天起安排后续投入"], ["history", "补录已有定投", "按原计划补记历史投入"]] as const).map(([value, label, hint]) => <button key={value} type="button" aria-pressed={creationMode === value} onClick={() => { setCreationMode(value); setStartDate(today); setConfirmedPreview(null); }} className={`rounded-xl border px-3 py-3 text-left focus-visible:outline-2 focus-visible:outline-ring ${creationMode === value ? "border-copper bg-copper/5" : "border-border hover:bg-muted/40"}`}><span className="block text-sm font-medium">{label}</span><span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{hint}</span></button>)}</div> : null}
               <div className="grid gap-2"><Label htmlFor={`dca-start-${initial?.id ?? "new"}`}>{creationMode === "history" && !initial ? "补录起始日" : "起始日"}</Label><Input id={`dca-start-${initial?.id ?? "new"}`} type="date" min={!initial && creationMode === "now" ? today : undefined} max={!initial && creationMode === "history" ? today : undefined} value={startDate} onChange={(event) => setStartDate(event.target.value)} className="h-11" required /></div>
               <div aria-live="polite" className="rounded-xl bg-muted/50 px-3.5 py-3 text-xs leading-relaxed">
-                {preview.ok ? <>{!initial ? <><p className="font-medium text-foreground">{creationMode === "history" ? <>将生成 {preview.count} 笔记账记录，合计 <Money value={preview.total} /></> : <>首期计划日 <span className="font-mono">{preview.firstDate}</span></>}</p><p className="mt-1 text-muted-foreground">{creationMode === "history" ? `${preview.historicalCount} 笔历史期次${preview.count > preview.historicalCount ? "，含今天 1 笔" : ""}；下一期 ${preview.nextDate}。` : preview.count ? "今天的期次将在保存后自动记账。" : "首期到期后自动记账。"} 自动记账金额按每期投入估算，含手续费，请对照平台核对。</p></> : <p className="text-muted-foreground">保存后按调整后的计划安排记账，历史记录保留。</p>}</> : <p className="text-muted-foreground">{preview.error}</p>}
+                {preview.ok ? <>{!initial ? <><p className="font-medium text-foreground">{creationMode === "history" ? <>将生成 {preview.count} 笔计划估算记录，合计 <Money value={preview.total} /></> : <>首期计划日 <span className="font-mono">{preview.firstDate}</span></>}</p><p className="mt-1 text-muted-foreground">{creationMode === "history" ? `${preview.historicalCount} 笔历史期次${preview.count > preview.historicalCount ? "，含今天 1 笔" : ""}；下一期 ${preview.nextDate}。` : preview.count ? "今天的计划日将在保存后生成估算记录。" : "首期计划日到达后生成估算记录。"} 估算按每期投入计算（含手续费），不代表平台已扣款；可导入平台流水批量核对。</p></> : <p className="text-muted-foreground">保存后按调整后的计划生成估算记录，历史记录保留。</p>}</> : <p className="text-muted-foreground">{preview.error}</p>}
                 {preview.ok && creationError ? <p role="alert" className="mt-1 text-loss">{creationError}</p> : null}
               </div>
               {!initial && creationMode === "history" && preview.ok && preview.count > 0 ? <label className="flex items-start gap-2.5 text-xs leading-relaxed"><input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--copper)]" checked={previewConfirmed} onChange={(event) => setConfirmedPreview(event.target.checked ? previewKey : null)} /><span>我已核对补录范围：截至 {today}，共 {preview.count} 笔、合计 <Money value={preview.total} />，与购买平台记录一致。</span></label> : null}
@@ -458,7 +458,7 @@ export function DcaStatusButton({ id, status }: { id: number; status: "active" |
     <DialogTrigger asChild><QuietButton>{pausing ? "暂停计划" : "恢复计划"}</QuietButton></DialogTrigger>
     <DialogContent className="sm:max-w-md">
       <DialogHeader className="text-left"><DialogTitle>{pausing ? "暂停这项计划？" : "恢复这项计划？"}</DialogTitle>
-        <p className="text-sm text-muted-foreground">{pausing ? "暂停后停止自动记账，已记录的申购和持仓会保留。此操作不会更改购买渠道的真实定投设置。" : "恢复后从今天起按计划自动记账，不补记暂停期间的期次。此操作不会更改购买渠道的真实定投设置。"}</p>
+        <p className="text-sm text-muted-foreground">{pausing ? "暂停后停止生成计划估算记录，已记录的申购和持仓会保留。此操作不会更改购买渠道的真实定投设置。" : "恢复后从今天起继续生成计划估算记录，不补记暂停期间的期次。此操作不会更改购买渠道的真实定投设置。"}</p>
       </DialogHeader>
       <FormError error={error} />
       <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>取消</Button><Button disabled={pending} onClick={async () => {
@@ -477,7 +477,7 @@ export function EndDcaButton({ id }: { id: number }) {
   return <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setError(null); }}>
     <DialogTrigger asChild><QuietButton className="text-destructive hover:text-destructive">结束计划</QuietButton></DialogTrigger>
     <DialogContent className="sm:max-w-md">
-      <DialogHeader className="text-left"><DialogTitle>结束这项计划？</DialogTitle><p className="text-sm text-muted-foreground">结束后停止自动记账，计划不可恢复或编辑，历史记录和持仓仍会保留。此操作不会更改购买渠道的真实定投设置。</p></DialogHeader>
+      <DialogHeader className="text-left"><DialogTitle>结束这项计划？</DialogTitle><p className="text-sm text-muted-foreground">结束后停止生成计划估算记录，计划不可恢复或编辑，历史记录和持仓仍会保留。此操作不会更改购买渠道的真实定投设置。</p></DialogHeader>
       <FormError error={error} />
       <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>取消</Button><Button disabled={pending} onClick={async () => {
         setPending(true); setError(null);
