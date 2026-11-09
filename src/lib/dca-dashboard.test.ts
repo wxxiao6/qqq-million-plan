@@ -22,6 +22,16 @@ it("本月已确认按申购月份统计，待确认跨月累计，失败撤单�
   expect(summarizeDcaProgress([], "2026-11-03")).toEqual({ monthlyConfirmed: 0, pendingCount: 0, pendingAmount: 0 });
 });
 
+it("扣款汇总对待确认和已确认的小额记录使用精确金额累加", () => {
+  const records = [
+    { status: "pending", executionOn: "2026-11-03", recordedOn: "2026-11-03", cashDebited: 0.1 },
+    { status: "pending", executionOn: "2026-11-03", recordedOn: "2026-11-03", cashDebited: 0.2 },
+    { status: "settled", executionOn: "2026-11-03", recordedOn: "2026-11-03", cashDebited: 0.1 },
+    { status: "failed", executionOn: "2026-11-03", recordedOn: "2026-11-03", cashDebited: 9.99 },
+  ];
+  expect(summarizeDcaProgress(records, "2026-11-03")).toEqual({ monthlyConfirmed: 0.1, pendingCount: 2, pendingAmount: 0.3 });
+});
+
 describe("定投管理今日安排", () => {
   it("大成公司筛选合并两地直销中心的计划、执行记录与金额统计", () => {
     const plans = [

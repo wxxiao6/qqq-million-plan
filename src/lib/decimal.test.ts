@@ -62,6 +62,7 @@ describe("统一基金计算精度", () => {
   });
 
   it("大量分金额定投累计保持精确", () => {
+    expect(sumMoney([0.1, 0.2])).toBe(0.3);
     expect(sumMoney(Array(10000).fill(0.01))).toBe(100);
     const records = Array.from({ length: 1000 }, () => ({ planId: 1, executionOn: "2026-11-03", recordedOn: "2026-11-03", cashDebited: 0.01, status: "settled" }));
     expect(summarizeDcaAmounts([], records, "2026-11-03")).toEqual({ daily: 10, monthly: 10, total: 10 });

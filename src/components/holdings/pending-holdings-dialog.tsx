@@ -8,6 +8,7 @@ import { Money } from "@/components/money";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import type { PositionDetail } from "@/server/ledger";
+import { sumMoney } from "@/lib/decimal";
 import { ResolvePendingForm } from "./pending-forms";
 
 export function PendingHoldingsDialog({ positions, names, managers, trigger }: {
@@ -37,7 +38,7 @@ export function PendingHoldingsDialog({ positions, names, managers, trigger }: {
           <label className="grid min-w-0 gap-1.5 text-xs text-muted-foreground">记录来源<select aria-label="待确认来源" value={source} onChange={(event) => setSource(event.target.value)} className="h-10 min-w-0 rounded-lg border border-input bg-card px-3 text-sm text-foreground"><option value="all">全部来源</option><option value="manual">手动申购</option><option value="dca">定投申购</option></select></label>
           <label className="grid min-w-0 gap-1.5 text-xs text-muted-foreground">申购月份<select aria-label="待确认月份" value={month} onChange={(event) => setMonth(event.target.value)} className="h-10 min-w-0 rounded-lg border border-input bg-card px-3 text-sm text-foreground"><option value="all">全部月份</option>{months.map((value) => <option key={value} value={value}>{value}</option>)}</select></label>
         </div>
-        <p className="text-xs text-muted-foreground">{visible.length} 笔待确认 · 合计 <Money value={visible.reduce((sum, position) => sum + position.cashDebited, 0)} /></p>
+        <p className="text-xs text-muted-foreground">{visible.length} 笔待确认 · 合计 <Money value={sumMoney(visible.map((position) => position.cashDebited))} /></p>
       </div>
       <div className="min-h-0 overflow-y-auto px-5 sm:px-6">
         {visible.length ? <div className="divide-y divide-border">{visible.map((position) => <article key={position.id} className="py-4">
