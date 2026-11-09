@@ -1,6 +1,7 @@
 import { getDb } from "@/server/db";
 import { HOLDING_FUNDS_SQL, PENDING_FUNDS_SQL } from "@/server/funds/personal";
 import { redirect } from "next/navigation";
+import { loginHref } from "@/lib/auth-navigation";
 import { getCurrentUser } from "@/server/auth/context";
 import { PositionForm } from "@/components/holdings/holdings-forms";
 import { PendingSubscriptionForm } from "@/components/holdings/pending-forms";
@@ -37,7 +38,7 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
   const initialSort = ["gain", "gainRate", "value", "dayGain", "navDate"].includes(params.sort ?? "") ? params.sort as "gain" | "gainRate" | "value" | "dayGain" | "navDate" : "value";
   const initialRange = params.range === "30" || params.range === "180" ? Number(params.range) as 30 | 180 : 90;
   const user = await getCurrentUser();
-  if (!user) redirect("/quota");
+  if (!user) redirect(loginHref("/holdings/manage"));
   const data = process.env.CLOUDFLARE_RUNTIME === "1"
     ? await (async () => {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");

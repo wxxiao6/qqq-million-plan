@@ -10,6 +10,7 @@ const data = vi.hoisted(() => ({
   managers: { "008971": "大成基金" },
 }));
 
+vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); } }));
 vi.mock("@/components/dca/dca-dashboard", () => ({ DcaDashboard: vi.fn(() => null) }));
 vi.mock("@/components/holdings/dca-forms", () => ({ DcaPlanForm: vi.fn(() => null) }));
 vi.mock("@/components/region", () => ({ PageHeader: (props: { aside?: unknown; lead?: string }) => { data.aside = props.aside ?? null; data.lead = props.lead ?? null; return null; } }));
@@ -87,7 +88,7 @@ it("restores a direct-sale detail filter from the URL", async () => {
 it.each(["0", "1"])("anonymous page requests redirect without reading the ledger (runtime %s)", async (runtime) => {
   vi.stubEnv("CLOUDFLARE_RUNTIME", runtime);
   vi.mocked(getCurrentUser).mockResolvedValueOnce(null);
-  await expect(DcaPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT");
+  await expect(DcaPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT:/login?next=%2Fdca");
   expect(getDcaBoard).not.toHaveBeenCalled();
   expect(readDcaDashboardD1).not.toHaveBeenCalled();
 });

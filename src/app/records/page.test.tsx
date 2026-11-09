@@ -30,9 +30,9 @@ describe("投资记录路由", () => {
     expect(renderToStaticMarkup(await RecordsPage())).toContain("投资记录");
     expect(state.getDb).toHaveBeenCalledOnce();
   });
-  it("访客不读取个人账本", async () => {
+  it("访客跳转登录并保留投资记录目的地，不读取个人账本", async () => {
     state.user = null;
-    await expect(RecordsPage()).rejects.toThrow("NEXT_REDIRECT:/quota");
+    await expect(RecordsPage()).rejects.toThrow("NEXT_REDIRECT:/login?next=%2Frecords");
     expect(vi.mocked(getCurrentUser)).toHaveBeenCalledOnce();
     expect(state.getDb).not.toHaveBeenCalled();
   });

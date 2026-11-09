@@ -1,6 +1,8 @@
 const DESTINATIONS: Record<string, string> = {
+  "/": "总览",
   "/holdings/manage": "持仓管理",
   "/dca": "定投管理",
+  "/records": "投资记录",
   "/quota": "纳指雷达",
 };
 

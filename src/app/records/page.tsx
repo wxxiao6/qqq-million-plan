@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { loginHref } from "@/lib/auth-navigation";
 import { InvestmentRecords } from "@/components/investment-records";
 import { PageHeader } from "@/components/region";
 import { getCurrentUser } from "@/server/auth/context";
@@ -14,7 +15,7 @@ export const dynamic = "force-dynamic";
 
 export default async function RecordsPage() {
   const user = await getCurrentUser();
-  if (!user) redirect("/quota");
+  if (!user) redirect(loginHref("/records"));
   let data: Pick<Awaited<ReturnType<typeof readHoldingsManagementD1>>, "positions" | "names" | "managers" | "pendingNames">;
   let importBatches;
   if (process.env.CLOUDFLARE_RUNTIME === "1") {

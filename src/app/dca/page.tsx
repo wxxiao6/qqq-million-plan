@@ -1,5 +1,6 @@
 import { DcaDashboard } from "@/components/dca/dca-dashboard";
 import { redirect } from "next/navigation";
+import { loginHref } from "@/lib/auth-navigation";
 import { getCurrentUser } from "@/server/auth/context";
 import { DcaPlanForm } from "@/components/holdings/dca-forms";
 import { PageHeader } from "@/components/region";
@@ -13,7 +14,7 @@ export const dynamic = "force-dynamic";
 
 export default async function DcaPage({ searchParams }: { searchParams: Promise<{ record?: string | string[]; symbol?: string; channel?: string; account?: string; detail?: string; status?: string }> }) {
   const user = await getCurrentUser();
-  if (!user) redirect("/quota");
+  if (!user) redirect(loginHref("/dca"));
   const params = await searchParams;
   const { record } = params;
   const requestedRecordId = typeof record === "string" && /^\d+$/.test(record) && Number.isSafeInteger(Number(record)) && Number(record) > 0 ? Number(record) : null;

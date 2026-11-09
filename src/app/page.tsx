@@ -1,4 +1,5 @@
 import { redirect } from "next/navigation";
+import { loginHref } from "@/lib/auth-navigation";
 import { getCurrentUser } from "@/server/auth/context";
 import { OverviewDashboard } from "@/components/overview-dashboard";
 import { getDb } from "@/server/db";
@@ -17,7 +18,7 @@ export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const user = await getCurrentUser();
-  if (!user) redirect("/quota");
+  if (!user) redirect(loginHref("/"));
   const today = beijingTodayISO();
   let data: Awaited<ReturnType<typeof readHoldingsManagementD1>>;
   if (process.env.CLOUDFLARE_RUNTIME === "1") {

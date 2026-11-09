@@ -38,9 +38,9 @@ describe("总览页", () => {
     expect(mocks.getDb).toHaveBeenCalledOnce();
   });
 
-  it("访客仍跳转到公开额度页且不会读取个人数据", async () => {
+  it("访客跳转到登录页并保留总览目的地，不读取个人数据", async () => {
     mocks.user = null;
-    await expect(HomePage()).rejects.toThrow("NEXT_REDIRECT:/quota");
+    await expect(HomePage()).rejects.toThrow("NEXT_REDIRECT:/login?next=%2F");
     expect(vi.mocked(getCurrentUser)).toHaveBeenCalledOnce();
     expect(mocks.getDb).not.toHaveBeenCalled();
   });
