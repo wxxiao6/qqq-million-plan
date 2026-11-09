@@ -21,9 +21,10 @@ function SignInCurrentPage({ pathname }: { pathname: string }) {
   return <SignInLink destination={query ? `${pathname}?${query}` : pathname} />;
 }
 
-function AmountVisibilityButton() {
+function AmountVisibilityButton({ pathname }: { pathname: string }) {
   const visible = useAmountVisibility();
-  const label = visible ? "隐藏持仓总览金额" : "显示持仓总览金额";
+  const scope = pathname === "/records" ? "投资记录" : "持仓总览";
+  const label = `${visible ? "隐藏" : "显示"}${scope}金额`;
   return <button type="button" title={label} aria-label={label} aria-pressed={!visible}
     className="inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-secondary hover:text-foreground"
     onClick={() => setAmountVisibility(!visible)}>
@@ -52,7 +53,7 @@ export function AppNav({ user }: { user: { email: string } | null }) {
         </nav>
         <div className="col-start-2 row-start-1 flex items-center justify-end gap-1.5 md:col-start-3 lg:gap-2">
           {user ? <>
-            <AmountVisibilityButton />
+            <AmountVisibilityButton pathname={pathname} />
             <AccountMenu email={user.email} />
           </> : <>
             <span className="hidden items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground sm:inline-flex"><UserRound className="size-3.5" aria-hidden="true" />访客模式</span>

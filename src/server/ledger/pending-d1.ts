@@ -76,7 +76,7 @@ export async function resolvePendingSubscriptionD1(db: ReconcileD1, input: Resol
   const now = new Date().toISOString();
   const statements = [db.prepare(`INSERT INTO app_kv(key,value) SELECT '__pending_resolve_guard__',NULL WHERE (${POSITION_SIGNATURE}) IS NOT ?`).bind(input.id, row.fingerprint)];
   if (input.outcome === "settled") {
-    statements.push(db.prepare(`UPDATE positions SET status='settled',shares=?,execution_on=?,cutoff_period=?,t_date=?,recorded_on=?,confirmed_on=?,updated_at=? WHERE id=?`)
+    statements.push(db.prepare(`UPDATE positions SET status='settled',auto_generated=0,t_nav=NULL,shares=?,execution_on=?,cutoff_period=?,t_date=?,recorded_on=?,confirmed_on=?,updated_at=? WHERE id=?`)
       .bind(input.shares!, executionOn!, cutoff!, input.tDate!, input.tDate!, input.confirmedOn!, now, input.id));
   } else {
     statements.push(db.prepare("UPDATE positions SET status=?,closed_on=?,updated_at=? WHERE id=?").bind(input.outcome, now.slice(0, 10), now, input.id));

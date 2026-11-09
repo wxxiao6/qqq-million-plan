@@ -1,0 +1,60 @@
+import { PLATFORM_ORDER, type AccountKey } from "@/components/labels";
+
+export const RECORD_STATES = ["pending", "estimated", "settled", "failed", "cancelled"] as const;
+export type RecordState = typeof RECORD_STATES[number];
+export const RECORD_STATE_LABELS: Record<RecordState, string> = {
+  pending: "待确认",
+  estimated: "系统估算",
+  settled: "已确认",
+  failed: "申购失败",
+  cancelled: "已撤单",
+};
+
+export type RecordFilters = {
+  account: AccountKey | "";
+  month: string;
+  fund: string;
+  status: RecordState | "";
+  page: number;
+};
+
+export type RecordSearch = Record<string, string | string[] | undefined>;
+
+export const recordQueryRules = {
+  account: (value: string) => PLATFORM_ORDER.includes(value as AccountKey),
+  month: (value: string) => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value),
+  fund: (value: string) => /^[\p{L}\p{N} ()（）.·—-]{1,60}$/u.test(value) && value.trim().length > 0,
+  status: (value: string) => RECORD_STATES.includes(value as RecordState),
+  page: (value: string) => /^[1-9]\d{0,4}$/.test(value),
+};
+
+export function parseRecordFilters(search: RecordSearch): RecordFilters {
+  function valueFor(key: keyof typeof recordQueryRules) {
+    const value = search[key];
+    return typeof value === "string" && recordQueryRules[key](value) ? value.trim() : "";
+  }
+  return {
+    account: valueFor("account") as RecordFilters["account"],
+    month: valueFor("month"),
+    fund: valueFor("fund"),
+    status: valueFor("status") as RecordFilters["status"],
+    page: Number(valueFor("page")) || 1,
+  };
+}
+
+export function parseRecordQuery(query: URLSearchParams): RecordFilters {
+  return parseRecordFilters(Object.fromEntries(Object.keys(recordQueryRules).map((key) => {
+    const values = query.getAll(key);
+    return [key, values.length === 1 ? values[0] : undefined];
+  })));
+}
+
+export function recordsHref(filters: RecordFilters, path = "/records") {
+  const params = new URLSearchParams();
+  for (const key of ["account", "month", "fund", "status"] as const) {
+    if (filters[key]) params.set(key, filters[key]);
+  }
+  if (path === "/records" && filters.page > 1) params.set("page", String(filters.page));
+  const query = params.toString();
+  return query ? `${path}?${query}` : path;
+}

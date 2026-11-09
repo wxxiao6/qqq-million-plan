@@ -80,7 +80,7 @@ export function resolvePendingSubscription(input: { id: number; outcome: "settle
     if (input.tDate! < executionOn!) return { ok: false, error: "T 日不能早于申购日期" };
     if (cutoffPeriod === "after_15" && input.tDate! <= executionOn!) return { ok: false, error: "15:00 后申购的 T 日须晚于申购日期" };
     if (input.confirmedOn! < input.tDate!) return { ok: false, error: "确认日期不能早于 T 日" };
-    db.prepare("UPDATE positions SET status = 'settled', shares = ?, execution_on = ?, cutoff_period = ?, t_date = ?, recorded_on = ?, confirmed_on = ?, updated_at = ? WHERE id = ?")
+    db.prepare("UPDATE positions SET status = 'settled', auto_generated = 0, t_nav = NULL, shares = ?, execution_on = ?, cutoff_period = ?, t_date = ?, recorded_on = ?, confirmed_on = ?, updated_at = ? WHERE id = ?")
       .run(input.shares, executionOn, cutoffPeriod, input.tDate, input.tDate, input.confirmedOn, new Date().toISOString(), input.id);
   } else {
     db.transaction(() => {
