@@ -6,6 +6,8 @@ import { EvidenceDialog } from "@/components/quota/evidence-dialog";
 import { QuotaTotals } from "@/components/quota/quota-totals";
 import { FundTypeFilter, type FundTypeFilterValue } from "@/components/quota/fund-type-filter";
 import Link from "next/link";
+import { defaultDcaAccount } from "@/lib/dca";
+import { dcaAddHref } from "@/lib/dca-navigation";
 import { Band, PageHeader } from "@/components/region";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
@@ -167,6 +169,10 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
             ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">共用额度</span> : null}
           {rule?.source ? <EvidenceDialog kind="notice" fundName={row.name} code={row.code} sourceUrl={rule.source}
             quota={{ effectiveOn: rule.effectiveOn, checkedAt, scope }} /> : null}
+          {row.currency === "CNY" && row.venue === "otc" &&
+            (rule?.state === "open" || (rule?.state === "limited" && (rule.limit ?? 0) > 0))
+            ? <Link className="mt-1 block w-fit rounded text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
+                href={dcaAddHref(row.code, channel, defaultDcaAccount(channel))}>新增定投</Link> : null}
           {checkedAt ? <time dateTime={rule?.observedAt ?? undefined} className="mt-1 block text-xs text-muted-foreground">
             {rule?.current ? "采集于" : "上次采集"} {checkedAt}
           </time> : null}

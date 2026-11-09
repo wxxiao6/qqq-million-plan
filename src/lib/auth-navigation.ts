@@ -10,7 +10,21 @@ const isRecordId: Filter = (value) => /^\d+$/.test(value) && Number.isSafeIntege
 const DESTINATIONS: Record<string, Destination> = {
   "/holdings": { label: "收益与持仓" },
   "/holdings/manage": { label: "收益与持仓" },
-  "/dca": { label: "我的定投", filters: { record: isRecordId } },
+  "/dca": {
+    label: "我的定投",
+    filters: {
+      record: isRecordId,
+      add: oneOf("1"),
+      symbol: (value) => /^\d{6}$/.test(value),
+      channel: oneOf("direct", "agency"),
+      account: oneOf("gf_direct", "alipay", "cmb", "jd"),
+      planStatus: oneOf("all", "active", "paused", "ended"),
+      planChannel: oneOf("all", "direct", "agency"),
+      platform: (value) => value.length > 0 && value.length <= 100 && !/[\r\n]/.test(value),
+      q: (value) => value.length <= 100 && !/[\r\n]/.test(value),
+      scope: oneOf("today", "week"),
+    },
+  },
   "/quota": {
     label: "额度雷达",
     filters: {

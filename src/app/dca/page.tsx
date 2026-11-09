@@ -1,34 +1,64 @@
 import { DcaDashboard } from "@/components/dca/dca-dashboard";
+import { DcaPlanToolbar } from "@/components/dca/plan-toolbar";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/context";
 import { DcaPlanForm } from "@/components/holdings/dca-forms";
 import { PageHeader } from "@/components/region";
 import { loginHref } from "@/lib/auth-navigation";
-import { todayISO } from "@/lib/format";
+import { dcaFilterHref, readDcaFilters, resolveDcaAddPrefill } from "@/lib/dca-navigation";
+import { isDcaShareSelectable } from "@/lib/dca";
+import { beijingTodayISO } from "@/lib/format";
+import { quotaRule } from "@/lib/nasdaq-quota-summary";
+import { salesDetails } from "@/lib/sales-channel-filter";
 import { getDcaBoard, listDcaExecutionHistory } from "@/server/dca";
 import { listNasdaqHoldingManagers } from "@/server/ledger";
 import { readDcaDashboardD1, type ReadD1 } from "@/server/dca/read-d1";
+import { readDcaBudget } from "@/server/dca/budget";
+import { fundDatabase } from "@/server/funds/database";
+import { listNasdaqFundsForRuntime } from "@/server/funds/catalog-runtime";
 
 export const dynamic = "force-dynamic";
 
-export default async function DcaPage({ searchParams }: { searchParams: Promise<{ record?: string | string[] }> }) {
-  const { record } = await searchParams;
+export default async function DcaPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const params = await searchParams;
+  const { record } = params;
   const requestedRecordId = typeof record === "string" && /^\d+$/.test(record) && Number.isSafeInteger(Number(record)) && Number(record) > 0 ? Number(record) : null;
-  if (!await getCurrentUser()) redirect(loginHref(requestedRecordId ? `/dca?record=${requestedRecordId}` : "/dca"));
-  let data: Awaited<ReturnType<typeof readDcaDashboardD1>>;
-  if (process.env.CLOUDFLARE_RUNTIME === "1") {
+  const owner = await getCurrentUser();
+  if (!owner) {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) if (typeof value === "string") query.set(key, value);
+    redirect(loginHref(`/dca?${query}`));
+  }
+  const today = beijingTodayISO();
+  const budget = fundDatabase().then((db) => readDcaBudget(db, owner.id));
+  const data = process.env.CLOUDFLARE_RUNTIME === "1" ? (async () => {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-    const db = (getCloudflareContext().env as unknown as { DB: ReadD1 }).DB;
-    data = await readDcaDashboardD1(db);
-  } else {
+    return readDcaDashboardD1((getCloudflareContext().env as unknown as { DB: ReadD1 }).DB);
+  })() : (() => {
     const board = getDcaBoard();
     const planIds = new Set(board.plans.map((plan) => plan.id));
-    data = { board, records: listDcaExecutionHistory().filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
-  }
-  const { board, records, managers } = data;
+    return { board, records: listDcaExecutionHistory().filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
+  })();
+  const catalog = params.add === "1" ? listNasdaqFundsForRuntime() : [];
+  const [{ board, records, managers }, monthlyBudget, funds] = await Promise.all([data, budget, catalog]);
+  const prefill = resolveDcaAddPrefill(params, board.candidates, (candidate, channel) => {
+    const fund = funds.find((row) => row.code === candidate.symbol && row.shareClass === candidate.shareClass);
+    if (!fund || fund.venue !== "otc" || fund.currency !== "CNY" || !isDcaShareSelectable(candidate, channel)) return false;
+    const rule = quotaRule(fund, channel, today);
+    return rule.state === "open" || (rule.state === "limited" && (rule.limit ?? 0) > 0);
+  });
+  const filters = readDcaFilters(params);
+  if (filters.detail !== "all" && !salesDetails(board.plans, managers, filters.channel).includes(filters.detail)) filters.detail = "all";
+
   return <>
-    <PageHeader title="我的定投" lead="按计划自动生成记账记录，实际扣款以购买渠道为准。"
-      aside={<DcaPlanForm candidates={board.candidates} emptyUniverse={board.emptyUniverse} managers={managers} existingPlans={board.plans} triggerLabel="新增定投" prominent />} />
-    <DcaDashboard key={requestedRecordId ?? "overview"} requestedRecordId={requestedRecordId} plans={board.plans} candidates={board.candidates} emptyUniverse={board.emptyUniverse} records={records} managers={managers} syncErrors={[]} today={todayISO()} />
+    <PageHeader title="我的定投" lead="查看今天和接下来一周的安排，按平台整理投入。"
+      aside={<DcaPlanToolbar add={<DcaPlanForm key={prefill ? `${prefill.key}:${prefill.channel}:${prefill.account}` : "new"}
+        candidates={board.candidates} emptyUniverse={board.emptyUniverse} managers={managers} existingPlans={board.plans}
+        prefill={prefill ?? undefined} dismissHref={dcaFilterHref(filters)} triggerLabel="新增定投" prominent />} />} />
+    {params.add === "1" && !prefill ? <p role="status" className="mb-4 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+      这条雷达链接的基金、渠道或今日额度暂无法核实。请重新从额度雷达选择，或打开新增定投查看可用份额。
+    </p> : null}
+    <DcaDashboard key={requestedRecordId ?? "overview"} requestedRecordId={requestedRecordId} plans={board.plans} candidates={board.candidates}
+      emptyUniverse={board.emptyUniverse} records={records} managers={managers} syncErrors={[]} today={today} budget={monthlyBudget} filters={filters} />
   </>;
 }

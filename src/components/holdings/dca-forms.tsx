@@ -52,6 +52,7 @@ import {
 } from "@/lib/dca";
 import { beijingTodayISO, todayISO } from "@/lib/format";
 import { previewDcaCreation, validateDcaCreation, type DcaCreationMode } from "@/lib/dca-creation";
+import type { DcaAddPrefill } from "@/lib/dca-navigation";
 import { Money } from "@/components/money";
 import { notifySaved } from "@/lib/notify";
 import {
@@ -122,6 +123,8 @@ export function DcaPlanForm({
   prominent = false,
   managers = {},
   existingPlans = [],
+  prefill,
+  dismissHref = "/dca",
 }: {
   candidates: DcaShareCandidate[];
   emptyUniverse: boolean;
@@ -130,9 +133,11 @@ export function DcaPlanForm({
   prominent?: boolean;
   managers?: Record<string, string>;
   existingPlans?: DcaPlanView[];
+  prefill?: DcaAddPrefill;
+  dismissHref?: string;
 }) {
   const router = useRouter();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(Boolean(prefill));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [creationMode, setCreationMode] = useState<DcaCreationMode>("now");
@@ -140,9 +145,9 @@ export function DcaPlanForm({
   const [showAdvanced, setShowAdvanced] = useState(false);
   const today = beijingTodayISO();
   const formId = initial?.id ?? "new";
-  const [channelKind, setChannelKind] = useState<DcaChannelKind>("agency");
-  const [share, setShare] = useState("");
-  const [account, setAccount] = useState<DcaAccount>(defaultDcaAccount("agency"));
+  const [channelKind, setChannelKind] = useState<DcaChannelKind>(prefill?.channel ?? "agency");
+  const [share, setShare] = useState(prefill?.key ?? "");
+  const [account, setAccount] = useState<DcaAccount>(prefill?.account ?? defaultDcaAccount("agency"));
   const [frequency, setFrequency] = useState<DcaFrequency>(
     initial?.frequency ?? "weekly",
   );
@@ -254,6 +259,11 @@ export function DcaPlanForm({
     setFundActiveIndex(0);
   }
 
+  function dismiss() {
+    setOpen(false);
+    if (prefill) router.replace(dismissHref, { scroll: false });
+  }
+
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (pending || invalid || !identity) return;
@@ -289,8 +299,8 @@ export function DcaPlanForm({
         setError(result.error);
         return;
       }
+      dismiss();
       router.refresh();
-      setOpen(false);
       notifySaved("定投计划已保存");
     } catch {
       setError("暂时无法保存，填写的内容已保留，请重试。");
@@ -304,8 +314,10 @@ export function DcaPlanForm({
       open={open}
       onOpenChange={(next) => {
         if (pending) return;
-        setOpen(next);
-        if (next) resetFromInitial();
+        if (next) {
+          resetFromInitial();
+          setOpen(true);
+        } else dismiss();
       }}
     >
       <DialogTrigger asChild>
@@ -316,7 +328,9 @@ export function DcaPlanForm({
         <form onSubmit={onSubmit} className="flex max-h-[90dvh] min-h-0 flex-col" aria-busy={pending}>
           <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left sm:px-6">
             <DialogTitle>{initial ? "编辑定投计划" : "新增定投"}</DialogTitle>
-            <DialogDescription>{initial ? "调整金额、投入节奏、手续费与备注。" : "选基金、填金额、设置节奏。"}到期自动记账，实际扣款以购买平台为准。</DialogDescription>
+            <DialogDescription>{initial ? "调整金额、投入节奏、手续费与备注。" : prefill
+              ? "已带入雷达中的基金和渠道。请核对实际购买平台、金额及频率。"
+              : "选基金、填金额、设置节奏。"}到期自动记账，实际扣款以购买平台为准。</DialogDescription>
           </DialogHeader>
           <div className="min-h-0 overflow-y-auto px-5 py-5 sm:px-6">
           <fieldset disabled={pending} className="min-w-0 space-y-6">
@@ -389,7 +403,7 @@ export function DcaPlanForm({
             </>}
           </fieldset>
           </div>
-          <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 sm:px-6"><FormError error={error} /><DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:flex"><p className="hidden flex-1 text-xs text-muted-foreground sm:block">{duplicate ? "请编辑已有计划" : !initial && creationMode === "history" ? "核对补录预览后保存" : "实际扣款以购买平台为准"}</p><Button type="button" variant="outline" className="h-11" disabled={pending} onClick={() => setOpen(false)}>取消</Button><Button type="submit" className="h-11" disabled={pending || (!initial && emptyUniverse) || invalid}>{pending ? <><Loader2 className="size-4 animate-spin" />保存中…</> : initial ? "保存修改" : creationMode === "history" ? "保存并补记" : "保存计划"}</Button></DialogFooter></div>
+          <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 sm:px-6"><FormError error={error} /><DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:flex"><p className="hidden flex-1 text-xs text-muted-foreground sm:block">{duplicate ? "请编辑已有计划" : !initial && creationMode === "history" ? "核对补录预览后保存" : "实际扣款以购买平台为准"}</p><Button type="button" variant="outline" className="h-11" disabled={pending} onClick={dismiss}>取消</Button><Button type="submit" className="h-11" disabled={pending || (!initial && emptyUniverse) || invalid}>{pending ? <><Loader2 className="size-4 animate-spin" />保存中…</> : initial ? "保存修改" : creationMode === "history" ? "保存并补记" : "保存计划"}</Button></DialogFooter></div>
         </form>
       </DialogContent>
     </Dialog>
