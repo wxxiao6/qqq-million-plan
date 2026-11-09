@@ -1,4 +1,5 @@
 import { DcaDashboard } from "@/components/dca/dca-dashboard";
+import { DcaQuotaProvider } from "@/components/quota/dca-quota-context";
 import { DcaPlanToolbar } from "@/components/dca/plan-toolbar";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/context";
@@ -8,6 +9,7 @@ import { loginHref } from "@/lib/auth-navigation";
 import { dcaFilterHref, readDcaFilters, resolveDcaAddPrefill } from "@/lib/dca-navigation";
 import { isDcaShareSelectable } from "@/lib/dca";
 import { beijingTodayISO } from "@/lib/format";
+import { nextQuotaInstallments } from "@/lib/quota-impact";
 import { quotaRule } from "@/lib/nasdaq-quota-summary";
 import { salesDetails } from "@/lib/sales-channel-filter";
 import { getDcaBoard, listDcaExecutionHistory } from "@/server/dca";
@@ -15,6 +17,7 @@ import { listNasdaqHoldingManagers } from "@/server/ledger";
 import { readDcaDashboardD1, type ReadD1 } from "@/server/dca/read-d1";
 import { readDcaBudget } from "@/server/dca/budget";
 import { fundDatabase } from "@/server/funds/database";
+import { readQuotaImpactRules } from "@/server/funds/quota-impact";
 import { listNasdaqFundsForRuntime } from "@/server/funds/catalog-runtime";
 
 export const dynamic = "force-dynamic";
@@ -30,7 +33,8 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
     redirect(loginHref(`/dca?${query}`));
   }
   const today = beijingTodayISO();
-  const budget = fundDatabase().then((db) => readDcaBudget(db, owner.id));
+  const database = fundDatabase();
+  const budget = database.then((db) => readDcaBudget(db, owner.id));
   const data = process.env.CLOUDFLARE_RUNTIME === "1" ? (async () => {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     return readDcaDashboardD1((getCloudflareContext().env as unknown as { DB: ReadD1 }).DB);
@@ -39,8 +43,10 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
     const planIds = new Set(board.plans.map((plan) => plan.id));
     return { board, records: listDcaExecutionHistory().filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
   })();
-  const catalog = params.add === "1" ? listNasdaqFundsForRuntime() : [];
-  const [{ board, records, managers }, monthlyBudget, funds] = await Promise.all([data, budget, catalog]);
+  const [{ board, records, managers }, monthlyBudget] = await Promise.all([data, budget]);
+  const installments = nextQuotaInstallments(board.plans, records, today);
+  const funds = params.add === "1" || installments.length ? await listNasdaqFundsForRuntime() : [];
+  const rules = installments.length ? await readQuotaImpactRules(await database, funds, today) : {};
   const prefill = resolveDcaAddPrefill(params, board.candidates, (candidate, channel) => {
     const fund = funds.find((row) => row.code === candidate.symbol && row.shareClass === candidate.shareClass);
     if (!fund || fund.venue !== "otc" || fund.currency !== "CNY" || !isDcaShareSelectable(candidate, channel)) return false;
@@ -58,7 +64,9 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
     {params.add === "1" && !prefill ? <p role="status" className="mb-4 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
       这条雷达链接的基金、渠道或今日额度暂无法核实。请重新从额度雷达选择，或打开新增定投查看可用份额。
     </p> : null}
-    <DcaDashboard key={requestedRecordId ?? "overview"} requestedRecordId={requestedRecordId} plans={board.plans} candidates={board.candidates}
+    <DcaQuotaProvider context={{ today, rules, installments }}>
+      <DcaDashboard key={requestedRecordId ?? "overview"} requestedRecordId={requestedRecordId} plans={board.plans} candidates={board.candidates}
       emptyUniverse={board.emptyUniverse} records={records} managers={managers} syncErrors={[]} today={today} budget={monthlyBudget} filters={filters} />
+    </DcaQuotaProvider>
   </>;
 }

@@ -2,6 +2,7 @@ import { formatBeijingDateTime, formatNav, formatPercent } from "@/lib/format";
 import { fundDatabase } from "@/server/funds/database";
 import { readQuotaDailyStatus } from "@/server/jobs/quota-status";
 import { RefreshMarketButton } from "@/components/quota/refresh-market";
+import { QuotaImpactDetails, QuotaInsufficient, QuotaRuleBasis } from "@/components/quota/quota-impact-details";
 import { EvidenceDialog } from "@/components/quota/evidence-dialog";
 import { QuotaTotals } from "@/components/quota/quota-totals";
 import { FundTypeFilter, type FundTypeFilterValue } from "@/components/quota/fund-type-filter";
@@ -14,6 +15,9 @@ import {
 } from "@/components/ui/table";
 import { groupFundsByManager, sortOtcFundGroups, type FundSort, type SalesChannel } from "@/lib/nasdaq-fund-sort";
 import { currentQuotaRows, documentedQuotaPool, quotaEvidenceUrl, quotaRule } from "@/lib/nasdaq-quota-summary";
+import { assessQuotaImpacts, nextQuotaInstallments, quotaImpactKey, type QuotaAssessment, type QuotaImpact, type QuotaRuleIndex } from "@/lib/quota-impact";
+import { readQuotaImpactRules } from "@/server/funds/quota-impact";
+import { loadOverviewDca } from "@/server/overview/read";
 import type { CatalogRow } from "@/server/funds/catalog";
 import { listNasdaqFundsForRuntime } from "@/server/funds/catalog-runtime";
 import { FUND_THEME_LABELS as THEME } from "@/lib/fund-theme";
@@ -91,7 +95,7 @@ function percent(value: number | null) {
   return value == null ? "—" : formatPercent(value, true);
 }
 
-function FundTable({ rows, channel, query, today, sourceRows, scopes, personal = {} }: {
+function FundTable({ rows, channel, query, today, sourceRows, scopes, personal = {}, rules, impacts, assessments }: {
   rows: CatalogRow[];
   channel: Channel;
   query: QuotaQuery;
@@ -99,6 +103,9 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
   sourceRows: ReadonlyMap<string, CatalogRow>;
   scopes: ReadonlyMap<string, { channels: Set<SalesChannel>; funds: Set<string> }>;
   personal?: Record<string, PersonalQuota>;
+  rules: QuotaRuleIndex;
+  impacts: QuotaImpact[];
+  assessments: QuotaAssessment[];
 }) {
   const { sort } = query;
   if (!rows.length) {
@@ -148,6 +155,11 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
       const scope = (shared?.channels.size ?? 0) > 1 ? "直销与代销共用额度" :
         (shared?.funds.size ?? 0) > 1 ? "多个基金份额共用额度" : channel === "direct" ? "该份额 · 基金公司直销" : "该份额 · 代销规则";
       const personalQuota = personal[`${row.code}:${channel}`];
+      const future = channel === "exchange" ? [] : (rules[quotaImpactKey(row.code, channel)] ?? []).filter((entry) => entry.kind === "announced")
+        .sort((a, b) => a.effectiveOn.localeCompare(b.effectiveOn));
+      const isPlanForRow = (plan: QuotaAssessment["plan"]) => plan.symbol === row.code && plan.channelKind === channel;
+      const affected = impacts.filter((impact) => impact.plans.some(isPlanForRow));
+      const unknown = assessments.find(({ plan, rule }) => isPlanForRow(plan) && (!rule || rule.limit == null));
       return <TableRow key={`${channel}-${row.code}`} className={groupIndex > 0 && rowIndex === 0 ? "border-t border-t-border" : undefined}>
         {rowIndex === 0 ? <th scope="rowgroup" rowSpan={group.rows.length}
           className="min-w-28 border-r border-border bg-muted/20 px-3 py-3 text-left align-top text-sm font-semibold whitespace-nowrap">
@@ -167,8 +179,17 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
             sellers={row.agencySellers} /> : null}
           {shared && ((shared.channels.size > 1) || (shared.funds.size > 1))
             ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">共用额度</span> : null}
-          {rule?.source ? <EvidenceDialog kind="notice" fundName={row.name} code={row.code} sourceUrl={rule.source}
-            quota={{ effectiveOn: rule.effectiveOn, checkedAt, scope }} /> : null}
+          {rule?.source || future.length || affected.length || unknown ? <EvidenceDialog kind="notice" fundName={row.name} code={row.code} sourceUrl={rule?.source ?? null}
+            quota={rule?.source ? { effectiveOn: rule.effectiveOn, checkedAt, scope } : undefined}>
+            {future.length || affected.length || unknown ? <div className="space-y-3">
+              {future.length ? <section aria-label="已公告额度变化" className="space-y-1.5 rounded-lg border border-border p-3">
+                <h3 className="text-sm font-medium">已公告额度变化</h3>
+                {future.map((entry) => <QuotaRuleBasis key={entry.effectiveOn} rule={entry} />)}
+              </section> : null}
+              {affected.map((impact) => <section key={impact.key} className="rounded-lg border border-copper/25 p-3"><QuotaImpactDetails impact={impact} links /></section>)}
+              {unknown ? <QuotaInsufficient assessment={unknown} /> : null}
+            </div> : null}
+          </EvidenceDialog> : null}
           {row.currency === "CNY" && row.venue === "otc" &&
             (rule?.state === "open" || (rule?.state === "limited" && (rule.limit ?? 0) > 0))
             ? <Link className="mt-1 block w-fit rounded text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
@@ -198,7 +219,8 @@ export default async function QuotaPage({
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const [allFunds, quotaStatus, user] = await Promise.all([listNasdaqFundsForRuntime(), fundDatabase().then((db) => readQuotaDailyStatus(db)), getCurrentUser()]);
+  const database = fundDatabase();
+  const [allFunds, quotaStatus, user] = await Promise.all([listNasdaqFundsForRuntime(), database.then((db) => readQuotaDailyStatus(db)), getCurrentUser()]);
   const today = quotaStatus.date;
   const typeOptions = availableTypes(allFunds);
   const defaultType: FundTypeFilterValue = typeOptions.includes("nasdaq_100") ? "nasdaq_100" : "all";
@@ -211,7 +233,14 @@ export default async function QuotaPage({
     status: params.status === "open" || params.status === "unknown" || params.status === "paused" ? params.status : "all",
     q: typeof params.q === "string" ? params.q.trim().slice(0, 100) : "",
   };
-  const personal = user ? await readPersonalQuota(await fundDatabase(), user.id, allFunds, today) : {};
+  const db = await database;
+  const [personal, rules, dca] = await Promise.all([
+    user ? readPersonalQuota(db, user.id, allFunds, today) : {},
+    readQuotaImpactRules(db, allFunds, today),
+    user ? loadOverviewDca() : null,
+  ]);
+  const installments = dca ? nextQuotaInstallments(dca.plans, dca.records, today) : [];
+  const { impacts, assessments } = assessQuotaImpacts({ today, rules, installments });
   const quotaLabels = { scheduled: "今日额度待更新", collecting: "今日额度采集中", collected: "采集完成，等待上传", uploaded: "今日额度已更新", partial: "今日额度部分更新", failed: "今日额度采集失败", missing: "尚未收到今日额度" };
   const funds = currentQuotaRows(allFunds, today);
   const sourceRows = new Map(allFunds.map((fund) => [fund.code, fund]));
@@ -243,7 +272,7 @@ export default async function QuotaPage({
   const cnyExchange = query.status === "all" ? byType.filter((fund) => fund.currency === "CNY" && fund.venue === "exchange" && matchesSearch(fund)) : [];
   const usd = byType.filter((fund) => fund.currency === "USD" && fund.venue === "otc");
   const visibleUsd = visibleRows(usd, query.usdChannel);
-  const table = { query, today, sourceRows, scopes, personal };
+  const table = { query, today, sourceRows, scopes, personal, rules, impacts, assessments };
 
   return <>
     <PageHeader

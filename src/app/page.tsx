@@ -21,7 +21,7 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const owner = await getCurrentUser();
   if (!owner) redirect(loginHref("/"));
-  const [{ today, portfolio, dca, platforms, empty }, goal] = await Promise.all([
+  const [{ today, portfolio, dca, platforms, empty, quotaImpacts }, goal] = await Promise.all([
     loadInvestmentOverview(),
     fundDatabase().then((db) => readPortfolioGoal(db, owner.id)),
   ]);
@@ -39,7 +39,7 @@ export default async function HomePage() {
         <OverviewRhythm dca={dca} />
       </div>
       {empty ? <OverviewStart /> : <OverviewPlatforms platforms={platforms} />}
-      <OverviewAttention portfolio={portfolio} />
+      <OverviewAttention portfolio={portfolio} quotaImpacts={quotaImpacts} />
     </div>
   </>;
 }

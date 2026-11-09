@@ -3,7 +3,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 
 const data = vi.hoisted(() => ({
   db: {},
-  board: { plans: [{ id: 7, status: "active", nextDebitDate: "2026-11-02" }], candidates: [], emptyUniverse: false },
+  board: { plans: [{ id: 7, status: "active", nextDebitDate: "2026-11-02", frequency: "daily", symbol: "008971", channelKind: "direct", account: "gf_direct", amount: 20 }], candidates: [], emptyUniverse: false },
   records: [{ id: 42, planId: 7, status: "pending" }],
   managers: { "008971": "大成基金" },
   fund: {
@@ -23,6 +23,7 @@ vi.mock("@/server/dca", () => ({ getDcaBoard: vi.fn(() => data.board), listDcaEx
 vi.mock("@/server/ledger", () => ({ listNasdaqHoldingManagers: vi.fn(() => data.managers) }));
 vi.mock("@/server/dca/budget", () => ({ readDcaBudget: vi.fn(async () => 1000) }));
 vi.mock("@/server/funds/database", () => ({ fundDatabase: vi.fn(async () => data.db) }));
+vi.mock("@/server/funds/quota-impact", () => ({ readQuotaImpactRules: vi.fn(async () => ({})) }));
 vi.mock("@/server/funds/catalog-runtime", () => ({ listNasdaqFundsForRuntime: vi.fn(async () => [data.fund]) }));
 vi.mock("@/server/dca/read-d1", () => ({ readDcaDashboardD1: vi.fn(async () => ({ ...data, records: data.records })) }));
 vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: () => ({ env: { DB: data.db } }) }));
