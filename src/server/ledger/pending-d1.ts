@@ -1,14 +1,16 @@
 import { isQdiiFund } from "@/lib/holdings-dashboard";
 import { investedTotalDeltaSql } from "@/lib/sql-money";
 import { decimal, isMoneyAmount } from "@/lib/decimal";
-import { advanceDebitDate, roundDcaMoney, type DcaFrequency } from "@/lib/dca";
-import { beijingTodayISO, isISODate } from "@/lib/format";
+import { advanceDebitDate, roundDcaMoney } from "@/lib/dca";
+import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import { portfolioSnapshotStatement } from "../market/nav-d1";
 import type { CutoffPeriod } from "./index";
 import type { PendingInput, PendingResult } from "./pending";
 import { autoEstimateStatement, type D1Statement, type ReconcileD1 } from "./reconcile-d1";
+import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
+import { nextDcaScheduleInstallment } from "@/lib/dca-schedule";
 
-type Plan = { symbol: string; exposure: string; account: string | null; frequency: DcaFrequency; month_day: number | null; ended_at: string | null; updated_at: string };
+type Plan = StoredDcaSchedule & { symbol: string; exposure: string; account: string | null; ended_at: string | null; updated_at: string };
 type ResolveInput = { id: number; outcome: "settled" | "failed" | "cancelled"; shares?: number; confirmedOn?: string; tDate?: string; executionOn?: string; cutoffPeriod?: CutoffPeriod };
 const POSITION_SIGNATURE = `SELECT json_array(id,status,execution_on,cutoff_period,dca_plan_id,cost,shares,updated_at) FROM positions WHERE id=?`;
 
@@ -26,7 +28,7 @@ export async function createPendingSubscriptionD1(db: ReconcileD1, input: Pendin
   const bind = (sql: string, ...values: (string | number | null)[]) => db.prepare(sql).bind(...values);
   const [funds, plans, duplicates] = await db.batch([
     bind("SELECT is_nasdaq,name,fund_type FROM funds WHERE code=? AND currency='CNY' AND venue='otc'", symbol),
-    bind("SELECT symbol,exposure,account,frequency,month_day,ended_at,updated_at FROM dca_plans WHERE id=?", planId),
+    bind(`SELECT p.*, ${dcaRevisionsSql("p")} AS revisions_json FROM dca_plans p WHERE id=?`, planId),
     bind("SELECT 1 FROM positions WHERE dca_plan_id=? AND execution_on=? AND status IN ('pending','settled') LIMIT 1", planId, input.executionOn),
   ]);
   const fund = funds.results[0] as { is_nasdaq: number; name: string; fund_type: string | null } | undefined;
@@ -40,14 +42,19 @@ export async function createPendingSubscriptionD1(db: ReconcileD1, input: Pendin
   const cost = roundDcaMoney(decimal(input.cashDebited).minus(input.feeAmount).toNumber());
   const statements = [bind(`INSERT INTO app_kv(key,value) SELECT '__pending_guard__',NULL WHERE
     NOT EXISTS (SELECT 1 FROM funds WHERE code=? AND currency='CNY' AND venue='otc' AND is_nasdaq IS ?) OR (? IS NOT NULL AND (
-      NOT EXISTS (SELECT 1 FROM dca_plans WHERE id=? AND exposure=? AND symbol IS ? AND account IS ? AND frequency IS ? AND month_day IS ? AND ended_at IS NULL AND updated_at IS ?)
+      NOT EXISTS (SELECT 1 FROM dca_plans WHERE id=? AND exposure=? AND symbol IS ? AND account IS ? AND frequency IS ? AND month_day IS ? AND ended_at IS NULL AND updated_at IS ? AND schedule_revision=?)
       OR EXISTS (SELECT 1 FROM positions WHERE dca_plan_id=? AND execution_on=? AND status IN ('pending','settled'))))`,
-  symbol, fund.is_nasdaq, planId, planId, exposure, plan?.symbol ?? null, plan?.account ?? null, plan?.frequency ?? null, plan?.month_day ?? null, plan?.updated_at ?? null, planId, input.executionOn),
+  symbol, fund.is_nasdaq, planId, planId, exposure, plan?.symbol ?? null, plan?.account ?? null, plan?.frequency ?? null, plan?.month_day ?? null, plan?.updated_at ?? null, plan?.schedule_revision ?? 0, planId, input.executionOn),
   bind(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin)
     VALUES (?,?,?,NULL,?,'pending',?,?,?,?,?,?,?,?,?) RETURNING id`, input.account, exposure, symbol, cost, input.note?.trim() || null,
   input.executionOn, input.executionOn, now, planId, input.cashDebited, input.feeAmount, input.cutoffPeriod, planId == null ? "manual" : "dca")];
-  if (plan && planId != null) statements.push(bind(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()},next_debit_date=?,updated_at=? WHERE id=?`,
-    cost, advanceDebitDate({ frequency: plan.frequency, lastDue: input.executionOn, monthDay: plan.month_day }), now, planId));
+  if (plan && planId != null) {
+    const schedule = readDcaSchedule(plan);
+    const nextDate = schedule.revisions.length ? nextDcaScheduleInstallment(schedule, shiftISO(input.executionOn, 1)).date
+      : advanceDebitDate({ frequency: plan.frequency, lastDue: input.executionOn, monthDay: plan.month_day });
+    statements.push(bind(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()},next_debit_date=?,updated_at=? WHERE id=?`,
+      cost, nextDate, now, planId));
+  }
   if (!isQdiiFund(fund.name, fund.fund_type, !!fund.is_nasdaq)) statements.push(autoEstimateStatement(db, symbol, beijingTodayISO(), now));
   statements.push(portfolioSnapshotStatement(db, beijingTodayISO()) as D1Statement);
   try {

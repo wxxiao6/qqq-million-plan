@@ -1,5 +1,6 @@
 import { sumMoney, roundMoney, decimal } from "./decimal";
 import { advanceDebitDate, type DcaPlanView } from "./dca";
+import { dcaInstallments, dcaTermsOn, nextDcaInstallment } from "./dca-schedule";
 import { shiftISO } from "./format";
 import { filterBySalesChannel, rowSalesChannel, salesDetail, type SalesChannelFilter } from "./sales-channel-filter";
 
@@ -41,10 +42,10 @@ export function summarizeDcaSchedule(plans: DcaPlanView[], executions: Execution
     due,
     overdue,
     pending,
-    pendingAmount: sumMoney(pending.map((plan) => plan.amount)),
+    pendingAmount: sumMoney(pending.map((plan) => nextDcaInstallment(plan)?.amount ?? plan.amount)),
     completed,
     next,
-    dueAmount: sumMoney(due.map((plan) => plan.amount)),
+    dueAmount: sumMoney(due.map((plan) => nextDcaInstallment(plan)?.amount ?? plan.amount)),
   };
 }
 
@@ -54,12 +55,13 @@ export function plannedDcaDates(plan: DcaPlanView, month: string, recordedDates:
   const first = `${month}-01`;
   const [year, monthNumber] = month.split("-").map(Number);
   const nextMonth = monthNumber === 12 ? `${year + 1}-01-01` : `${year}-${String(monthNumber + 1).padStart(2, "0")}-01`;
-  let date = plan.nextDebitDate;
+  const from = plan.nextDebitDate > first ? plan.nextDebitDate : first;
+  if (plan.schedule) return Array.from(dcaInstallments(plan.schedule, from, shiftISO(nextMonth, -1), recordedDates),
+    (installment) => installment.date);
   const dates: string[] = [];
   const recorded = new Set(recordedDates);
-  while (date < nextMonth) {
+  for (let date = plan.nextDebitDate; date < nextMonth; date = advanceDebitDate({ frequency: plan.frequency, lastDue: date, monthDay: plan.monthDay })) {
     if (date >= first && !recorded.has(date)) dates.push(date);
-    date = advanceDebitDate({ frequency: plan.frequency, lastDue: date, monthDay: plan.monthDay });
   }
   return dates;
 }
@@ -87,8 +89,9 @@ export function summarizeDcaAmounts(
       .map((record) => record.executionOn ?? record.recordedOn)
       .filter((date): date is string => Boolean(date));
     for (const date of plannedDcaDates(plan, month, recordedDates)) {
-      monthly = decimal(monthly).plus(plan.amount).toNumber();
-      if (date === today) daily = decimal(daily).plus(plan.amount).toNumber();
+      const amount = plan.schedule ? dcaTermsOn(plan.schedule, date).amount : plan.amount;
+      monthly = decimal(monthly).plus(amount).toNumber();
+      if (date === today) daily = decimal(daily).plus(amount).toNumber();
     }
   }
   return { daily: roundMoney(daily), monthly: roundMoney(monthly), total: roundMoney(total) };
@@ -110,7 +113,7 @@ export function plannedDcaEntries(plans: DcaPlanView[], records: DcaSummaryRecor
     recordedDates.set(record.planId, dates);
   }
   return plans.flatMap((plan) => plannedDcaDates(plan, month, recordedDates.get(plan.id))
-    .map((date) => ({ date, plan, amount: plan.amount })));
+    .map((date) => ({ date, plan, amount: plan.schedule ? dcaTermsOn(plan.schedule, date).amount : plan.amount })));
 }
 
 type PlanTotals = {
@@ -143,7 +146,7 @@ function sumPlanTotals(rows: PlanTotals[]): PlanTotals {
   };
 }
 
-/** The schedule is projected from current terms. Historical cash comes only from the ledger. */
+/** The schedule is projected using each installment’s effective terms. Historical cash comes only from the ledger. */
 export function summarizeDcaPlans(plans: DcaPlanView[], records: DcaSummaryRecord[], managers: Record<string, string>, today: string) {
   const month = today.slice(0, 7);
   const weekEnd = shiftISO(today, 7);

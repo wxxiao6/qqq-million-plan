@@ -6,10 +6,11 @@ import { beijingTodayISO, isISODate } from "@/lib/format";
 import { prepareDcaReconciliationD1, type ReconcileD1 } from "../ledger/reconcile-d1";
 import type { DcaWriteResult } from "./index";
 
-const PLAN_JSON = `SELECT json_array(id,symbol,share_class,channel_kind,account,amount,fee_kind,fee_value,frequency,weekday,month_day,start_date,next_debit_date,status,ended_at,note,updated_at,invested_total,imported_through,cutoff_period) FROM dca_plans WHERE id=? AND exposure='nasdaq'`;
+const PLAN_JSON = `SELECT json_array(id,symbol,share_class,channel_kind,account,amount,fee_kind,fee_value,frequency,weekday,month_day,start_date,next_debit_date,status,ended_at,note,updated_at,invested_total,imported_through,cutoff_period,schedule_revision) FROM dca_plans WHERE id=? AND exposure='nasdaq'`;
 type Plan = Pick<DcaPlanView, "symbol" | "shareClass" | "channelKind" | "account"> & {
   endedAt: string | null;
   fingerprint: string;
+  scheduleRevision?: number;
 };
 export async function editDcaPlanD1(db: ReconcileD1, input: DcaInput & { id: number }, today = beijingTodayISO()): Promise<DcaWriteResult> {
   const error = validateDcaInput(input);
@@ -26,7 +27,7 @@ export async function editDcaPlanD1(db: ReconcileD1, input: DcaInput & { id: num
   if (!fee.ok) return fee;
   const bind = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).bind(...args);
   const [plans, funds, duplicates] = await db.batch([
-    bind(`SELECT symbol, share_class AS shareClass, channel_kind AS channelKind, account, ended_at AS endedAt,
+    bind(`SELECT symbol, share_class AS shareClass, channel_kind AS channelKind, account, ended_at AS endedAt, schedule_revision AS scheduleRevision,
       (${PLAN_JSON}) AS fingerprint FROM dca_plans WHERE id=? AND exposure='nasdaq'`, input.id, input.id),
     bind("SELECT 1 FROM nasdaq_funds WHERE code=? AND share_class=? AND currency='CNY' AND market_type='otc'", input.symbol.trim(), input.shareClass),
     bind(`SELECT 1 FROM dca_plans other JOIN dca_plans current ON current.id=?
@@ -36,6 +37,7 @@ export async function editDcaPlanD1(db: ReconcileD1, input: DcaInput & { id: num
   const plan = plans.results[0] as Plan | undefined;
   if (!plan) return { ok: false, error: "找不到该定投计划" };
   if (plan.endedAt) return { ok: false, error: "已结束的计划不可修改" };
+  if (plan.scheduleRevision) return { ok: false, error: "请选择调整生效日期" };
   const identityError = dcaEditIdentityError(plan, input);
   if (identityError) return { ok: false, error: identityError };
   if (!funds.results.length) return { ok: false, error: "请选择支持定投的人民币场外份额" };
