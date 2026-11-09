@@ -27,8 +27,10 @@ import {
 } from "@/lib/dca";
 import { getDb } from "../db";
 import { listEffectiveQuotaCells } from "../funds/effective-quotes";
-import { beijingTodayISO, isISODate, shiftISO, todayISO } from "@/lib/format";
+import { beijingDateISOFromInstant, beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import { createPendingSubscription } from "../ledger/pending";
+import { dcaTermsOn, nextDcaScheduleInstallment } from "@/lib/dca-schedule";
+import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "./revision-storage";
 
 export type { DcaBoard, DcaPlanView as DcaPlan, DcaShareCandidate };
 
@@ -65,6 +67,8 @@ export type PlanRow = {
   status: "active" | "paused";
   ended_at: string | null;
   note: string | null;
+  schedule_revision?: number;
+  revisions_json?: string;
 };
 
 export type UniverseRow = {
@@ -135,14 +139,11 @@ function mapPlan(row: PlanRow, candidates: DcaShareCandidate[], recordedDates: s
     row.share_class,
     row.channel_kind,
   );
-  const nextDebitDate = deriveNextDebitDate({
-    frequency: row.frequency,
-    startDate: row.start_date,
-    weekday: row.weekday,
-    monthDay: row.month_day,
-    recordedDates,
-    accountedThrough: row.imported_through,
-  });
+  const schedule = readDcaSchedule(row);
+  const today = beijingTodayISO();
+  const terms = dcaTermsOn(schedule, (row.ended_at && beijingDateISOFromInstant(row.ended_at)) || today);
+  const from = row.imported_through ? shiftISO(row.imported_through, 1) : row.start_date;
+  const nextDebitDate = nextDcaScheduleInstallment(schedule, from, recordedDates).date;
   return {
     id: row.id,
     exposure: row.exposure ?? "nasdaq",
@@ -151,21 +152,23 @@ function mapPlan(row: PlanRow, candidates: DcaShareCandidate[], recordedDates: s
     name: row.name,
     channelKind: row.channel_kind,
     account: row.account,
-    amount: row.amount,
+    amount: terms.amount,
     investedTotal: roundMoney(row.invested_total),
     fundInvestedTotal: roundMoney(row.invested_total),
-    feeKind: row.fee_kind,
-    feeValue: row.fee_value,
-    frequency: row.frequency,
-    weekday: row.weekday,
-    monthDay: row.month_day,
+    feeKind: terms.feeKind,
+    feeValue: terms.feeValue,
+    frequency: terms.frequency,
+    weekday: terms.weekday,
+    monthDay: terms.monthDay,
     startDate: row.start_date,
     nextDebitDate,
-    cutoffPeriod: row.cutoff_period,
-    dueToday: row.status === "active" && nextDebitDate === todayISO(),
+    cutoffPeriod: terms.cutoffPeriod,
+    dueToday: row.status === "active" && nextDebitDate === today,
     status: row.ended_at ? "ended" : row.status,
-    note: row.note,
-    frequencyLabel: dcaFrequencyLabel(row.frequency, row.weekday, row.month_day),
+    note: terms.note,
+    frequencyLabel: dcaFrequencyLabel(terms.frequency, terms.weekday, terms.monthDay),
+    schedule: schedule.revisions.length ? schedule : undefined,
+    scheduleRevision: row.schedule_revision ?? 0,
     channelWarning:
       (row.exposure ?? "nasdaq") === "nasdaq" ? dcaChannelWarning(status) : null,
   };
@@ -177,7 +180,8 @@ export function listDcaShareCandidates(): DcaShareCandidate[] {
 
 export const DCA_PLANS_SQL = `SELECT p.id, p.exposure, p.symbol, p.share_class, f.name, p.channel_kind, p.account,
               p.amount, p.invested_total, p.fee_kind, p.fee_value, p.frequency, p.weekday,
-              p.month_day, p.start_date, p.next_debit_date, p.imported_through, p.cutoff_period, p.status, p.ended_at, p.note
+              p.month_day, p.start_date, p.next_debit_date, p.imported_through, p.cutoff_period, p.status, p.ended_at, p.note, p.schedule_revision,
+              ${dcaRevisionsSql("p")} AS revisions_json
        FROM dca_plans p LEFT JOIN nasdaq_funds f ON f.code = p.symbol
        WHERE p.exposure = 'nasdaq' ORDER BY p.id`;
 export const DCA_RECORDED_DATES_SQL = `SELECT dca_plan_id, COALESCE(execution_on, recorded_on) AS date
@@ -336,14 +340,15 @@ function upsertDcaPlanInternal(
   const executionError = validateExecution(input.execution);
   if (executionError) return { ok: false, error: executionError };
 
-  let existing: (Pick<DcaPlanView, "symbol" | "shareClass" | "channelKind" | "account"> & { endedAt: string | null }) | undefined;
+  let existing: (Pick<DcaPlanView, "symbol" | "shareClass" | "channelKind" | "account"> & { endedAt: string | null; scheduleRevision: number }) | undefined;
   if (input.id) {
     existing = getDb().prepare(
-      `SELECT symbol, share_class AS shareClass, channel_kind AS channelKind, account, ended_at AS endedAt
+      `SELECT symbol, share_class AS shareClass, channel_kind AS channelKind, account, ended_at AS endedAt, schedule_revision AS scheduleRevision
        FROM dca_plans WHERE id = ? AND exposure = 'nasdaq'`,
     ).get(input.id) as typeof existing;
     if (!existing) return { ok: false, error: "找不到该定投计划" };
     if (existing.endedAt) return { ok: false, error: "已结束的计划不可修改" };
+    if (existing.scheduleRevision) return { ok: false, error: "请选择调整生效日期" };
     const identityError = dcaEditIdentityError(existing, input);
     if (identityError) return { ok: false, error: identityError };
   }
@@ -502,21 +507,18 @@ export function recordPlanExecution(planId: number, execution: DcaExecutionInput
   }
   const error = validateExecution(execution);
   if (error) return { ok: false, error };
-  const plan = getDb().prepare(
-    `SELECT id, symbol, account, amount, fee_kind, fee_value, frequency, month_day, ended_at
-     FROM dca_plans WHERE id = ? AND exposure = 'nasdaq'`,
-  ).get(planId) as {
-    id: number; symbol: string; account: string | null; amount: number;
-    fee_kind: DcaFeeKind | null; fee_value: number | null;
-    frequency: DcaFrequency; month_day: number | null; ended_at: string | null;
-  } | undefined;
-  if (!plan || !plan.account) return { ok: false, error: "找不到该纳指定投计划" };
-  if (plan.ended_at) return { ok: false, error: "已结束的计划不可记录扣款" };
-  return recordDcaExecution({
-    planId: plan.id, symbol: plan.symbol, account: plan.account,
-    amount: plan.amount, feeKind: plan.fee_kind, feeValue: plan.fee_value,
-    execution, frequency: plan.frequency, monthDay: plan.month_day,
-  });
+  const db = getDb();
+  return db.transaction(() => {
+    const plan = db.prepare(`SELECT p.*, ${dcaRevisionsSql("p")} AS revisions_json
+      FROM dca_plans p WHERE id=? AND exposure='nasdaq'`).get(planId) as
+      (StoredDcaSchedule & { id: number; symbol: string; account: string | null; ended_at: string | null }) | undefined;
+    if (!plan?.account) return { ok: false as const, error: "找不到该纳指定投计划" };
+    if (plan.ended_at) return { ok: false as const, error: "已结束的计划不可记录扣款" };
+    const terms = dcaTermsOn(readDcaSchedule(plan), execution.executionDate!);
+    return recordDcaExecution({
+      ...terms, planId: plan.id, symbol: plan.symbol, account: plan.account, execution,
+    });
+  }).immediate();
 }
 
 export function setDcaPlanStatus(
@@ -527,12 +529,12 @@ export function setDcaPlanStatus(
     return { ok: false, error: "状态不合法" };
   }
   const db = getDb();
-  const existing = db.prepare("SELECT id, status, ended_at FROM dca_plans WHERE id = ? AND exposure = 'nasdaq'")
-    .get(id) as { id: number; status: "active" | "paused"; ended_at: string | null } | undefined;
-  if (!existing) return { ok: false, error: "找不到该定投计划" };
-  if (existing.ended_at) return { ok: false, error: "计划已结束，无法更改状态" };
   try {
     db.transaction(() => {
+      const existing = db.prepare("SELECT id, status, ended_at FROM dca_plans WHERE id = ? AND exposure = 'nasdaq'")
+        .get(id) as { id: number; status: "active" | "paused"; ended_at: string | null } | undefined;
+      if (!existing) throw new Error("找不到该定投计划");
+      if (existing.ended_at) throw new Error("计划已结束，无法更改状态");
       if (existing.status === "active" && status !== "active") reconcileDueDcaPlan(id);
       const now = new Date().toISOString();
       if (existing.status === "paused" && status === "active") {
@@ -545,8 +547,12 @@ export function setDcaPlanStatus(
       }
       db.prepare("UPDATE dca_plans SET status = ?, ended_at = ?, updated_at = ? WHERE id = ?")
         .run(status === "active" ? "active" : "paused", status === "ended" ? now : null, now, id);
+      if (status === "ended") {
+        const removed = db.prepare("DELETE FROM dca_plan_revisions WHERE plan_id=? AND effective_on>?").run(id, beijingTodayISO());
+        if (removed.changes) db.prepare("UPDATE dca_plans SET schedule_revision=schedule_revision+1 WHERE id=?").run(id);
+      }
       if (existing.status === "paused" && status === "active") reconcileDueDcaPlan(id);
-    })();
+    }).immediate();
   } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "计划状态更新失败" }; }
   return { ok: true, id };
 }

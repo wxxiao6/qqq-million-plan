@@ -40,6 +40,9 @@ import {
   DCA_FREQUENCIES,
   dcaChannelWarning,
   dcaChannelWarningLabel,
+  dcaFrequencyLabel,
+  normalizeDcaFee,
+  calculateDcaFee,
   defaultDcaAccount,
   isLegalDcaAccount,
   type DcaAccount,
@@ -50,12 +53,14 @@ import {
   type DcaPlanView,
   type DcaShareCandidate,
 } from "@/lib/dca";
-import { beijingTodayISO, todayISO } from "@/lib/format";
+import { dcaTermsOn, nextDcaScheduleInstallment, pendingDcaRevision, revisedDcaTerms } from "@/lib/dca-schedule";
+import { beijingTodayISO, isISODate, shiftISO, todayISO } from "@/lib/format";
 import { previewDcaCreation, validateDcaCreation, type DcaCreationMode } from "@/lib/dca-creation";
 import type { DcaAddPrefill } from "@/lib/dca-navigation";
 import { Money } from "@/components/money";
 import { notifySaved } from "@/lib/notify";
 import {
+  cancelDcaRevisionAction,
   deleteDcaPlan,
   endDcaPlan,
   pauseDcaPlan,
@@ -144,27 +149,34 @@ export function DcaPlanForm({
   const [confirmedPreview, setConfirmedPreview] = useState<string | null>(null);
   const [showAdvanced, setShowAdvanced] = useState(false);
   const today = beijingTodayISO();
+  const scheduled = pendingDcaRevision(initial?.schedule, today);
+  const terms = scheduled ?? initial;
+  const tomorrow = shiftISO(today, 1);
+  const minimumEffective = initial && initial.startDate > tomorrow ? initial.startDate : tomorrow;
+  const [effectiveOn, setEffectiveOn] = useState(scheduled?.effectiveOn ?? minimumEffective);
+  const [editVersion, setEditVersion] = useState(initial?.scheduleRevision ?? 0);
+  const [cancelingRevision, setCancelingRevision] = useState(false);
   const formId = initial?.id ?? "new";
   const [channelKind, setChannelKind] = useState<DcaChannelKind>(prefill?.channel ?? "agency");
   const [share, setShare] = useState(prefill?.key ?? "");
   const [account, setAccount] = useState<DcaAccount>(prefill?.account ?? defaultDcaAccount("agency"));
   const [frequency, setFrequency] = useState<DcaFrequency>(
-    initial?.frequency ?? "weekly",
+    terms?.frequency ?? "weekly",
   );
-  const [weekday, setWeekday] = useState(String(initial?.weekday ?? 3));
-  const [monthDay, setMonthDay] = useState(String(initial?.monthDay ?? 8));
+  const [weekday, setWeekday] = useState(String(terms?.weekday ?? 3));
+  const [monthDay, setMonthDay] = useState(String(terms?.monthDay ?? 8));
   const [startDate, setStartDate] = useState(initial?.startDate ?? today);
-  const [cutoffPeriod, setCutoffPeriod] = useState<"before_15" | "after_15">(initial?.cutoffPeriod ?? "before_15");
+  const [cutoffPeriod, setCutoffPeriod] = useState<"before_15" | "after_15">(terms?.cutoffPeriod ?? "before_15");
   const [amount, setAmount] = useState(
-    initial?.amount != null ? String(initial.amount) : "",
+    terms?.amount != null ? String(terms.amount) : "",
   );
   const [feeKind, setFeeKind] = useState<DcaFeeKind | "none">(
-    initial?.feeKind ?? "none",
+    terms?.feeKind ?? "none",
   );
   const [feeValue, setFeeValue] = useState(
-    initial?.feeValue != null ? String(initial.feeValue) : "",
+    terms?.feeValue != null ? String(terms.feeValue) : "",
   );
-  const [note, setNote] = useState(initial?.note ?? "");
+  const [note, setNote] = useState(terms?.note ?? "");
   const [fundSearch, setFundSearch] = useState("");
   const [fundOpen, setFundOpen] = useState(false);
   const [fundActiveIndex, setFundActiveIndex] = useState(0);
@@ -207,15 +219,24 @@ export function DcaPlanForm({
   const warning = selected ? dcaChannelWarning(cellStatus) : null;
   const warningText = dcaChannelWarningLabel(warning);
   const channelAccounts = accountsForChannel(channelKind);
-  // Existing plans retain their original start date; editing does not backfill it again.
   const preview = previewDcaCreation({ frequency, startDate, weekday: Number(weekday), monthDay: Number(monthDay), amount: amount === "" ? NaN : Number(amount) }, initial ? startDate : today);
+  const validEffective = isISODate(effectiveOn) && effectiveOn >= minimumEffective;
+  const parsedFee = feeKind === "none" || feeValue === "" ? null : Number(feeValue);
+  const editFee = normalizeDcaFee(feeKind === "none" ? null : feeKind, parsedFee);
+  const editFeeError = !editFee.ok ? editFee.error : Number(amount) > 0 && calculateDcaFee(Number(amount), editFee.feeKind, editFee.feeValue) >= Number(amount) ? "手续费不能大于等于定投金额" : null;
+  const revision = initial && validEffective && preview.ok && editFee.ok && !editFeeError ? revisedDcaTerms(
+    initial.schedule ? dcaTermsOn(initial.schedule, today) : initial,
+    { amount: Number(amount), frequency, weekday: frequency === "weekly" || frequency === "biweekly" ? Number(weekday) : null,
+      monthDay: frequency === "monthly" ? Number(monthDay) : null, startDate, cutoffPeriod,
+      feeKind: editFee.feeKind, feeValue: editFee.feeValue, note }, effectiveOn) : null;
+  const firstAdjusted = revision ? nextDcaScheduleInstallment({ base: revision, revisions: [] }, effectiveOn) : null;
   const previewKey = JSON.stringify([share, channelKind, account, frequency, weekday, monthDay, startDate, amount, cutoffPeriod, feeKind, feeValue, today]);
   const previewConfirmed = confirmedPreview === previewKey;
   const creationError = initial ? null : validateDcaCreation({ frequency, startDate, weekday: Number(weekday), monthDay: Number(monthDay), amount: Number(amount), creationMode, confirmedBackfill: preview.ok ? { count: preview.count, total: preview.total, through: today } : undefined }, today);
   const duplicate = identity && existingPlans.find((plan) =>
     plan.id !== initial?.id && plan.status !== "ended" && plan.symbol === identity.symbol && plan.account === identity.account,
   );
-  const invalid = !identity || Boolean(editAccountError) || !preview.ok || Boolean(creationError) || Boolean(duplicate) || (!initial && creationMode === "history" && preview.ok && preview.count > 0 && !previewConfirmed);
+  const invalid = !identity || Boolean(editAccountError) || Boolean(initial && !firstAdjusted) || !preview.ok || Boolean(creationError) || Boolean(duplicate) || (!initial && creationMode === "history" && preview.ok && preview.count > 0 && !previewConfirmed);
 
   function resetFromInitial() {
     const draft = initial ? null : readDraft<DcaPlanDraft>(DCA_PLAN_DRAFT_KEY);
@@ -223,17 +244,20 @@ export function DcaPlanForm({
     setChannelKind(channel);
     setShare("");
     setAccount(draft?.account && isLegalDcaAccount(channel, draft.account) ? draft.account : defaultDcaAccount(channel));
-    setFrequency(initial?.frequency ?? (isDcaFrequency(draft?.frequency) ? draft.frequency : "weekly"));
-    setWeekday(initial ? String(initial.weekday ?? 3) : typeof draft?.weekday === "string" ? draft.weekday : "3");
-    setMonthDay(initial ? String(initial.monthDay ?? 8) : typeof draft?.monthDay === "string" ? draft.monthDay : "8");
+    setFrequency(terms?.frequency ?? (isDcaFrequency(draft?.frequency) ? draft.frequency : "weekly"));
+    setWeekday(terms ? String(terms.weekday ?? 3) : typeof draft?.weekday === "string" ? draft.weekday : "3");
+    setMonthDay(terms ? String(terms.monthDay ?? 8) : typeof draft?.monthDay === "string" ? draft.monthDay : "8");
     const start = initial?.startDate ?? today;
     setStartDate(start);
-    setCreationMode("now"); setConfirmedPreview(null); setShowAdvanced(Boolean(initial?.note || initial?.feeKind));
-    setCutoffPeriod(initial?.cutoffPeriod ?? (draft?.cutoffPeriod === "after_15" ? "after_15" : "before_15"));
-    setAmount(initial?.amount != null ? String(initial.amount) : "");
-    setFeeKind(initial?.feeKind ?? (isDcaFeeKind(draft?.feeKind) ? draft.feeKind : "none"));
-    setFeeValue(initial?.feeValue != null ? String(initial.feeValue) : typeof draft?.feeValue === "string" ? draft.feeValue : "");
-    setNote(initial?.note ?? (typeof draft?.note === "string" ? draft.note : ""));
+    setEffectiveOn(scheduled?.effectiveOn ?? minimumEffective);
+    setEditVersion(initial?.scheduleRevision ?? 0);
+    setCancelingRevision(false);
+    setCreationMode("now"); setConfirmedPreview(null); setShowAdvanced(Boolean(terms?.note || terms?.feeKind));
+    setCutoffPeriod(terms?.cutoffPeriod ?? (draft?.cutoffPeriod === "after_15" ? "after_15" : "before_15"));
+    setAmount(terms?.amount != null ? String(terms.amount) : "");
+    setFeeKind(terms?.feeKind ?? (isDcaFeeKind(draft?.feeKind) ? draft.feeKind : "none"));
+    setFeeValue(terms?.feeValue != null ? String(terms.feeValue) : typeof draft?.feeValue === "string" ? draft.feeValue : "");
+    setNote(terms?.note ?? (typeof draft?.note === "string" ? draft.note : ""));
     setFundSearch("");
     setFundOpen(false);
     setFundActiveIndex(0);
@@ -272,20 +296,20 @@ export function DcaPlanForm({
       return;
     }
     const data = new FormData(event.currentTarget);
-    const parsedFee =
-      feeKind === "none" || feeValue === "" ? Number.NaN : Number(feeValue);
     setPending(true);
     setError(null);
     try {
       const result = await saveDcaPlan({
         id: initial?.id,
+        effectiveOn: initial ? effectiveOn : undefined,
+        expectedRevision: initial ? editVersion : undefined,
         symbol: identity.symbol,
         shareClass: identity.shareClass,
         channelKind: identity.channelKind,
         account: identity.account,
         amount: Number(amount),
         feeKind: feeKind === "none" ? null : feeKind,
-        feeValue: Number.isFinite(parsedFee) ? parsedFee : null,
+        feeValue: parsedFee,
         frequency,
         weekday: Number(weekday),
         monthDay: Number(monthDay),
@@ -301,12 +325,27 @@ export function DcaPlanForm({
       }
       dismiss();
       router.refresh();
-      notifySaved("定投计划已保存");
+      notifySaved(initial ? "调整已排期" : "定投计划已保存");
     } catch {
       setError("暂时无法保存，填写的内容已保留，请重试。");
     } finally {
       setPending(false);
     }
+  }
+
+  async function cancelRevision() {
+    if (!initial || !scheduled || pending) return;
+    setPending(true);
+    setError(null);
+    try {
+      const result = await cancelDcaRevisionAction(initial.id, scheduled.effectiveOn, editVersion);
+      if (!result.ok) { setError(result.error); return; }
+      dismiss();
+      router.refresh();
+      notifySaved("已撤销待生效调整");
+    } catch {
+      setError("暂时无法撤销调整，请重试。");
+    } finally { setPending(false); }
   }
 
   return (
@@ -327,8 +366,8 @@ export function DcaPlanForm({
       <DialogContent className="max-h-[90dvh] gap-0 overflow-hidden p-0 sm:max-w-xl" showCloseButton={!pending}>
         <form onSubmit={onSubmit} className="flex max-h-[90dvh] min-h-0 flex-col" aria-busy={pending}>
           <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left sm:px-6">
-            <DialogTitle>{initial ? "编辑定投计划" : "新增定投"}</DialogTitle>
-            <DialogDescription>{initial ? "调整金额、投入节奏、手续费与备注。" : prefill
+            <DialogTitle>{initial ? "调整定投计划" : "新增定投"}</DialogTitle>
+            <DialogDescription>{initial ? "从指定日期起调整金额、投入节奏、手续费与备注。" : prefill
               ? "已带入雷达中的基金和渠道。请核对实际购买平台、金额及频率。"
               : "选基金、填金额、设置节奏。"}到期自动记账，实际扣款以购买平台为准。</DialogDescription>
           </DialogHeader>
@@ -384,13 +423,25 @@ export function DcaPlanForm({
               <p className="text-xs leading-relaxed text-muted-foreground">{frequency === "daily" ? "每日按周一至周五安排；" : ""}节假日和实际扣款以购买平台为准。</p>
             </section>
             <section className="space-y-3" aria-labelledby={`dca-start-heading-${formId}`}>
-              <h3 id={`dca-start-heading-${formId}`} className="text-sm font-semibold"><span className="mr-2 font-mono text-xs text-copper">03</span>{initial ? "计划起始日期" : "从什么时候开始"}</h3>
+              <h3 id={`dca-start-heading-${formId}`} className="text-sm font-semibold"><span className="mr-2 font-mono text-xs text-copper">03</span>{initial ? "调整生效日期" : "从什么时候开始"}</h3>
               {!initial ? <div className="grid grid-cols-2 gap-2" role="group" aria-label="录入方式">{([["now", "从现在开始", "今天起安排后续投入"], ["history", "补录已有定投", "按原计划补记历史投入"]] as const).map(([value, label, hint]) => <button key={value} type="button" aria-pressed={creationMode === value} onClick={() => { setCreationMode(value); setStartDate(today); setConfirmedPreview(null); }} className={`rounded-xl border px-3 py-3 text-left focus-visible:outline-2 focus-visible:outline-ring ${creationMode === value ? "border-copper bg-copper/5" : "border-border hover:bg-muted/40"}`}><span className="block text-sm font-medium">{label}</span><span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{hint}</span></button>)}</div> : null}
-              <div className="grid gap-2"><Label htmlFor={`dca-start-${formId}`}>{creationMode === "history" && !initial ? "补录起始日" : "起始日"}</Label><Input id={`dca-start-${formId}`} type="date" min={!initial && creationMode === "now" ? today : undefined} max={!initial && creationMode === "history" ? today : undefined} value={startDate} onChange={(event) => setStartDate(event.target.value)} className="h-11" required /></div>
+              {initial ? <>
+                <div className="grid gap-2"><Label htmlFor={`dca-effective-${formId}`}>生效日期（北京时间）</Label><Input id={`dca-effective-${formId}`} type="date" min={minimumEffective} value={effectiveOn} onChange={(event) => setEffectiveOn(event.target.value)} className="h-11" required /></div>
+                <div aria-live="polite" className="rounded-xl bg-muted/50 px-3.5 py-3 text-xs leading-relaxed">
+                  {firstAdjusted ? <p className="font-medium">首笔按新设置记账 <span className="font-mono">{firstAdjusted.date}</span> · <Money value={firstAdjusted.amount} /> · {dcaFrequencyLabel(firstAdjusted.frequency, firstAdjusted.weekday, firstAdjusted.monthDay)}</p>
+                    : <p className="text-muted-foreground">{editFeeError ?? (!validEffective ? "请选择不早于原计划起始日的未来日期。" : "填写有效的投入金额与频率后查看预览。")}</p>}
+                  <p className="mt-1 text-muted-foreground">生效日前的期次沿用原计划，已记账流水保留。{initial.status === "paused" ? "暂停期间不会自动记账。" : ""}</p>
+                  {scheduled ? <p className="mt-1 text-copper">保存将替换 {scheduled.effectiveOn} 生效的待调整设置。</p> : null}
+                </div>
+                {scheduled ? (cancelingRevision ? <div role="group" aria-label="确认撤销调整" className="flex items-center gap-2 text-xs"><p className="mr-auto">撤销这条待生效调整？</p><Button type="button" variant="outline" size="sm" onClick={() => setCancelingRevision(false)}>保留</Button><Button type="button" variant="destructive" size="sm" onClick={cancelRevision}>确认撤销</Button></div>
+                  : <QuietButton onClick={() => setCancelingRevision(true)}>撤销待生效调整</QuietButton>) : null}
+              </> : <>
+              <div className="grid gap-2"><Label htmlFor={`dca-start-${formId}`}>{creationMode === "history" ? "补录起始日" : "起始日"}</Label><Input id={`dca-start-${formId}`} type="date" min={creationMode === "now" ? today : undefined} max={creationMode === "history" ? today : undefined} value={startDate} onChange={(event) => setStartDate(event.target.value)} className="h-11" required /></div>
               <div aria-live="polite" className="rounded-xl bg-muted/50 px-3.5 py-3 text-xs leading-relaxed">
-                {preview.ok ? <>{!initial ? <><p className="font-medium text-foreground">{creationMode === "history" ? <>将生成 {preview.count} 笔记账记录，合计 <Money value={preview.total} /></> : <>首期计划日 <span className="font-mono">{preview.firstDate}</span></>}</p><p className="mt-1 text-muted-foreground">{creationMode === "history" ? `${preview.historicalCount} 笔历史期次${preview.count > preview.historicalCount ? "，含今天 1 笔" : ""}；下一期 ${preview.nextDate}。` : preview.count ? "今天的期次将在保存后自动记账。" : "首期到期后自动记账。"} 自动记账金额按每期投入估算，含手续费，请对照平台核对。</p></> : <p className="text-muted-foreground">保存后按调整后的计划安排记账，历史记录保留。</p>}</> : <p className="text-muted-foreground">{preview.error}</p>}
+                {preview.ok ? <><p className="font-medium text-foreground">{creationMode === "history" ? <>将生成 {preview.count} 笔记账记录，合计 <Money value={preview.total} /></> : <>首期计划日 <span className="font-mono">{preview.firstDate}</span></>}</p><p className="mt-1 text-muted-foreground">{creationMode === "history" ? `${preview.historicalCount} 笔历史期次${preview.count > preview.historicalCount ? "，含今天 1 笔" : ""}；下一期 ${preview.nextDate}。` : preview.count ? "今天的期次将在保存后自动记账。" : "首期到期后自动记账。"} 自动记账金额按每期投入估算，含手续费，请对照平台核对。</p></> : <p className="text-muted-foreground">{preview.error}</p>}
                 {preview.ok && creationError ? <p role="alert" className="mt-1 text-loss">{creationError}</p> : null}
               </div>
+              </>}
               {!initial && creationMode === "history" && preview.ok && preview.count > 0 ? <label className="flex items-start gap-2.5 text-xs leading-relaxed"><input type="checkbox" className="mt-0.5 size-4 shrink-0 accent-[var(--copper)]" checked={previewConfirmed} onChange={(event) => setConfirmedPreview(event.target.checked ? previewKey : null)} /><span>我已核对补录范围：截至 {today}，共 {preview.count} 笔、合计 <Money value={preview.total} />，与购买平台记录一致。</span></label> : null}
             </section>
             <div className="space-y-3"><button type="button" className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-expanded={showAdvanced} aria-controls={`dca-advanced-${formId}`} onClick={() => setShowAdvanced(!showAdvanced)}><ChevronDown className={`size-3.5 ${showAdvanced ? "rotate-180" : ""}`} aria-hidden="true" />手续费、受理时间与备注（选填）</button>
@@ -403,7 +454,7 @@ export function DcaPlanForm({
             </>}
           </fieldset>
           </div>
-          <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 sm:px-6"><FormError error={error} /><DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:flex"><p className="hidden flex-1 text-xs text-muted-foreground sm:block">{duplicate ? "请编辑已有计划" : !initial && creationMode === "history" ? "核对补录预览后保存" : "实际扣款以购买平台为准"}</p><Button type="button" variant="outline" className="h-11" disabled={pending} onClick={dismiss}>取消</Button><Button type="submit" className="h-11" disabled={pending || (!initial && emptyUniverse) || invalid}>{pending ? <><Loader2 className="size-4 animate-spin" />保存中…</> : initial ? "保存修改" : creationMode === "history" ? "保存并补记" : "保存计划"}</Button></DialogFooter></div>
+          <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 sm:px-6"><FormError error={error} /><DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:flex"><p className="hidden flex-1 text-xs text-muted-foreground sm:block">{duplicate ? "请编辑已有计划" : !initial && creationMode === "history" ? "核对补录预览后保存" : "实际扣款以购买平台为准"}</p><Button type="button" variant="outline" className="h-11" disabled={pending} onClick={dismiss}>取消</Button><Button type="submit" className="h-11" disabled={pending || (!initial && emptyUniverse) || invalid}>{pending ? <><Loader2 className="size-4 animate-spin" />保存中…</> : initial ? scheduled ? "替换待生效调整" : "保存调整" : creationMode === "history" ? "保存并补记" : "保存计划"}</Button></DialogFooter></div>
         </form>
       </DialogContent>
     </Dialog>
@@ -490,7 +541,7 @@ export function EndDcaButton({ id }: { id: number }) {
   return <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setError(null); }}>
     <DialogTrigger asChild><QuietButton className="text-destructive hover:text-destructive">结束计划</QuietButton></DialogTrigger>
     <DialogContent className="sm:max-w-md">
-      <DialogHeader className="text-left"><DialogTitle>结束这项计划？</DialogTitle><p className="text-sm text-muted-foreground">结束后停止自动记账，计划不可恢复或编辑，历史记录和持仓仍会保留。此操作不会更改购买渠道的真实定投设置。</p></DialogHeader>
+      <DialogHeader className="text-left"><DialogTitle>结束这项计划？</DialogTitle><p className="text-sm text-muted-foreground">结束后停止自动记账并撤销尚未生效的调整，历史记录和持仓仍会保留。此操作不会更改购买渠道的真实定投设置。</p></DialogHeader>
       <FormError error={error} />
       <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>取消</Button><Button disabled={pending} onClick={async () => {
         setPending(true); setError(null);

@@ -2,9 +2,11 @@ import { isQdiiFund } from "@/lib/holdings-dashboard";
 import { updateAutoPendingEstimates } from "./recent-pending";
 import { investedTotalDeltaSql } from "@/lib/sql-money";
 import { decimal, isMoneyAmount } from "@/lib/decimal";
-import { isISODate } from "@/lib/format";
-import { advanceDebitDate, roundDcaMoney, type DcaFrequency } from "@/lib/dca";
+import { isISODate, shiftISO } from "@/lib/format";
+import { advanceDebitDate, roundDcaMoney } from "@/lib/dca";
 import { getDb } from "../db";
+import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
+import { nextDcaScheduleInstallment } from "@/lib/dca-schedule";
 import type { Account, CutoffPeriod } from "./index";
 
 export type PendingResult = { ok: true; id: number } | { ok: false; error: string };
@@ -35,9 +37,9 @@ export function createPendingSubscription(input: PendingInput): PendingResult {
 
   try {
     const id = db.transaction(() => {
-      let plan: { symbol: string; account: string | null; frequency: DcaFrequency; month_day: number | null; ended_at: string | null } | undefined;
+      let plan: (StoredDcaSchedule & { symbol: string; account: string | null; ended_at: string | null }) | undefined;
       if (input.dcaPlanId != null) {
-        plan = db.prepare("SELECT symbol, account, frequency, month_day, ended_at FROM dca_plans WHERE id = ? AND exposure = ?").get(input.dcaPlanId, exposure) as typeof plan;
+        plan = db.prepare(`SELECT p.*, ${dcaRevisionsSql("p")} AS revisions_json FROM dca_plans p WHERE id=? AND exposure=?`).get(input.dcaPlanId, exposure) as typeof plan;
         if (!plan || plan.symbol !== symbol || plan.account !== input.account) throw new Error("定投计划的基金或账户不一致");
         if (plan.ended_at) throw new Error("已结束的计划不可记录扣款");
         const duplicate = db.prepare("SELECT id FROM positions WHERE dca_plan_id = ? AND execution_on = ? AND status IN ('pending', 'settled') LIMIT 1").get(input.dcaPlanId, input.executionOn);
@@ -53,8 +55,11 @@ export function createPendingSubscription(input: PendingInput): PendingResult {
           input.executionOn, now, input.dcaPlanId ?? null, input.cashDebited, input.feeAmount,
           input.cutoffPeriod, input.dcaPlanId == null ? "manual" : "dca");
       if (plan && input.dcaPlanId != null) {
+        const schedule = readDcaSchedule(plan);
+        const nextDate = schedule.revisions.length ? nextDcaScheduleInstallment(schedule, shiftISO(input.executionOn, 1)).date
+          : advanceDebitDate({ frequency: plan.frequency, lastDue: input.executionOn, monthDay: plan.month_day });
         db.prepare(`UPDATE dca_plans SET invested_total = ${investedTotalDeltaSql()}, next_debit_date = ?, updated_at = ? WHERE id = ?`)
-          .run(cost, advanceDebitDate({ frequency: plan.frequency, lastDue: input.executionOn, monthDay: plan.month_day }), now, input.dcaPlanId);
+          .run(cost, nextDate, now, input.dcaPlanId);
       }
       if (!isQdiiFund(fund.name, fund.fund_type, !!fund.is_nasdaq)) updateAutoPendingEstimates(symbol);
       return Number(result.lastInsertRowid);

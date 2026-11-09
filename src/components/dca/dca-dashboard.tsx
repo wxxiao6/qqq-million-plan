@@ -20,7 +20,8 @@ import { filterDcaBySalesChannel, plannedDcaEntries, summarizeDcaPlans } from "@
 import { dcaFilterHref, type DcaFilters } from "@/lib/dca-navigation";
 import { SalesChannelFilters } from "@/components/sales-channel-filter";
 import { normalizeManager, UNKNOWN_SALES_DETAIL } from "@/lib/sales-channel-filter";
-import { dcaChannelWarningLabel, type DcaPlanView, type DcaShareCandidate } from "@/lib/dca";
+import { nextDcaInstallment, pendingDcaRevision } from "@/lib/dca-schedule";
+import { dcaChannelWarningLabel, dcaFrequencyLabel, type DcaPlanView, type DcaShareCandidate } from "@/lib/dca";
 import type { DcaFeeDetail } from "@/server/dca";
 
 type Props = {
@@ -157,12 +158,15 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
       {filtered.length ? <div className="overflow-x-auto"><table className="w-full min-w-[760px] border-collapse text-sm">
         <thead className="text-left text-xs text-muted-foreground"><tr>{["基金与购买平台", "每期投入", "本月预计", "下次安排", "执行情况", "操作"].map((title) =>
           <th key={title} scope="col" className="border-b border-border px-2 py-3 font-medium last:text-right">{title}</th>)}</tr></thead>
-        <tbody>{filtered.map((plan) => <tr key={plan.id} className="border-b border-border/70 last:border-b-0">
+        <tbody>{filtered.map((plan) => {
+          const adjustment = pendingDcaRevision(plan.schedule, today);
+          const next = nextDcaInstallment(plan);
+          return <tr key={plan.id} className="border-b border-border/70 last:border-b-0">
           <td className="max-w-64 px-2 py-4"><p className="font-medium leading-relaxed">{plan.name ?? plan.symbol}</p>
             <p className="mt-1 text-xs text-muted-foreground"><span className="font-mono">{plan.symbol}</span> · {platform(plan)}</p></td>
-          <td className="px-2 py-4"><DcaAmount value={plan.amount} /><p className="mt-1 text-xs text-muted-foreground">{plan.frequencyLabel}</p></td>
+          <td className="px-2 py-4"><DcaAmount value={plan.amount} /><p className="mt-1 text-xs text-muted-foreground">{plan.frequencyLabel}</p>{adjustment ? <p className="mt-1 text-xs text-copper">{adjustment.effectiveOn} 起 <DcaAmount value={adjustment.amount} /></p> : null}</td>
           <td className="px-2 py-4"><DcaAmount value={summary.perPlan.get(plan.id)?.monthProjected} /></td>
-          <td className="px-2 py-4"><p className="font-mono text-xs">{plan.status === "active" ? plan.nextDebitDate ?? "—" : dcaStatusLabel(plan.status)}</p>
+          <td className="px-2 py-4"><p className="font-mono text-xs">{plan.status === "active" ? next?.date ?? "—" : dcaStatusLabel(plan.status)}</p>{next && next.amount !== plan.amount ? <p className="mt-1 text-xs text-muted-foreground"><DcaAmount value={next.amount} /></p> : null}
             {plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate <= today ? <p className="mt-1 text-xs text-loss">待自动记账</p> : null}
             {plan.status === "active" && dcaChannelWarningLabel(plan.channelWarning) ? <p className="mt-1 text-xs text-loss">{dcaChannelWarningLabel(plan.channelWarning)}</p> : null}</td>
           <td className="px-2 py-4"><ExecutionSummary plan={plan} records={rowRecords(plan)} /></td>
@@ -171,7 +175,7 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
             {plan.status !== "ended" ? <><DcaPlanForm candidates={candidates} emptyUniverse={emptyUniverse} initial={plan} managers={managers} existingPlans={plans} triggerLabel="调整计划" />
               <DcaStatusButton id={plan.id} status={plan.status} /></> : null}
           </div></td>
-        </tr>)}</tbody>
+        </tr>})}</tbody>
       </table></div> : <div className="py-12 text-center">
         <p className="text-sm font-medium">{plans.length ? "没有符合条件的计划" : "还没有定投计划"}</p>
         <p className="mt-2 text-xs text-muted-foreground">{plans.length ? "试试切换状态、平台或搜索关键词。" : "点击右上方新增定投，安排第一笔投入。"}</p>
@@ -189,12 +193,16 @@ function ExecutionSummary({ plan, records }: { plan: DcaPlanView; records: DcaFe
 
 
 function PlanDetail({ plan, candidates, emptyUniverse, records, today, managers }: { plan: DcaPlanView; candidates: DcaShareCandidate[]; emptyUniverse: boolean; records: DcaFeeDetail[]; today: string; managers: Record<string, string> }) {
+  const adjustment = pendingDcaRevision(plan.schedule, today);
+  const historicalAdjustments = plan.schedule?.revisions.filter((revision) => revision.effectiveOn <= today) ?? [];
   return <Dialog><DialogTrigger asChild><Button variant="ghost" size="sm" className="text-copper">详情 →</Button></DialogTrigger>
     <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden p-0 sm:max-w-2xl"><DialogHeader className="border-b border-border px-6 py-5 text-left"><p className="text-xs font-semibold tracking-[.16em] text-copper">定投计划</p><DialogTitle className="pr-6 text-xl">{plan.name ?? plan.symbol}</DialogTitle><p className="font-mono text-xs text-muted-foreground">{plan.symbol} · {plan.shareClass} 类 · {dcaStatusLabel(plan.status)}</p></DialogHeader>
       <div className="space-y-6 overflow-y-auto px-6 py-5"><div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><DetailMetric label="每期投入" value={<DcaAmount value={plan.amount} />} /><DetailMetric label="投入频率" value={plan.frequencyLabel} /><DetailMetric label="下次计划日" value={plan.status === "active" ? plan.nextDebitDate ?? "—" : "—"} /><DetailMetric label="累计记账金额" value={<DcaAmount value={records.filter((record) => record.status === "pending" || record.status === "settled").reduce((sum, record) => sum + record.cashDebited, 0)} />} /></div>
         <div className="rounded-xl bg-muted/50 px-4 py-3 text-xs leading-6 text-muted-foreground"><p>渠道 / 基金公司或平台：{channelLabel(plan.channelKind)} / {plan.channelKind === "direct" ? normalizeManager(managers[plan.symbol] ?? "") || "基金公司待核实" : plan.account ? dcaAccountLabel(plan.account) : "—"}　 ·　起始日：{plan.startDate}</p><p>手续费：{plan.feeKind === "rate" ? `${plan.feeValue}%` : plan.feeKind === "fixed" ? <>每次 <DcaAmount value={plan.feeValue} /></> : "未设置"}{plan.note ? `　 ·　备注：${plan.note}` : ""}</p>{plan.status === "active" && dcaChannelWarningLabel(plan.channelWarning) ? <p className="text-loss">{dcaChannelWarningLabel(plan.channelWarning)}</p> : null}{plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate < today ? <p className="text-copper">该期自动记账尚未完成，请检查页面提示。</p> : null}</div>
+        {adjustment ? <div className="rounded-xl border border-copper/25 bg-copper/5 px-4 py-3 text-sm"><p className="font-medium">待生效调整</p><p className="mt-1 text-xs text-muted-foreground">{adjustment.effectiveOn} 起 · <DcaAmount value={adjustment.amount} /> / 期 · {dcaFrequencyLabel(adjustment.frequency, adjustment.weekday, adjustment.monthDay)}</p></div> : null}
+        {historicalAdjustments.length ? <details className="text-xs text-muted-foreground"><summary className="cursor-pointer font-medium">已生效的调整（{historicalAdjustments.length}）</summary><ul className="mt-2 space-y-1">{[...historicalAdjustments].reverse().map((revision) => <li key={revision.effectiveOn}>{revision.effectiveOn} 起 · <DcaAmount value={revision.amount} /> / 期 · {dcaFrequencyLabel(revision.frequency, revision.weekday, revision.monthDay)}</li>)}</ul></details> : null}
         <div><div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-semibold">记账记录</h3><RecordsDialog records={records} plans={[plan]} trigger={<button type="button" className="text-xs text-copper underline underline-offset-4">查看全部 {records.length} 笔 →</button>} /></div><RecordList records={records.slice(0, 5)} plans={[plan]} compact /></div>
-        {plan.status !== "ended" ? <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-4"><DcaPlanForm candidates={candidates} emptyUniverse={emptyUniverse} initial={plan} managers={managers} triggerLabel="编辑计划" /><DcaStatusButton id={plan.id} status={plan.status} /><EndDcaButton id={plan.id} /></div> : <p className="border-t border-border pt-4 text-xs text-muted-foreground">计划已结束，历史记录仍保留。</p>}
+        {plan.status !== "ended" ? <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-4"><DcaPlanForm candidates={candidates} emptyUniverse={emptyUniverse} initial={plan} managers={managers} triggerLabel="调整计划" /><DcaStatusButton id={plan.id} status={plan.status} /><EndDcaButton id={plan.id} /></div> : <p className="border-t border-border pt-4 text-xs text-muted-foreground">计划已结束，历史记录仍保留。</p>}
       </div>
     </DialogContent>
   </Dialog>;

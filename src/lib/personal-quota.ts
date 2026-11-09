@@ -1,4 +1,5 @@
-import { deriveNextDebitDate, type DcaFrequency } from "./dca";
+import type { DcaFrequency } from "./dca";
+import { dcaInstallments, type DcaSchedule } from "./dca-schedule";
 import { advanceWeekdays, shiftISO } from "./format";
 import { decimal, roundMoney, sumMoney } from "./decimal";
 import { currentQuotaRows, documentedQuotaPool, type QuotaSummaryRow } from "./nasdaq-quota-summary";
@@ -9,6 +10,7 @@ export type QuotaPlan = {
   account: string | null; amount: number; frequency: DcaFrequency; weekday: number | null;
   monthDay: number | null; startDate: string; importedThrough: string | null;
   cutoff: "before_15" | "after_15";
+  schedule?: DcaSchedule;
 };
 export type QuotaOrder = {
   id: number; symbol: string; currency: string; account: string; planId: number | null;
@@ -74,17 +76,16 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     for (const plan of poolPlans) {
       // Friday after-cutoff orders can occupy Monday's quota. Inspect each
       // possible execution date, anchored to the plan's original cadence.
-      for (let offset = -3; offset <= 0; offset++) {
-        const executionOn = shiftISO(today, offset);
-        if (quotaOrderDay(executionOn, plan.cutoff) !== today || (plan.importedThrough && executionOn <= plan.importedThrough)) continue;
-        const due = deriveNextDebitDate({ frequency: plan.frequency, startDate: plan.startDate, weekday: plan.weekday,
-          monthDay: plan.monthDay, accountedThrough: shiftISO(executionOn, -1) });
-        if (due !== executionOn) continue;
+      const earliest = shiftISO(today, -3);
+      const from = plan.importedThrough && plan.importedThrough >= earliest ? shiftISO(plan.importedThrough, 1) : earliest;
+      const schedule = plan.schedule ?? { base: { ...plan, cutoffPeriod: plan.cutoff, feeKind: null, feeValue: null, note: null }, revisions: [] };
+      for (const { date: executionOn, amount, cutoffPeriod } of dcaInstallments(schedule, from, today)) {
+        if (quotaOrderDay(executionOn, cutoffPeriod ?? plan.cutoff) !== today) continue;
         // Any recorded outcome resolves this occurrence. Failed/cancelled
         // orders release capacity; successful orders are counted above.
         if (orders.some((order) => order.planId === plan.id && order.executionOn === executionOn)) continue;
         if (!plan.account || orderChannel(plan.account) !== plan.channel) uncertain = true;
-        add(plan.symbol, plan.account, 0, plan.amount);
+        add(plan.symbol, plan.account, 0, amount);
       }
     }
     const recorded = sumMoney([...details.values()].map((detail) => detail.recorded));

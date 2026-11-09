@@ -1,4 +1,5 @@
 import { decimal, roundMoney } from "./decimal";
+import type { DcaSchedule } from "./dca-schedule";
 /** 纳指定投频率与校验。记账与确认规则见 docs/dca-pending-rules.md。 */
 
 import { formatMoney, isISODate, shiftISO } from "@/lib/format";
@@ -92,6 +93,8 @@ export type DcaPlanView = {
   note: string | null;
   frequencyLabel: string;
   channelWarning: DcaChannelWarning | null;
+  schedule?: DcaSchedule;
+  scheduleRevision?: number;
 };
 
 export type DcaBoard = {

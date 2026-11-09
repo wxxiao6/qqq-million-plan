@@ -1,10 +1,12 @@
 import { isQdiiFund } from "@/lib/holdings-dashboard";
 import { canAutoEstimateFundShares, estimateFundShares } from "@/lib/decimal";
 import { advanceDebitDate, calculateDcaFee, deriveNextDebitDate, type DcaFrequency, type DcaFeeKind } from '@/lib/dca';
-import { beijingTodayISO, isISODate } from '@/lib/format';
+import { beijingTodayISO, isISODate, shiftISO } from '@/lib/format';
 import { getDb } from '../db';
 import { createPendingSubscription } from './pending';
 import type { Account, CutoffPeriod } from './index';
+import { dcaInstallments } from '@/lib/dca-schedule';
+import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from '../dca/revision-storage';
 
 type Nav = { asOf: string; nav: number };
 
@@ -92,35 +94,35 @@ export function updateAutoPendingEstimates(symbol: string, today = beijingTodayI
 export function reconcileDueDcaPlan(planId: number, today = beijingTodayISO()): void {
   const db = getDb();
   db.transaction(() => {
-    const plan = db.prepare(`SELECT symbol, account, start_date, frequency, weekday, month_day, amount,
-      fee_kind, fee_value, cutoff_period, imported_through, status, ended_at
-      FROM dca_plans WHERE id=? AND exposure='nasdaq'`).get(planId) as {
-        symbol: string; account: Account | null; start_date: string; frequency: DcaFrequency;
-        weekday: number | null; month_day: number | null; amount: number;
-        fee_kind: DcaFeeKind | null; fee_value: number | null; cutoff_period: CutoffPeriod;
+    const plan = db.prepare(`SELECT p.*, ${dcaRevisionsSql('p')} AS revisions_json
+      FROM dca_plans p WHERE id=? AND exposure='nasdaq'`).get(planId) as (StoredDcaSchedule & {
+        symbol: string; account: Account | null;
         imported_through: string | null; status: string; ended_at: string | null;
-      } | undefined;
+      }) | undefined;
     if (!plan || plan.status !== 'active' || plan.ended_at) return;
     if (!plan.account) throw new Error(`${plan.symbol} 定投计划缺少购买账户`);
     const existing = db.prepare('SELECT execution_on AS date FROM positions WHERE dca_plan_id=? AND execution_on IS NOT NULL').all(planId) as { date: string }[];
     const dates = new Set(existing.map((row) => row.date));
-    let date = deriveNextDebitDate({ frequency: plan.frequency, startDate: plan.start_date,
-      weekday: plan.weekday, monthDay: plan.month_day, accountedThrough: plan.imported_through });
-    while (date <= today) {
-      if (!dates.has(date)) {
+    const from = plan.imported_through ? shiftISO(plan.imported_through, 1) : plan.start_date;
+    const installments = dcaInstallments(readDcaSchedule(plan), from);
+    let next = installments.next().value!;
+    let periods = 0;
+    while (next.date <= today) {
+      if (++periods > 1000) throw new Error("待补记期数过多，请分批处理");
+      if (!dates.has(next.date)) {
         const result = createPendingSubscription({ symbol: plan.symbol, account: plan.account,
-          dcaPlanId: planId, executionOn: date, cutoffPeriod: plan.cutoff_period,
-          cashDebited: plan.amount, feeAmount: calculateDcaFee(plan.amount, plan.fee_kind, plan.fee_value),
+          dcaPlanId: planId, executionOn: next.date, cutoffPeriod: next.cutoffPeriod ?? 'before_15',
+          cashDebited: next.amount, feeAmount: calculateDcaFee(next.amount, next.feeKind, next.feeValue),
           note: '定投计划自动记账' });
         if (!result.ok) throw new Error(result.error);
         db.prepare('UPDATE positions SET auto_generated=1 WHERE id=?').run(result.id);
       }
-      date = advanceDebitDate({ frequency: plan.frequency, lastDue: date, monthDay: plan.month_day });
+      next = installments.next().value!;
     }
     db.prepare('UPDATE dca_plans SET imported_through=?, next_debit_date=? WHERE id=?')
-      .run(plan.imported_through && plan.imported_through > today ? plan.imported_through : today, date, planId);
+      .run(plan.imported_through && plan.imported_through > today ? plan.imported_through : today, next.date, planId);
     updateAutoPendingEstimates(plan.symbol, today);
-  })();
+  }).immediate();
 }
 
 export function reconcileDueDcaPlans(today = beijingTodayISO()): string[] {
