@@ -15,6 +15,7 @@ const data = vi.hoisted(() => ({
 }));
 
 vi.mock("@/components/dca/dca-dashboard", () => ({ DcaDashboard: vi.fn(() => null) }));
+vi.mock("@/components/dca/bulk-plan-dialog", () => ({ BulkPlanDialog: vi.fn(() => null) }));
 vi.mock("@/components/holdings/dca-forms", () => ({ DcaPlanForm: vi.fn(() => null) }));
 vi.mock("@/components/region", () => ({ PageHeader: ({ aside }: { aside: React.ReactNode }) => aside }));
 vi.mock("@/server/auth/context", () => ({ getCurrentUser: vi.fn(async () => ({ id: "test-user" })) }));
