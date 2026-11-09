@@ -3,35 +3,38 @@
 import { useEffect, useId, useRef } from "react";
 import { Search, X } from "lucide-react";
 import { FilterSelect } from "@/components/filter-select";
-import { accountLabel } from "@/components/labels";
-import { salesDetails, UNKNOWN_SALES_DETAIL, type SalesChannelFilter, type SalesFilterRow } from "@/lib/sales-channel-filter";
+import { accountLabel, PLATFORM_ORDER } from "@/components/labels";
+import { salesDetails, UNKNOWN_SALES_DETAIL, type SalesFilterRow } from "@/lib/sales-channel-filter";
 import type { HoldingSortOrder } from "@/lib/holdings-dashboard";
 import { HOLDING_FUND_SCOPES, type HoldingFundScope } from "@/lib/fund-category";
 
-const channels = [{ value: "all", label: "全部渠道" }, { value: "direct", label: "直销" }, { value: "agency", label: "代销" }] as const;
-const sorts = [{ value: "gain", label: "持有收益排序" }, { value: "gainRate", label: "持有收益率排序" }, { value: "value", label: "金额排序" }, { value: "dayGain", label: "昨日收益排序" }, { value: "navDate", label: "更新时间排序" }] as const;
+const platforms = [
+  { value: "all", label: "全部平台" },
+  { value: "agency", label: "全部代销" },
+  ...PLATFORM_ORDER.map((value) => ({ value, label: value === "gf_direct" ? "基金公司直销" : accountLabel(value) })),
+];
+const sorts = [{ value: "gain", label: "持有收益排序" }, { value: "gainRate", label: "持有收益率排序" }, { value: "value", label: "持仓市值排序" }, { value: "dayGain", label: "单日收益排序" }, { value: "navDate", label: "净值日期排序" }] as const;
 
-export function HoldingsFilters({ rows, managers, query, scope, channel, detail, sort, onQueryChange, onScopeChange, onChannelChange, onDetailChange, onSortChange }: {
+export function HoldingsFilters({ rows, managers, query, scope, platform, manager, sort, onQueryChange, onScopeChange, onPlatformChange, onManagerChange, onSortChange }: {
   rows: SalesFilterRow[];
   managers: Record<string, string>;
   query: string;
   scope: HoldingFundScope;
-  channel: SalesChannelFilter;
-  detail: string;
+  platform: string;
+  manager: string;
   sort: HoldingSortOrder;
   onQueryChange: (value: string) => void;
   onScopeChange: (value: HoldingFundScope) => void;
-  onChannelChange: (value: SalesChannelFilter) => void;
-  onDetailChange: (value: string) => void;
+  onPlatformChange: (value: string) => void;
+  onManagerChange: (value: string) => void;
   onSortChange: (value: HoldingSortOrder) => void;
 }) {
   const search = useRef<HTMLInputElement>(null);
   const hintId = useId();
-  const hasChannel = channel !== "all";
-  const detailLabel = channel === "direct" ? "基金公司" : "账户";
-  const detailOptions = salesDetails(rows, managers, channel).map((value) => ({
+  const showManagers = platform === "gf_direct";
+  const managerOptions = salesDetails(rows, managers, "direct").map((value) => ({
     value,
-    label: value === UNKNOWN_SALES_DETAIL ? (channel === "direct" ? "基金公司待核实" : "账户待核实") : channel === "direct" ? value : accountLabel(value),
+    label: value === UNKNOWN_SALES_DETAIL ? "基金公司待核实" : value,
   }));
 
   useEffect(() => {
@@ -68,11 +71,11 @@ export function HoldingsFilters({ rows, managers, query, scope, channel, detail,
     </div>
     <p id={hintId} className="sr-only">输入即筛选当前持仓。按 Escape 清空搜索，保留其他筛选条件。</p>
 
-    <div className={`mt-4 grid min-w-0 grid-cols-2 items-end gap-3 ${hasChannel ? "lg:grid-cols-4" : "sm:grid-cols-3"}`}>
+    <div className={`mt-4 grid min-w-0 grid-cols-2 items-end gap-3 ${showManagers ? "lg:grid-cols-4" : "sm:grid-cols-3"}`}>
       <FilterSelect label="范围" ariaLabel="持仓范围" value={scope} onValueChange={onScopeChange} options={HOLDING_FUND_SCOPES} triggerClassName="data-[size=default]:h-11" />
-      <FilterSelect<SalesChannelFilter> label="渠道" value={channel} onValueChange={onChannelChange} options={channels} triggerClassName="data-[size=default]:h-11" />
-      {hasChannel ? <FilterSelect label={detailLabel} value={detail} onValueChange={onDetailChange} options={[{ value: "all", label: channel === "direct" ? "全部基金公司" : "全部账户" }, ...detailOptions]} triggerClassName="data-[size=default]:h-11" /> : null}
-      <FilterSelect<HoldingSortOrder> label="排序" value={sort} onValueChange={onSortChange} options={sorts} className={hasChannel ? undefined : "col-span-2 sm:col-span-1"} triggerClassName="data-[size=default]:h-11" />
+      <FilterSelect label="购买平台" value={platform} onValueChange={onPlatformChange} options={platforms} triggerClassName="data-[size=default]:h-11" />
+      {showManagers ? <FilterSelect label="基金公司" value={manager} onValueChange={onManagerChange} options={[{ value: "all", label: "全部基金公司" }, ...managerOptions]} triggerClassName="data-[size=default]:h-11" /> : null}
+      <FilterSelect<HoldingSortOrder> label="排序" value={sort} onValueChange={onSortChange} options={sorts} className={showManagers ? undefined : "col-span-2 sm:col-span-1"} triggerClassName="data-[size=default]:h-11" />
     </div>
   </div>;
 }
