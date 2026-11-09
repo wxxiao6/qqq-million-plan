@@ -1,6 +1,7 @@
 import { ACCOUNT_LABELS, PLATFORM_ORDER, type AccountKey } from "@/components/labels";
 import { decimal } from "@/lib/decimal";
 import { isISODate } from "@/lib/format";
+import { readDelimitedText } from "./delimited-text";
 
 export const MAX_RECONCILIATION_ROWS = 250;
 export const MAX_RECONCILIATION_FILES = 10;
@@ -35,43 +36,7 @@ export type StatementRow = {
 };
 
 export function readStatementCsv(text: string): { headers: string[]; rows: string[][] } {
-  const rows: string[][] = [];
-  let row: string[] = [];
-  let cell = "";
-  let quoted = false;
-  let closedQuote = false;
-
-  function finishCell() {
-    row.push(cell.trim());
-    cell = "";
-    closedQuote = false;
-  }
-
-  function finishRow() {
-    finishCell();
-    if (row.some(Boolean)) rows.push(row);
-    row = [];
-    if (rows.length > MAX_RECONCILIATION_ROWS + 1) throw new Error(`每批最多核对 ${MAX_RECONCILIATION_ROWS} 行`);
-  }
-
-  const source = text.replace(/^\uFEFF/, "");
-  for (let index = 0; index < source.length; index++) {
-    const char = source[index];
-    if (quoted) {
-      if (char === '"' && source[index + 1] === '"') { cell += '"'; index++; }
-      else if (char === '"') { quoted = false; closedQuote = true; }
-      else cell += char;
-    } else if (char === ",") finishCell();
-    else if (char === "\n" || char === "\r") {
-      if (char === "\r" && source[index + 1] === "\n") index++;
-      finishRow();
-    } else if (char === '"' && !cell.length && !closedQuote) quoted = true;
-    else if (char === '"' || (closedQuote && char.trim())) throw new Error("CSV 引号位置无效");
-    else cell += char;
-  }
-  if (quoted) throw new Error("CSV 引号未闭合");
-  finishRow();
-  const [headers, ...body] = rows;
+  const [headers, ...body] = readDelimitedText(text, ",", MAX_RECONCILIATION_ROWS + 1).map((record) => record.cells);
   if (!headers || !body.length) throw new Error("CSV 需要包含表头和至少一条流水");
   if (headers.length > 100) throw new Error("CSV 列数过多");
   return { headers, rows: body };
