@@ -47,7 +47,7 @@ export async function saveNavChunkD1(db: MarketD1, records: FundNavRecord[], sou
         SELECT h.code,h.nav_date,h.nav,h.source,h.daily_change_pct,h.source_url FROM fund_nav_history h
         WHERE h.code=? AND h.nav_date=? AND h.source=?
           AND NOT EXISTS(SELECT 1 FROM fund_nav_history newer WHERE newer.code=h.code AND newer.nav_date=h.nav_date AND newer.fetched_at>h.fetched_at)
-          AND (?=1 OR EXISTS (SELECT 1 FROM positions WHERE symbol=? AND exposure IN ('nasdaq','fund') AND status IN ('settled','pending'))
+          AND (?=1 OR EXISTS (SELECT 1 FROM portfolio_valuation_positions WHERE symbol=? AND exposure IN ('nasdaq','fund') AND status IN ('settled','pending'))
           OR EXISTS (SELECT 1 FROM dca_plans WHERE symbol=? AND status='active' AND exposure='nasdaq' AND ended_at IS NULL))
         ON CONFLICT(symbol,as_of) DO UPDATE SET nav=excluded.nav,source=excluded.source,
         nav_change_pct=excluded.nav_change_pct,source_url=excluded.source_url WHERE nav_snapshots.source<>'manual'`)
@@ -75,7 +75,7 @@ export function portfolioSnapshotStatement(db: MarketD1, bizDate: string) {
   // ROUND(SUM(shares*nav),2) loses half-cent ties such as 1 * 1.005.
   return db.prepare(`WITH units AS MATERIALIZED (
     SELECT p.symbol,p.account,CAST(ROUND(p.shares*100000000,0) AS INTEGER) AS s,
-      CAST(ROUND(n.nav*100000000,0) AS INTEGER) AS n FROM positions p JOIN nav_snapshots n ON n.symbol=p.symbol
+      CAST(ROUND(n.nav*100000000,0) AS INTEGER) AS n FROM portfolio_valuation_positions p JOIN nav_snapshots n ON n.symbol=p.symbol
       AND n.as_of=(SELECT MAX(latest.as_of) FROM nav_snapshots latest WHERE latest.symbol=p.symbol)
     WHERE p.status='settled' AND p.exposure IN ('nasdaq','fund','gold','crypto')
       AND p.shares IS NOT NULL AND (p.t_date IS NULL OR n.as_of>=p.t_date)
