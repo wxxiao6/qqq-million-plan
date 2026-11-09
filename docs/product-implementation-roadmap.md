@@ -77,6 +77,7 @@
 
 ## 最近交付
 
+- 本次迭代：新增 `pnpm preview:cloudflare`，显式设置 Cloudflare 运行模式，并把 Wrangler 本地持久化状态隔离到 `.wrangler/state/cf-preview`。启动后只读访问 `/records`、`/holdings/manage`、`/dca` 均按预期跳转登录；不触达生产 D1。
 - 本次迭代：持仓页标题统一为「收益与持仓」，与主导航一致并突出用户关心的收益；登录页面标题断言及访客跳转测试 2 项通过，TypeScript、ESLint 通过，独立 reviewer 通过。
 - 本次迭代：定投页标题与主导航统一为「我的定投」，降低后台管理感；页面传入标题的定向断言通过，定投页面 9 项测试、TypeScript 与 ESLint 通过，独立 reviewer 通过。
 - 本次迭代：在登录账户菜单补充「投资记录」入口，使登录后从额度雷达也可直达跨平台流水核对；菜单链接与当前页状态的定向测试通过，TypeScript、ESLint 通过。

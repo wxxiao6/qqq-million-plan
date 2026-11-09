@@ -10,6 +10,7 @@
     "test": "vitest run",
     "ledger:audit": "node scripts/audit-precision.mjs",
     "build:cloudflare": "opennextjs-cloudflare build",
+    "preview:cloudflare": "wrangler dev --local --persist-to .wrangler/state/cf-preview --var CLOUDFLARE_RUNTIME:1",
     "quota:run": "node scripts/quota-run.mjs",
     "quota:upload": "node scripts/upload-quota.mjs"
   },
