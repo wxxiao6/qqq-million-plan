@@ -4,6 +4,7 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 const data = vi.hoisted(() => ({
   db: {},
   aside: null as unknown,
+  title: null as string | null,
   lead: null as string | null,
   board: { plans: [{ id: 7, status: "active", nextDebitDate: "2026-11-02" }], candidates: [], emptyUniverse: false },
   records: [{ id: 42, planId: 7, status: "pending" }],
@@ -13,7 +14,7 @@ const data = vi.hoisted(() => ({
 vi.mock("next/navigation", () => ({ redirect: (url: string) => { throw new Error(`NEXT_REDIRECT:${url}`); } }));
 vi.mock("@/components/dca/dca-dashboard", () => ({ DcaDashboard: vi.fn(() => null) }));
 vi.mock("@/components/holdings/dca-forms", () => ({ DcaPlanForm: vi.fn(() => null) }));
-vi.mock("@/components/region", () => ({ PageHeader: (props: { aside?: unknown; lead?: string }) => { data.aside = props.aside ?? null; data.lead = props.lead ?? null; return null; } }));
+vi.mock("@/components/region", () => ({ PageHeader: (props: { title: string; aside?: unknown; lead?: string }) => { data.aside = props.aside ?? null; data.title = props.title; data.lead = props.lead ?? null; return null; } }));
 vi.mock("@/server/auth/context", () => ({ getCurrentUser: vi.fn(async () => ({ id: "test-user" })) }));
 vi.mock("@/server/dca", () => ({ getDcaBoard: vi.fn(() => data.board), listDcaExecutionHistory: vi.fn(() => data.records) }));
 vi.mock("@/server/ledger", () => ({ listNasdaqHoldingManagers: vi.fn(() => data.managers) }));
@@ -34,6 +35,7 @@ import { reconcileDueDcaPlansD1 } from "@/server/ledger/reconcile-d1";
 beforeEach(() => {
   vi.clearAllMocks();
   data.lead = null;
+  data.title = null;
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date("2026-11-03T04:00:00Z"));
 });
@@ -57,6 +59,7 @@ it.each(["0", "1"])("opening and revisiting an overdue plan reads data without a
 it("explains that DCA entries are estimates and actual platform flows can be reconciled in batches", async () => {
   vi.stubEnv("CLOUDFLARE_RUNTIME", "0");
   renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({}) }));
+  expect(data.title).toBe("我的定投");
   expect(data.lead).toBe("系统按计划生成投入估算；实际扣款以购买平台流水为准，可批量核对。");
 });
 
