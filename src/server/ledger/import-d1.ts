@@ -11,7 +11,7 @@ export async function importPositionsCsvD1(db: ReconcileD1, csv: string): Promis
   const rows = parse(csv);
   if (!rows.length) return { ok: false, error: "CSV 为空" };
   const data = rows.slice(/account|账户/i.test(rows[0][0] ?? "") ? 1 : 0);
-  const [existing] = await db.batch([db.prepare("SELECT account,symbol,status,dca_plan_id FROM positions WHERE exposure IN ('nasdaq','fund') AND dca_plan_id IS NULL AND status IN ('pending','settled')").bind()]);
+  const [existing] = await db.batch([db.prepare("SELECT COALESCE(platform_key,account) AS account,symbol,status,dca_plan_id FROM positions WHERE exposure IN ('nasdaq','fund') AND dca_plan_id IS NULL AND status IN ('pending','settled')").bind()]);
   const holdings = existing.results as Holding[];
   const statements: D1Statement[] = [];
   const now = new Date().toISOString(), today = beijingTodayISO();
@@ -31,7 +31,7 @@ export async function importPositionsCsvD1(db: ReconcileD1, csv: string): Promis
     }
     holdings.push({ account, symbol, status, dca_plan_id: null });
     statements.push(db.prepare(`INSERT INTO app_kv(key,value) SELECT '__csv_guard__',NULL WHERE EXISTS
-      (SELECT 1 FROM positions WHERE exposure IN ('nasdaq','fund') AND account=? AND symbol=? AND dca_plan_id IS NULL AND status IN ('pending','settled'))`).bind(account, symbol));
+      (SELECT 1 FROM positions WHERE exposure IN ('nasdaq','fund') AND COALESCE(platform_key,account)=? AND symbol=? AND dca_plan_id IS NULL AND status IN ('pending','settled'))`).bind(account, symbol));
     statements.push(db.prepare(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,updated_at)
       VALUES (?, 'nasdaq', ?, ?, ?, ?, NULL, ?, ?)`).bind(account, symbol, shares, roundMoney(cost), status, today, now));
   }

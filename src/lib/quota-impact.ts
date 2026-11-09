@@ -1,4 +1,4 @@
-import { isLegalDcaAccount, type DcaPlanView } from "./dca";
+import { isLegalDcaAccount, resolveDcaDestination, type DcaPlanView } from "./dca";
 import { nextDcaInstallment, type DcaInstallment } from "./dca-schedule";
 import { decimal, roundMoney, sumMoney } from "./decimal";
 import { beijingDateISOFromInstant, isISODate } from "./format";
@@ -70,7 +70,7 @@ export function buildQuotaRuleIndex(funds: QuotaImpactFund[], observations: Quot
   return index;
 }
 
-type PlanIdentity = Pick<DcaPlanView, "id" | "symbol" | "name" | "channelKind" | "account">;
+type PlanIdentity = Pick<DcaPlanView, "id" | "symbol" | "name" | "channelKind" | "account" | "platformKey">;
 export type QuotaInstallment = PlanIdentity & { date: string; quotaDate: string; amount: number; platform: ReturnType<typeof purchasePlatform> };
 export type QuotaImpactContext = { today: string; rules: QuotaRuleIndex; installments: QuotaInstallment[] };
 
@@ -79,8 +79,8 @@ export function quotaInstallment(
   installment: Pick<DcaInstallment, "date" | "amount" | "cutoffPeriod">,
   platform = purchasePlatform(plan, {}),
 ): QuotaInstallment {
-  const { id, symbol, name, channelKind, account } = plan;
-  return { id, symbol, name, channelKind, account, platform, date: installment.date, amount: installment.amount,
+  const { id, symbol, name, channelKind, account, platformKey } = plan;
+  return { id, symbol, name, channelKind, account, ...(platformKey && { platformKey }), platform, date: installment.date, amount: installment.amount,
     quotaDate: quotaOrderDay(installment.date, installment.cutoffPeriod ?? "before_15") };
 }
 
@@ -123,7 +123,9 @@ export function assessQuotaImpacts({ today, rules, installments }: QuotaImpactCo
   const pools = new Map<string, { rule: DatedQuotaRule; quotaDate: string; plans: QuotaInstallment[] }>();
   for (const plan of installments) {
     const cell = quotaImpactKey(plan.symbol, plan.channelKind);
-    const rule = isLegalDcaAccount(plan.channelKind, plan.account) ? ruleOn(rules[cell] ?? [], plan.quotaDate, today) : null;
+    const legalPlatform = plan.platformKey ? resolveDcaDestination(plan.channelKind, plan.account, plan.platformKey).ok
+      : isLegalDcaAccount(plan.channelKind, plan.account);
+    const rule = legalPlatform ? ruleOn(rules[cell] ?? [], plan.quotaDate, today) : null;
     assessments.push({ plan, rule });
     if (!rule || rule.limit == null || rule.currency !== "CNY") continue;
     const key = JSON.stringify([plan.quotaDate, rule.state, rule.pool ?? cell]);

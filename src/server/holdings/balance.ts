@@ -3,20 +3,21 @@ import { decimal, sumDecimal, sumMoney } from "@/lib/decimal";
 import { beijingTodayISO, isISODate } from "@/lib/format";
 import { fundDatabase } from "../funds/database";
 import type { Account } from "../ledger";
+import { resolveNamedPlatform } from "../platforms/named";
 import type { ReconcileD1 } from "../ledger/reconcile-d1";
 
-export type HoldingBalanceInput = { account: string; symbol: string; asOf: string; shares: string; cost: string };
+export type HoldingBalanceInput = { account: string; platformKey?: string | null; symbol: string; asOf: string; shares: string; cost: string };
 export type HoldingBalanceBaseline = {
-  id: number; account: Account; symbol: string; asOf: string; shares: number; cost: number; createdAt: string;
+  id: number; account: Account; platformKey?: string | null; symbol: string; asOf: string; shares: number; cost: number; createdAt: string;
 };
 
-const BASELINE_FIELDS = "id,account,symbol,as_of AS asOf,shares,cost_cents/100.0 AS cost,created_at AS createdAt";
-const LATEST_BASELINE = "SELECT id FROM latest_holding_balances WHERE user_id=? AND account=? AND symbol=?";
+const BASELINE_FIELDS = "id,account,platform_key AS platformKey,symbol,as_of AS asOf,shares,cost_cents/100.0 AS cost,created_at AS createdAt";
+const LATEST_BASELINE = "SELECT id FROM latest_holding_balances WHERE user_id=? AND COALESCE(platform_key,account)=? AND symbol=?";
 const FUND = "SELECT name FROM funds WHERE code=? AND currency='CNY' AND venue='otc'";
 const LOTS = `SELECT p.id,p.status,p.shares,p.cost,COALESCE(p.cash_debited,p.cost) AS cashDebited,c.covered_on AS coveredOn,
     CASE WHEN p.auto_generated=1 OR p.t_nav IS NOT NULL THEN 1 ELSE 0 END AS estimated
   FROM fund_holding_coverage c JOIN positions p ON p.id=c.id
-  WHERE c.user_id=? AND c.account=? AND c.symbol=? AND p.status IN ('settled','pending') ORDER BY p.id`;
+  WHERE c.user_id=? AND COALESCE(c.platform_key,c.account)=? AND c.symbol=? AND p.status IN ('settled','pending') ORDER BY p.id`;
 const LOT_SIGNATURE = `SELECT json_group_array(json_array(id,status,shares,cost,cashDebited,coveredOn,estimated)) FROM (${LOTS})`;
 
 type Lot = {
@@ -61,10 +62,12 @@ function lotTotals(lots: Lot[]) {
 
 async function readPreview(db: ReconcileD1, userId: string, input: HoldingBalanceInput, now: Date) {
   const { shares, cents } = validate(input, now);
-  const key = [userId, input.account, input.symbol] as const;
+  const destination = await resolveNamedPlatform(db, userId, input.account, input.platformKey);
+  if (!destination.ok) throw new BalanceError(destination.error);
+  const key = [userId, destination.effectiveKey, input.symbol] as const;
   const [fund, baselines, rows, signature] = await db.batch([
     db.prepare(FUND).bind(input.symbol),
-    db.prepare(`SELECT ${BASELINE_FIELDS} FROM latest_holding_balances WHERE user_id=? AND account=? AND symbol=?`).bind(...key),
+    db.prepare(`SELECT ${BASELINE_FIELDS} FROM latest_holding_balances WHERE user_id=? AND COALESCE(platform_key,account)=? AND symbol=?`).bind(...key),
     db.prepare(LOTS).bind(...key),
     db.prepare(`SELECT (${LOT_SIGNATURE}) AS value`).bind(...key),
   ]);
@@ -88,7 +91,7 @@ async function readPreview(db: ReconcileD1, userId: string, input: HoldingBalanc
   ));
   const token = [...new Uint8Array(hash)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
   const preview: HoldingBalancePreview = {
-    input: { account: input.account, symbol: input.symbol, asOf: input.asOf, shares: input.shares, cost: input.cost },
+    input: { account: input.account, ...(destination.platformKey && { platformKey: destination.platformKey }), symbol: input.symbol, asOf: input.asOf, shares: input.shares, cost: input.cost },
     fundName: identity.name,
     baseline,
     before: { shares: sumDecimal([baseline?.shares ?? 0, current.shares]), cost: sumMoney([baseline?.cost ?? 0, current.cost]) },
@@ -117,8 +120,8 @@ export async function confirmHoldingBalance(db: ReconcileD1, userId: string, inp
   try {
     validate(input, now);
     const replay = db.prepare(`SELECT ${BASELINE_FIELDS} FROM holding_balance_baselines
-      WHERE user_id=? AND preview_token=? AND account=? AND symbol=? AND as_of=? AND shares=? AND cost_cents=?`)
-      .bind(userId, token, input.account, input.symbol, input.asOf, Number(input.shares), decimal(input.cost).times(100).toNumber());
+      WHERE user_id=? AND preview_token=? AND account=? AND platform_key IS ? AND symbol=? AND as_of=? AND shares=? AND cost_cents=?`)
+      .bind(userId, token, input.account, input.platformKey ?? null, input.symbol, input.asOf, Number(input.shares), decimal(input.cost).times(100).toNumber());
     const [previous] = await db.batch([replay]);
     if (previous.results[0]) return { ok: true as const, baseline: previous.results[0] as HoldingBalanceBaseline };
     const { key, shares, cents, preview, lotSignature } = await readPreview(db, userId, input, now);
@@ -130,11 +133,11 @@ export async function confirmHoldingBalance(db: ReconcileD1, userId: string, inp
     // Compare the same scoped inputs in the insert itself. A reconciliation
     // arriving between preview and confirm cannot silently change coverage.
     const [saved, retried] = await db.batch([
-      db.prepare(`INSERT INTO holding_balance_baselines (user_id,account,symbol,as_of,shares,cost_cents,created_at,preview_token)
-        SELECT ?,?,?,?,?,?,?,? WHERE EXISTS (${FUND})
+      db.prepare(`INSERT INTO holding_balance_baselines (user_id,account,symbol,as_of,shares,cost_cents,created_at,preview_token,platform_key)
+        SELECT ?,?,?,?,?,?,?,?,? WHERE EXISTS (${FUND})
         AND (${LATEST_BASELINE}) IS ? AND (${LOT_SIGNATURE})=?
         ON CONFLICT(user_id,preview_token) DO NOTHING RETURNING ${BASELINE_FIELDS}`)
-        .bind(...key, input.asOf, shares, cents, now.toISOString(), token, input.symbol, ...key, active?.id ?? null, ...key, lotSignature),
+        .bind(userId, input.account, input.symbol, input.asOf, shares, cents, now.toISOString(), token, input.platformKey ?? null, input.symbol, ...key, active?.id ?? null, ...key, lotSignature),
       replay,
     ]);
     const baseline = (saved.results[0] ?? retried.results[0]) as HoldingBalanceBaseline | undefined;

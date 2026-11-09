@@ -19,6 +19,7 @@ export type CutoffPeriod = "before_15" | "after_15";
 export type Position = {
   id: number;
   account: Account;
+  platformKey?: string | null;
   exposure: Exposure;
   symbol: string;
   shares: number | null;
@@ -103,6 +104,7 @@ function navForPosition(position: Position, snapshot: NavSnapshot | undefined): 
 export function mapPosition(row: {
   id: number;
   account: Account;
+  platform_key?: string | null;
   exposure: Exposure;
   symbol: string;
   shares: number | null;
@@ -127,6 +129,7 @@ export function mapPosition(row: {
   return {
     id: row.id,
     account: row.account,
+    ...(row.platform_key && { platformKey: row.platform_key }),
     exposure: row.exposure,
     symbol: row.symbol,
     shares: row.shares,
@@ -150,7 +153,7 @@ export function mapPosition(row: {
   };
 }
 
-const POSITION_FIELDS = `id, account, exposure, symbol, shares, cost, status, note, recorded_on, expected_confirm_on,
+const POSITION_FIELDS = `id, account, platform_key, exposure, symbol, shares, cost, status, note, recorded_on, expected_confirm_on,
               dca_plan_id, cash_debited, fee_amount, t_nav, confirmed_on
               , execution_on, cutoff_period, t_date, order_origin, closed_on, auto_generated`;
 

@@ -6,11 +6,12 @@ import { beijingTodayISO, isISODate } from "@/lib/format";
 import { prepareDcaReconciliationD1, type ReconcileD1 } from "../ledger/reconcile-d1";
 import type { DcaWriteResult } from "./index";
 
-const PLAN_JSON = `SELECT json_array(id,symbol,share_class,channel_kind,account,amount,fee_kind,fee_value,frequency,weekday,month_day,start_date,next_debit_date,status,ended_at,note,updated_at,invested_total,imported_through,cutoff_period,schedule_revision) FROM dca_plans WHERE id=? AND exposure='nasdaq'`;
+const PLAN_JSON = `SELECT json_array(id,symbol,share_class,channel_kind,account,amount,fee_kind,fee_value,frequency,weekday,month_day,start_date,next_debit_date,status,ended_at,note,updated_at,invested_total,imported_through,cutoff_period,schedule_revision,platform_key) FROM dca_plans WHERE id=? AND exposure='nasdaq'`;
 type Plan = Pick<DcaPlanView, "symbol" | "shareClass" | "channelKind" | "account"> & {
   endedAt: string | null;
   fingerprint: string;
   scheduleRevision?: number;
+  platformKey?: string | null;
 };
 export async function editDcaPlanD1(db: ReconcileD1, input: DcaInput & { id: number }, today = beijingTodayISO()): Promise<DcaWriteResult> {
   const error = validateDcaInput(input);
@@ -27,17 +28,17 @@ export async function editDcaPlanD1(db: ReconcileD1, input: DcaInput & { id: num
   if (!fee.ok) return fee;
   const bind = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).bind(...args);
   const [plans, funds, duplicates] = await db.batch([
-    bind(`SELECT symbol, share_class AS shareClass, channel_kind AS channelKind, account, ended_at AS endedAt, schedule_revision AS scheduleRevision,
+    bind(`SELECT symbol, share_class AS shareClass, channel_kind AS channelKind, account, ended_at AS endedAt, schedule_revision AS scheduleRevision, platform_key AS platformKey,
       (${PLAN_JSON}) AS fingerprint FROM dca_plans WHERE id=? AND exposure='nasdaq'`, input.id, input.id),
     bind("SELECT 1 FROM nasdaq_funds WHERE code=? AND share_class=? AND currency='CNY' AND market_type='otc'", input.symbol.trim(), input.shareClass),
     bind(`SELECT 1 FROM dca_plans other JOIN dca_plans current ON current.id=?
       WHERE other.id<>current.id AND other.exposure='nasdaq' AND other.symbol=current.symbol
-      AND other.account=current.account AND other.ended_at IS NULL LIMIT 1`, input.id),
+      AND COALESCE(other.platform_key,other.account)=COALESCE(current.platform_key,current.account) AND other.ended_at IS NULL LIMIT 1`, input.id),
   ]);
   const plan = plans.results[0] as Plan | undefined;
   if (!plan) return { ok: false, error: "找不到该定投计划" };
   if (plan.endedAt) return { ok: false, error: "已结束的计划不可修改" };
-  if (plan.scheduleRevision) return { ok: false, error: "请选择调整生效日期" };
+  if (plan.scheduleRevision || plan.platformKey) return { ok: false, error: "请选择调整生效日期" };
   const identityError = dcaEditIdentityError(plan, input);
   if (identityError) return { ok: false, error: identityError };
   if (!funds.results.length) return { ok: false, error: "请选择支持定投的人民币场外份额" };
@@ -53,7 +54,7 @@ export async function editDcaPlanD1(db: ReconcileD1, input: DcaInput & { id: num
   const now = new Date().toISOString();
   const statements = [bind(`INSERT INTO app_kv(key,value) SELECT '__dca_edit_guard__',NULL WHERE (${PLAN_JSON}) IS NOT ?
       OR NOT EXISTS (SELECT 1 FROM nasdaq_funds WHERE code=? AND share_class=? AND currency='CNY' AND market_type='otc')
-      OR EXISTS (SELECT 1 FROM dca_plans WHERE exposure='nasdaq' AND symbol=? AND account=? AND ended_at IS NULL AND id<>?)`,
+      OR EXISTS (SELECT 1 FROM dca_plans WHERE exposure='nasdaq' AND symbol=? AND COALESCE(platform_key,account)=? AND ended_at IS NULL AND id<>?)`,
     input.id, plan.fingerprint, symbol, shareClass, symbol, account, input.id),
     ...(prepared?.statements ?? [])];
   if (execution && execution.status !== "not_bought") statements.push(bind(`INSERT INTO app_kv(key,value) SELECT '__dca_edit_execution_guard__',NULL WHERE EXISTS

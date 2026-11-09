@@ -42,7 +42,7 @@ describe("新建定投保存前核对", () => {
   it("编辑已有计划排期调整，无需重新补录确认", async () => {
     vi.mocked(saveDcaRevision).mockResolvedValueOnce({ ok: true, id: 1 });
     expect(await saveDcaPlan({ ...input, id: 1, effectiveOn: "2026-11-04", expectedRevision: 0, creationMode: undefined })).toEqual({ ok: true });
-    expect(saveDcaRevision).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 1, effectiveOn: "2026-11-04", expectedRevision: 0 }));
+    expect(saveDcaRevision).toHaveBeenCalledWith(expect.anything(), expect.objectContaining({ id: 1, effectiveOn: "2026-11-04", expectedRevision: 0 }), undefined, "owner");
     expect(upsertDcaPlan).not.toHaveBeenCalled();
   });
 });

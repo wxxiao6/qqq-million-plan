@@ -2,6 +2,7 @@ import { DCA_ACCOUNT_LABELS, DCA_FREQUENCY_LABELS, WEEKDAY_LABELS } from "@/comp
 import { DCA_AGENCY_ACCOUNTS, DCA_DIRECT_ACCOUNTS, DCA_FREQUENCIES, validateDcaInput, type DcaAccount, type DcaFrequency, type DcaInput } from "./dca";
 import { previewDcaCreation, type DcaCreationMode } from "./dca-creation";
 import { readDelimitedText } from "./delimited-text";
+import { isNamedPlatformKey, normalizeNamedPlatformName, type NamedPlatform } from "./named-platform";
 import { isISODate } from "./format";
 
 export const MAX_DCA_BULK_ROWS = 100;
@@ -23,7 +24,7 @@ export type DcaBulkSource = { text: string; defaultAccount: string };
 export type BackfillReceipt = { count: number; total: number; through: string };
 export type DcaBulkSelection = { line: number; confirmedBackfill?: BackfillReceipt };
 export type DcaBulkRow = {
-  line: number; symbol: string; account: string; label?: string;
+  line: number; symbol: string; account: string; label?: string; platformName?: string;
   state: "ready" | "skipped" | "invalid"; reason?: string;
   amount?: number; frequency?: string; startDate?: string;
   firstDate?: string; nextDate?: string; receipt?: BackfillReceipt;
@@ -34,7 +35,7 @@ export type DcaBulkDraft = { line: number; cells: Record<Field, string>; error?:
 
 export function readDcaBulkSource(source: DcaBulkSource): DcaBulkDraft[] {
   if (!source || typeof source.text !== "string" || source.text.length > MAX_DCA_BULK_TEXT) throw new Error("表格内容为空或超出大小限制");
-  if (typeof source.defaultAccount !== "string" || (source.defaultAccount !== "" && !DCA_BULK_ACCOUNTS.includes(source.defaultAccount as DcaAccount))) {
+  if (typeof source.defaultAccount !== "string" || (source.defaultAccount !== "" && !isNamedPlatformKey(source.defaultAccount) && !DCA_BULK_ACCOUNTS.includes(source.defaultAccount as DcaAccount))) {
     throw new Error("请选择有效的默认购买平台");
   }
   const headerLine = source.text.replace(/^\uFEFF/, "").split(/\r\n?|\n/).find((line) => line.trim());
@@ -57,12 +58,21 @@ export function dcaBulkAccount(value: string): DcaAccount | undefined {
     (account === "cmb" && value === "招商银行") || (account === "gf_direct" && value === "基金公司直销"));
 }
 
-export function normalizeDcaBulkDraft(draft: DcaBulkDraft, defaultAccount: string, shareClass: string, today: string) {
+export function dcaBulkDestination(value: string, platforms: readonly NamedPlatform[] = []) {
+  const account = dcaBulkAccount(value);
+  if (account) return { account, platformKey: undefined, platformName: undefined };
+  const canonical = normalizeNamedPlatformName(value);
+  const platform = platforms.find(({ key, name }) => key === value || normalizeNamedPlatformName(name) === canonical);
+  return platform ? { account: "other" as const, platformKey: platform.key, platformName: platform.name } : null;
+}
+
+export function normalizeDcaBulkDraft(draft: DcaBulkDraft, defaultAccount: string, shareClass: string, today: string, platforms?: readonly NamedPlatform[]) {
   if (draft.error) return { error: draft.error };
   const cells = draft.cells;
   if (FIELDS.some((field) => cells[field].length > 160)) return { error: "字段超过 160 字" };
-  const account = dcaBulkAccount(cells.account || defaultAccount);
-  if (!account) return { error: "请选择有效的购买平台" };
+  const destination = dcaBulkDestination(cells.account || defaultAccount, platforms);
+  if (!destination) return { error: "请选择有效的购买平台" };
+  const { account, platformKey } = destination;
   if (!/^\d{6}$/.test(cells.symbol)) return { error: "基金代码须为六位数字，请保留前导零" };
   if (!/^\d+(\.\d{1,2})?$/.test(cells.amount)) return { error: "每期金额须为数字，最多两位小数" };
   if (!isISODate(cells.startDate)) return { error: "起始日期须为有效的 YYYY-MM-DD 日期" };
@@ -85,8 +95,8 @@ export function normalizeDcaBulkDraft(draft: DcaBulkDraft, defaultAccount: strin
   if (feeKind === undefined || Boolean(feeKind) !== Boolean(cells.feeValue) || (cells.feeValue && !/^\d+(\.\d+)?$/.test(cells.feeValue))) {
     return { error: "手续费类型和值须同时填写，类型可为费率或固定金额" };
   }
-  const input: DcaInput & { frequency: DcaFrequency; account: DcaAccount; creationMode: DcaCreationMode } = {
-    account, symbol: cells.symbol, shareClass, channelKind: account === "gf_direct" ? "direct" : "agency",
+  const input: DcaInput & { frequency: DcaFrequency; account: DcaAccount | "other"; creationMode: DcaCreationMode } = {
+    account, ...(platformKey && { platformKey }), symbol: cells.symbol, shareClass, channelKind: account === "gf_direct" ? "direct" : "agency",
     amount: Number(cells.amount), frequency, startDate: cells.startDate, weekday: weekly ? period : null,
     monthDay: frequency === "monthly" ? period : null, cutoffPeriod: cutoff,
     feeKind, feeValue: feeKind ? Number(cells.feeValue) : null, note: cells.note || null, creationMode: mode,

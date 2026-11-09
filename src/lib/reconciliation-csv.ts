@@ -1,6 +1,7 @@
 import { ACCOUNT_LABELS, PLATFORM_ORDER, type AccountKey } from "@/components/labels";
 import { decimal } from "@/lib/decimal";
 import { isISODate } from "@/lib/format";
+import { isNamedPlatformKey } from "./named-platform";
 import { readDelimitedText } from "./delimited-text";
 
 export const MAX_RECONCILIATION_ROWS = 250;
@@ -24,6 +25,7 @@ export type ColumnMapping = Partial<Record<ReconciliationColumn, number>>;
 export type DraftStatementRow = { file: number; line: number; columnCountMismatch?: boolean; cells: Record<ReconciliationColumn, string> };
 export type StatementRow = {
   account: AccountKey;
+  platformKey?: string;
   symbol: string;
   executionOn: string;
   cashCents: number;
@@ -58,7 +60,7 @@ export function mapStatementFile(
   headers: string[],
   rows: string[][],
   mapping: ColumnMapping,
-  account: AccountKey | "",
+  account: string,
   file: number,
 ): DraftStatementRow[] {
   const selected = RECONCILIATION_FIELDS.filter((field) => !(field === "account" && account) && !(field === "reference" && mapping.reference == null));
@@ -91,7 +93,8 @@ export function normalizeStatementRow(draft: DraftStatementRow, today: string): 
   }
   if (draft.columnCountMismatch) return "列数与表头不一致";
   const cells = Object.fromEntries(RECONCILIATION_FIELDS.map((field) => [field, draft.cells[field].trim()])) as DraftStatementRow["cells"];
-  const account = PLATFORM_ORDER.find((key) => key === cells.account || ACCOUNT_LABELS[key] === cells.account
+  const platformKey = isNamedPlatformKey(cells.account) ? cells.account : undefined;
+  const account = platformKey ? "other" : PLATFORM_ORDER.find((key) => key === cells.account || ACCOUNT_LABELS[key] === cells.account
     || (key === "gf_direct" && cells.account === "基金公司直销")
     || (key === "cmb" && cells.account === "招商银行"));
   if (!account) return "请选择有效的购买平台";
@@ -111,7 +114,7 @@ export function normalizeStatementRow(draft: DraftStatementRow, today: string): 
     || decimal(cells.shares).times(100000000).gt(Number.MAX_SAFE_INTEGER)) return "确认份额须大于零并最多保留八位小数";
   if (cells.reference && !/^[\p{L}\p{N}._:/-]{1,120}$/u.test(cells.reference)) return "平台流水号包含无效字符";
   return {
-    account, symbol: cells.symbol, executionOn, cashCents, feeCents, shares: Number(cells.shares),
+    account, ...(platformKey && { platformKey }), symbol: cells.symbol, executionOn, cashCents, feeCents, shares: Number(cells.shares),
     tDate, confirmedOn, cutoff, reference: cells.reference || null,
   };
 }

@@ -45,24 +45,24 @@ async function cloudDatabase(): Promise<ReconcileD1> {
 export async function saveDcaPlan(
   input: DcaInput & { id?: number; effectiveOn?: string; expectedRevision?: number; creationMode?: DcaCreationMode; confirmedBackfill?: { count: number; total: number; through: string } },
 ): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   if (input.id) return toAction(await saveDcaRevision(await fundDatabase(), {
     ...input, id: input.id, effectiveOn: input.effectiveOn ?? "", expectedRevision: input.expectedRevision ?? -1,
-  }));
+  }, undefined, user.id));
   const error = validateDcaCreation(input, beijingTodayISO());
   if (error) return { ok: false, error };
-  if (process.env.CLOUDFLARE_RUNTIME === "1") return toAction(await createDcaPlanD1(await cloudDatabase(), input));
-  return toAction(upsertDcaPlan(input, { importPastPending: true }));
+  if (process.env.CLOUDFLARE_RUNTIME === "1") return toAction(await createDcaPlanD1(await cloudDatabase(), input, undefined, user.id));
+  return toAction(upsertDcaPlan(input, { importPastPending: true, userId: input.platformKey ? user.id : undefined }));
 }
 
 export async function cancelDcaRevisionAction(id: number, effectiveOn: string, expectedRevision: number): Promise<ActionResult> {
-  await requireUser();
-  return toAction(await cancelDcaRevision(await fundDatabase(), id, effectiveOn, expectedRevision));
+  const user = await requireUser();
+  return toAction(await cancelDcaRevision(await fundDatabase(), id, effectiveOn, expectedRevision, undefined, user.id));
 }
 
 export async function saveDcaExecution(planId: number, execution: DcaExecutionInput): Promise<ActionResult> {
-  await requireUser();
-  return toAction(process.env.CLOUDFLARE_RUNTIME === "1" ? await recordPlanExecutionD1(await cloudDatabase(), planId, execution) : recordPlanExecution(planId, execution));
+  const user = await requireUser();
+  return toAction(process.env.CLOUDFLARE_RUNTIME === "1" ? await recordPlanExecutionD1(await cloudDatabase(), planId, execution, user.id) : recordPlanExecution(planId, execution, user.id));
 }
 
 export async function pauseDcaPlan(id: number): Promise<ActionResult> {

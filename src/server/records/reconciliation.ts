@@ -1,4 +1,5 @@
 import { decimal } from "@/lib/decimal";
+import { INVALID_PLATFORM } from "@/server/platforms/named";
 import { beijingTodayISO } from "@/lib/format";
 import { MAX_RECONCILIATION_FILES, MAX_RECONCILIATION_ROWS, normalizeStatementRow, type DraftStatementRow, type StatementRow } from "@/lib/reconciliation-csv";
 import { getDb } from "@/server/db";
@@ -32,6 +33,7 @@ export type ReconciliationBatch = {
 type Candidate = {
   id: number;
   account: string;
+  platformKey?: string | null;
   symbol: string;
   executionOn: string;
   status: string;
@@ -55,12 +57,12 @@ type Failure = { ok: false; error: string };
 const fail = (error: string): Failure => ({ ok: false, error });
 
 const ACTIVE_RECORD = `p.status='pending' OR (p.status='settled' AND (p.auto_generated=1 OR p.t_nav IS NOT NULL))`;
-const FINGERPRINT = `json_array(p.id,p.user_id,p.account,p.exposure,p.symbol,p.execution_on,p.status,p.dca_plan_id,p.cost,
+const FINGERPRINT = `json_array(p.id,p.user_id,p.account,p.platform_key,p.exposure,p.symbol,p.execution_on,p.status,p.dca_plan_id,p.cost,
   p.cash_debited,p.fee_amount,p.shares,p.t_date,p.confirmed_on,p.cutoff_period,p.recorded_on,p.t_nav,p.auto_generated,p.updated_at)`;
 const ACQUISITION = `p.exposure IN ('nasdaq','fund') AND p.execution_on IS NOT NULL
   AND EXISTS (SELECT 1 FROM funds f WHERE f.code=p.symbol AND f.currency='CNY' AND f.venue='otc')`;
 const VALID_PLAN = `(p.dca_plan_id IS NULL OR EXISTS (SELECT 1 FROM dca_plans d
-  WHERE d.id=p.dca_plan_id AND d.user_id=p.user_id AND d.symbol=p.symbol AND d.account=p.account))`;
+  WHERE d.id=p.dca_plan_id AND d.user_id=p.user_id AND d.symbol=p.symbol AND d.account=p.account AND d.platform_key IS p.platform_key))`;
 
 const BATCH_COLUMNS = `id,created_at AS createdAt,total_rows AS total,updated_rows AS matched,duplicate_rows AS duplicate,
   conflict_rows AS conflict,unmatched_rows AS unmatched,invalid_rows AS invalid`;
@@ -86,8 +88,9 @@ export function readRecentReconciliations(userId: string, d1?: ReconcileD1) {
   ), d1);
 }
 
-const executionKey = (row: { account: string; symbol: string; executionOn: string }) =>
-  [row.account, row.symbol, row.executionOn].join(":");
+const effectiveAccount = (row: { account: string; platformKey?: string | null }) => row.platformKey ?? row.account;
+const executionKey = (row: { account: string; platformKey?: string | null; symbol: string; executionOn: string }) =>
+  [effectiveAccount(row), row.symbol, row.executionOn].join(":");
 const referenceKey = (account: string, reference: string) => `${account}:${reference}`;
 const signature = (row: StatementRow) => JSON.stringify(row);
 const moneyCents = (amount: number) => decimal(amount).times(100).toDecimalPlaces(0).toNumber();
@@ -118,7 +121,7 @@ function classify(drafts: DraftStatementRow[], normalized: (StatementRow | strin
   const uploadReferences = new Map<string, Set<string>>();
   for (const input of normalized) {
     if (typeof input === "string" || !input.reference) continue;
-    const key = referenceKey(input.account, input.reference);
+    const key = referenceKey(effectiveAccount(input), input.reference);
     if (!uploadReferences.has(key)) uploadReferences.set(key, new Set());
     uploadReferences.get(key)!.add(signature(input));
   }
@@ -128,7 +131,7 @@ function classify(drafts: DraftStatementRow[], normalized: (StatementRow | strin
     if (typeof input === "string") return { file, line, outcome: "invalid", message: input };
     const row = { file, line, input };
     if (input.reference) {
-      const key = referenceKey(input.account, input.reference);
+      const key = referenceKey(effectiveAccount(input), input.reference);
       if (uploadReferences.get(key)!.size > 1) return { ...row, outcome: "conflict", message: "同一平台流水号在本批包含不同交易内容" };
       const receipt = byReference.get(key);
       if (receipt) return receipt.signature === signature(input)
@@ -182,26 +185,30 @@ async function prepare(userId: string, drafts: DraftStatementRow[], d1?: Reconci
       || !Number.isInteger(row.line) || row.line < 2 || row.line > MAX_RECONCILIATION_ROWS + 1)) {
     return fail(`每批最多选择 ${MAX_RECONCILIATION_FILES} 个文件，共 ${MAX_RECONCILIATION_ROWS} 行`);
   }
-  const normalized = drafts.map((row) => normalizeStatementRow(row, today));
+  let normalized = drafts.map((row) => normalizeStatementRow(row, today));
+  if (normalized.some((row) => typeof row !== "string" && row.platformKey)) {
+    const owned = new Set((await read<{ key: string }>(command("SELECT key FROM purchase_platforms WHERE user_id=?", userId), d1)).map(({ key }) => key));
+    normalized = normalized.map((row) => typeof row === "string" || !row.platformKey || owned.has(row.platformKey) ? row : INVALID_PLATFORM);
+  }
   const keys = new Map<string, StatementRow>();
   const references = new Map<string, [string, string]>();
   for (const row of normalized) {
     if (typeof row === "string") continue;
     keys.set(executionKey(row), row);
-    if (row.reference) references.set(referenceKey(row.account, row.reference), [row.account, row.reference]);
+    if (row.reference) references.set(referenceKey(effectiveAccount(row), row.reference), [effectiveAccount(row), row.reference]);
   }
-  const requested = JSON.stringify([...keys.values()].map(({ account, symbol, executionOn }) => [account, symbol, executionOn]));
-  const candidatesQuery = command(`SELECT p.id,p.account,p.symbol,p.execution_on AS executionOn,p.status,p.dca_plan_id AS planId,
+  const requested = JSON.stringify([...keys.values()].map((row) => [effectiveAccount(row), row.symbol, row.executionOn]));
+  const candidatesQuery = command(`SELECT p.id,p.account,p.platform_key AS platformKey,p.symbol,p.execution_on AS executionOn,p.status,p.dca_plan_id AS planId,
       COALESCE(p.cash_debited,p.cost) AS cash,COALESCE(p.fee_amount,0) AS fee,p.cost,p.shares,p.t_date AS tDate,
       p.confirmed_on AS confirmedOn,p.cutoff_period AS cutoff,((${ACTIVE_RECORD}) AND ${VALID_PLAN}) AS eligible,${FINGERPRINT} AS fingerprint
-    FROM positions p JOIN json_each(?) k ON p.account=json_extract(k.value,'$[0]')
+    FROM positions p JOIN json_each(?) k ON COALESCE(p.platform_key,p.account)=json_extract(k.value,'$[0]')
       AND p.symbol=json_extract(k.value,'$[1]') AND p.execution_on=json_extract(k.value,'$[2]')
     WHERE p.user_id=? AND ${ACQUISITION} ORDER BY p.id`, requested, userId);
-  const receiptsQuery = command(`SELECT a.position_id AS positionId,a.account,a.platform_reference AS reference,a.input_signature AS signature
+  const receiptsQuery = command(`SELECT a.position_id AS positionId,COALESCE(a.platform_key,a.account) AS account,a.platform_reference AS reference,a.input_signature AS signature
     FROM platform_reconciliation_rows a WHERE a.user_id=? AND (
-      EXISTS (SELECT 1 FROM json_each(?) k WHERE a.account=json_extract(k.value,'$[0]')
+      EXISTS (SELECT 1 FROM json_each(?) k WHERE COALESCE(a.platform_key,a.account)=json_extract(k.value,'$[0]')
         AND a.symbol=json_extract(k.value,'$[1]') AND a.execution_on=json_extract(k.value,'$[2]'))
-      OR EXISTS (SELECT 1 FROM json_each(?) k WHERE a.account=json_extract(k.value,'$[0]')
+      OR EXISTS (SELECT 1 FROM json_each(?) k WHERE COALESCE(a.platform_key,a.account)=json_extract(k.value,'$[0]')
         AND a.platform_reference=json_extract(k.value,'$[1]')))`,
     userId, requested, JSON.stringify([...references.values()]));
   let candidates: Candidate[];
@@ -257,7 +264,7 @@ function commandsFor(userId: string, preview: Prepared, now: string) {
       WHERE EXISTS (SELECT 1 FROM input i WHERE NOT EXISTS (
         SELECT 1 FROM positions p WHERE p.id=json_extract(i.value,'$.id') AND p.user_id=?
           AND ${FINGERPRINT}=json_extract(i.value,'$.fingerprint') AND (${ACTIVE_RECORD}) AND ${VALID_PLAN} AND ${ACQUISITION}
-          AND (SELECT COUNT(*) FROM positions other WHERE other.user_id=p.user_id AND other.account=p.account
+          AND (SELECT COUNT(*) FROM positions other WHERE other.user_id=p.user_id AND other.account=p.account AND other.platform_key IS p.platform_key
             AND other.symbol=p.symbol AND other.execution_on=p.execution_on AND other.exposure IN ('nasdaq','fund'))=1))`,
       patch, userId),
     command(`INSERT INTO platform_reconciliation_batches
@@ -266,11 +273,11 @@ function commandsFor(userId: string, preview: Prepared, now: string) {
       stamp, userId, now, counts.total, counts.matched, counts.duplicate, counts.conflict, counts.unmatched, counts.invalid),
     command(`${input}
       INSERT INTO platform_reconciliation_rows(batch_id,user_id,position_id,account,symbol,execution_on,platform_reference,
-        input_signature,cash_cents,fee_cents,shares,t_date,confirmed_on,cutoff_period)
+        input_signature,cash_cents,fee_cents,shares,t_date,confirmed_on,cutoff_period,platform_key)
       SELECT ?,?,json_extract(value,'$.id'),json_extract(value,'$.account'),json_extract(value,'$.symbol'),
         json_extract(value,'$.executionOn'),json_extract(value,'$.reference'),json_extract(value,'$.signature'),
         json_extract(value,'$.cashCents'),json_extract(value,'$.feeCents'),json_extract(value,'$.shares'),
-        json_extract(value,'$.tDate'),json_extract(value,'$.confirmedOn'),json_extract(value,'$.cutoff') FROM input`,
+        json_extract(value,'$.tDate'),json_extract(value,'$.confirmedOn'),json_extract(value,'$.cutoff'),json_extract(value,'$.platformKey') FROM input`,
       patch, stamp, userId),
     command(`${input}
       UPDATE positions SET status='settled',auto_generated=0,t_nav=NULL,shares=json_extract(i.value,'$.shares'),

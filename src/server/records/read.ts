@@ -11,6 +11,7 @@ export const RECORDS_PAGE_SIZE = 40;
 export type InvestmentRecord = {
   id: number;
   account: Account;
+  platformKey?: string | null;
   symbol: string;
   name: string;
   manager: string | null;
@@ -34,6 +35,7 @@ type PickerPlan = {
   id: number;
   symbol: string;
   account: string | null;
+  platformKey?: string | null;
   amount: number;
   frequency: DcaFrequency;
   weekday: number | null;
@@ -50,7 +52,7 @@ const EXECUTION_DATE = "COALESCE(p.execution_on,p.recorded_on)";
 const DEBIT = "COALESCE(p.cash_debited,p.cost)";
 const DEBIT_CENTS = `CAST(ROUND((${DEBIT})*100,0) AS INTEGER)`;
 
-const PICKER_PLANS_SQL = `SELECT id,symbol,account,amount,frequency,weekday,month_day AS monthDay,status
+const PICKER_PLANS_SQL = `SELECT id,symbol,account,platform_key AS platformKey,amount,frequency,weekday,month_day AS monthDay,status
   FROM dca_plans WHERE user_id=? AND exposure='nasdaq' AND ended_at IS NULL AND status IN ('active','paused') ORDER BY id`;
 
 // Opening balances without execution provenance are holdings, not acquisitions.
@@ -74,7 +76,7 @@ function recordQuery(userId: string, filters: RecordFilters, directFunds: Direct
     terms.push("p.account='gf_direct'", "p.symbol IN (SELECT value FROM json_each(?))");
     values.push(JSON.stringify(symbols));
   } else if (filters.account) {
-    terms.push("p.account=?");
+    terms.push("COALESCE(p.platform_key,p.account)=?");
     values.push(filters.account);
   }
   if (filters.month) { terms.push(`SUBSTR(${EXECUTION_DATE},1,7)=?`); values.push(filters.month); }
@@ -91,7 +93,7 @@ function recordQuery(userId: string, filters: RecordFilters, directFunds: Direct
   const from = `FROM positions p LEFT JOIN funds f ON f.code=p.symbol WHERE ${terms.join(" AND ")}`;
   return {
     values,
-    list: `SELECT p.id,p.account,p.symbol,COALESCE(f.name,p.symbol) AS name,f.manager,
+    list: `SELECT p.id,p.account,p.platform_key AS platformKey,p.symbol,COALESCE(f.name,p.symbol) AS name,f.manager,
       p.dca_plan_id AS planId,p.execution_on AS executionOn,p.recorded_on AS recordedOn,
       p.cutoff_period AS cutoffPeriod,p.t_date AS tDate,p.confirmed_on AS confirmedOn,
       ${DEBIT} AS cashDebited,COALESCE(p.fee_amount,0) AS feeAmount,p.shares,p.status,

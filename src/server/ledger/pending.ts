@@ -5,6 +5,8 @@ import { decimal, isMoneyAmount } from "@/lib/decimal";
 import { isISODate, shiftISO } from "@/lib/format";
 import { advanceDebitDate, roundDcaMoney } from "@/lib/dca";
 import { getDb } from "../db";
+import { isNamedPlatformKey } from "@/lib/named-platform";
+import { INVALID_PLATFORM } from "../platforms/named";
 import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
 import { nextDcaScheduleInstallment } from "@/lib/dca-schedule";
 import type { Account, CutoffPeriod } from "./index";
@@ -13,6 +15,7 @@ export type PendingResult = { ok: true; id: number } | { ok: false; error: strin
 export type PendingInput = {
   symbol: string;
   account: Account;
+  platformKey?: string | null;
   executionOn: string;
   cutoffPeriod: CutoffPeriod;
   cashDebited: number;
@@ -21,7 +24,7 @@ export type PendingInput = {
   note?: string;
 };
 
-export function createPendingSubscription(input: PendingInput): PendingResult {
+export function createPendingSubscription(input: PendingInput, userId?: string): PendingResult {
   const db = getDb();
   if (!["alipay", "gf_direct", "cmb", "jd", "other"].includes(input.account)) return { ok: false, error: "账户不合法" };
   if (!isISODate(input.executionOn)) return { ok: false, error: "请输入实际申购日期" };
@@ -37,23 +40,29 @@ export function createPendingSubscription(input: PendingInput): PendingResult {
 
   try {
     const id = db.transaction(() => {
-      let plan: (StoredDcaSchedule & { symbol: string; account: string | null; ended_at: string | null }) | undefined;
+      let plan: (StoredDcaSchedule & { symbol: string; account: string | null; ended_at: string | null; platform_key: string | null; user_id: string | null }) | undefined;
       if (input.dcaPlanId != null) {
         plan = db.prepare(`SELECT p.*, ${dcaRevisionsSql("p")} AS revisions_json FROM dca_plans p WHERE id=? AND exposure=?`).get(input.dcaPlanId, exposure) as typeof plan;
         if (!plan || plan.symbol !== symbol || plan.account !== input.account) throw new Error("定投计划的基金或账户不一致");
+        if (input.platformKey !== undefined && (input.platformKey ?? null) !== plan.platform_key) throw new Error(INVALID_PLATFORM);
+        if (userId && plan.platform_key && plan.user_id !== userId) throw new Error(INVALID_PLATFORM);
         if (plan.ended_at) throw new Error("已结束的计划不可记录扣款");
         const duplicate = db.prepare("SELECT id FROM positions WHERE dca_plan_id = ? AND execution_on = ? AND status IN ('pending', 'settled') LIMIT 1").get(input.dcaPlanId, input.executionOn);
         if (duplicate) throw new Error("本期扣款已有待确认或持仓记录");
       }
+      const platformKey = plan ? plan.platform_key : input.platformKey ?? null;
+      const owner = platformKey ? plan?.user_id ?? userId ?? null : null;
+      if (!plan && platformKey && (input.account !== "other" || !owner || !isNamedPlatformKey(platformKey) ||
+          !db.prepare("SELECT 1 FROM purchase_platforms WHERE key=? AND user_id=?").get(platformKey, owner))) throw new Error(INVALID_PLATFORM);
       const now = new Date().toISOString();
       const cost = roundDcaMoney(decimal(input.cashDebited).minus(input.feeAmount).toNumber());
       const result = db.prepare(`INSERT INTO positions
         (account, exposure, symbol, shares, cost, status, note, recorded_on, execution_on,
-         updated_at, dca_plan_id, cash_debited, fee_amount, cutoff_period, order_origin)
-         VALUES (?, ?, ?, NULL, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+         updated_at, dca_plan_id, cash_debited, fee_amount, cutoff_period, order_origin, platform_key, user_id)
+         VALUES (?, ?, ?, NULL, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
         .run(input.account, exposure, symbol, cost, input.note?.trim() || null, input.executionOn,
           input.executionOn, now, input.dcaPlanId ?? null, input.cashDebited, input.feeAmount,
-          input.cutoffPeriod, input.dcaPlanId == null ? "manual" : "dca");
+          input.cutoffPeriod, input.dcaPlanId == null ? "manual" : "dca", platformKey, owner);
       if (plan && input.dcaPlanId != null) {
         const schedule = readDcaSchedule(plan);
         const nextDate = schedule.revisions.length ? nextDcaScheduleInstallment(schedule, shiftISO(input.executionOn, 1)).date

@@ -7,13 +7,13 @@ import { currentQuotaRows, documentedQuotaPool, type QuotaSummaryRow } from "./n
 export type PersonalQuotaFund = QuotaSummaryRow & { currency: string; name: string };
 export type QuotaPlan = {
   id: number; symbol: string; currency: string; channel: "direct" | "agency";
-  account: string | null; amount: number; frequency: DcaFrequency; weekday: number | null;
+  account: string | null; platformKey?: string | null; amount: number; frequency: DcaFrequency; weekday: number | null;
   monthDay: number | null; startDate: string; importedThrough: string | null;
   cutoff: "before_15" | "after_15";
   schedule?: DcaSchedule;
 };
 export type QuotaOrder = {
-  id: number; symbol: string; currency: string; account: string; planId: number | null;
+  id: number; symbol: string; currency: string; account: string; platformKey?: string | null; planId: number | null;
   executionOn: string; tDate: string | null; cutoff: "before_15" | "after_15" | null;
   cash: number; status: "pending" | "settled" | "failed" | "cancelled";
 };
@@ -21,7 +21,7 @@ export type PersonalQuota = {
   ownPlanCount: number; shared: boolean; currency: string;
   state: "ready" | "paused" | "unknown";
   remaining: number | null; excess: number; recorded: number; scheduled: number;
-  details: { symbol: string; name: string; account: string | null; recorded: number; scheduled: number }[];
+  details: { symbol: string; name: string; account: string | null; platformKey?: string; recorded: number; scheduled: number }[];
 };
 
 /** Same weekday convention as the ledger; an actual T date takes precedence. */
@@ -47,7 +47,7 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     else parent[root(i)] = root(previous);
   });
   const result: Record<string, PersonalQuota> = {};
-  const orderChannel = (account: string) => account === "gf_direct" ? "direct" : ["alipay", "cmb", "jd"].includes(account) ? "agency" : null;
+  const orderChannel = (account: string, platformKey?: string | null) => account === "gf_direct" ? "direct" : platformKey || ["alipay", "cmb", "jd"].includes(account) ? "agency" : null;
   for (let i = 0; i < nodes.length; i++) {
     const node = nodes[i];
     const members = nodes.filter((_, j) => root(j) === root(i));
@@ -55,9 +55,9 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     const poolPlans = plans.filter((plan) => plan.currency === node.fund.currency && memberKeys.has(`${plan.symbol}:${plan.channel}`));
     if (!poolPlans.length) continue;
     const details = new Map<string, PersonalQuota["details"][number]>();
-    const add = (symbol: string, account: string | null, recorded: number, scheduled: number) => {
-      const key = `${symbol}:${account}`;
-      const detail = details.get(key) ?? { symbol, account, name: funds.find((fund) => fund.code === symbol)?.name ?? symbol, recorded: 0, scheduled: 0 };
+    const add = (symbol: string, account: string | null, recorded: number, scheduled: number, platformKey?: string | null) => {
+      const key = `${symbol}:${platformKey ?? account}`;
+      const detail = details.get(key) ?? { symbol, account, ...(platformKey && { platformKey }), name: funds.find((fund) => fund.code === symbol)?.name ?? symbol, recorded: 0, scheduled: 0 };
       detail.recorded = sumMoney([detail.recorded, recorded]); detail.scheduled = sumMoney([detail.scheduled, scheduled]);
       details.set(key, detail);
     };
@@ -67,11 +67,11 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     for (const order of orders) {
       if (order.currency !== node.fund.currency || !["pending", "settled"].includes(order.status)) continue;
       const day = order.tDate ?? (order.cutoff ? quotaOrderDay(order.executionOn, order.cutoff) : null);
-      const channel = orderChannel(order.account);
+      const channel = orderChannel(order.account, order.platformKey);
       const relevant = channel ? memberKeys.has(`${order.symbol}:${channel}`) : members.some((member) => member.fund.code === order.symbol);
       if (!relevant || (day && day !== today)) continue;
       if (!day || !channel) { uncertain = true; continue; }
-      add(order.symbol, order.account, order.cash, 0);
+      add(order.symbol, order.account, order.cash, 0, order.platformKey);
     }
     for (const plan of poolPlans) {
       // Friday after-cutoff orders can occupy Monday's quota. Inspect each
@@ -84,8 +84,8 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
         // Any recorded outcome resolves this occurrence. Failed/cancelled
         // orders release capacity; successful orders are counted above.
         if (orders.some((order) => order.planId === plan.id && order.executionOn === executionOn)) continue;
-        if (!plan.account || orderChannel(plan.account) !== plan.channel) uncertain = true;
-        add(plan.symbol, plan.account, 0, amount);
+        if (!plan.account || orderChannel(plan.account, plan.platformKey) !== plan.channel) uncertain = true;
+        add(plan.symbol, plan.account, 0, amount, plan.platformKey);
       }
     }
     const recorded = sumMoney([...details.values()].map((detail) => detail.recorded));

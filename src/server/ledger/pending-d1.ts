@@ -8,13 +8,14 @@ import type { CutoffPeriod } from "./index";
 import type { PendingInput, PendingResult } from "./pending";
 import { autoEstimateStatement, type D1Statement, type ReconcileD1 } from "./reconcile-d1";
 import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
+import { INVALID_PLATFORM, resolveNamedPlatform } from "../platforms/named";
 import { nextDcaScheduleInstallment } from "@/lib/dca-schedule";
 
-type Plan = StoredDcaSchedule & { symbol: string; exposure: string; account: string | null; ended_at: string | null; updated_at: string };
+type Plan = StoredDcaSchedule & { symbol: string; exposure: string; account: string | null; ended_at: string | null; updated_at: string; platform_key?: string | null; user_id?: string | null };
 type ResolveInput = { id: number; outcome: "settled" | "failed" | "cancelled"; shares?: number; confirmedOn?: string; tDate?: string; executionOn?: string; cutoffPeriod?: CutoffPeriod };
 const POSITION_SIGNATURE = `SELECT json_array(id,status,execution_on,cutoff_period,dca_plan_id,cost,shares,updated_at) FROM positions WHERE id=?`;
 
-export async function createPendingSubscriptionD1(db: ReconcileD1, input: PendingInput): Promise<PendingResult> {
+export async function createPendingSubscriptionD1(db: ReconcileD1, input: PendingInput, userId?: string): Promise<PendingResult> {
   if (!["alipay", "gf_direct", "cmb", "jd", "other"].includes(input.account)) return { ok: false, error: "账户不合法" };
   if (!isISODate(input.executionOn)) return { ok: false, error: "请输入实际申购日期" };
   if (input.cutoffPeriod !== "before_15" && input.cutoffPeriod !== "after_15") return { ok: false, error: "请选择 15:00 前或后" };
@@ -36,18 +37,26 @@ export async function createPendingSubscriptionD1(db: ReconcileD1, input: Pendin
   const exposure = fund.is_nasdaq ? "nasdaq" : "fund";
   const plan = plans.results[0] as Plan | undefined;
   if (planId != null && (!plan || plan.exposure !== exposure || plan.symbol !== symbol || plan.account !== input.account)) return { ok: false, error: "定投计划的基金或账户不一致" };
+  if (plan && ((input.platformKey !== undefined && (input.platformKey ?? null) !== (plan.platform_key ?? null)) ||
+      (userId && plan.platform_key && plan.user_id !== userId))) return { ok: false, error: INVALID_PLATFORM };
+  const platformKey = plan ? plan.platform_key ?? null : input.platformKey ?? null;
+  const owner = platformKey ? plan?.user_id ?? userId ?? null : null;
+  if (!plan) {
+    const destination = await resolveNamedPlatform(db, userId, input.account, platformKey);
+    if (!destination.ok) return destination;
+  }
   if (plan?.ended_at) return { ok: false, error: "已结束的计划不可记录扣款" };
   if (planId != null && duplicates.results.length) return { ok: false, error: "本期扣款已有待确认或持仓记录" };
   const now = new Date().toISOString();
   const cost = roundDcaMoney(decimal(input.cashDebited).minus(input.feeAmount).toNumber());
   const statements = [bind(`INSERT INTO app_kv(key,value) SELECT '__pending_guard__',NULL WHERE
     NOT EXISTS (SELECT 1 FROM funds WHERE code=? AND currency='CNY' AND venue='otc' AND is_nasdaq IS ?) OR (? IS NOT NULL AND (
-      NOT EXISTS (SELECT 1 FROM dca_plans WHERE id=? AND exposure=? AND symbol IS ? AND account IS ? AND frequency IS ? AND month_day IS ? AND ended_at IS NULL AND updated_at IS ? AND schedule_revision=?)
+      NOT EXISTS (SELECT 1 FROM dca_plans WHERE id=? AND exposure=? AND symbol IS ? AND account IS ? AND platform_key IS ? AND user_id IS ? AND frequency IS ? AND month_day IS ? AND ended_at IS NULL AND updated_at IS ? AND schedule_revision=?)
       OR EXISTS (SELECT 1 FROM positions WHERE dca_plan_id=? AND execution_on=? AND status IN ('pending','settled'))))`,
-  symbol, fund.is_nasdaq, planId, planId, exposure, plan?.symbol ?? null, plan?.account ?? null, plan?.frequency ?? null, plan?.month_day ?? null, plan?.updated_at ?? null, plan?.schedule_revision ?? 0, planId, input.executionOn),
-  bind(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin)
-    VALUES (?,?,?,NULL,?,'pending',?,?,?,?,?,?,?,?,?) RETURNING id`, input.account, exposure, symbol, cost, input.note?.trim() || null,
-  input.executionOn, input.executionOn, now, planId, input.cashDebited, input.feeAmount, input.cutoffPeriod, planId == null ? "manual" : "dca")];
+  symbol, fund.is_nasdaq, planId, planId, exposure, plan?.symbol ?? null, plan?.account ?? null, plan?.platform_key ?? null, plan?.user_id ?? null, plan?.frequency ?? null, plan?.month_day ?? null, plan?.updated_at ?? null, plan?.schedule_revision ?? 0, planId, input.executionOn),
+  bind(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin,platform_key,user_id)
+    VALUES (?,?,?,NULL,?,'pending',?,?,?,?,?,?,?,?,?,?,?) RETURNING id`, input.account, exposure, symbol, cost, input.note?.trim() || null,
+  input.executionOn, input.executionOn, now, planId, input.cashDebited, input.feeAmount, input.cutoffPeriod, planId == null ? "manual" : "dca", platformKey, owner)];
   if (plan && planId != null) {
     const schedule = readDcaSchedule(plan);
     const nextDate = schedule.revisions.length ? nextDcaScheduleInstallment(schedule, shiftISO(input.executionOn, 1)).date

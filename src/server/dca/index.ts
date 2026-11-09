@@ -12,7 +12,7 @@ import {
   dcaPostNote,
   normalizeDcaFee,
   roundDcaMoney,
-  resolveDcaAccount,
+  resolveDcaDestination,
   validateDcaInput,
   type DcaBoard,
   type DcaChannelKind,
@@ -31,6 +31,7 @@ import { beijingDateISOFromInstant, beijingTodayISO, isISODate, shiftISO } from 
 import { createPendingSubscription } from "../ledger/pending";
 import { dcaTermsOn, nextDcaScheduleInstallment } from "@/lib/dca-schedule";
 import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "./revision-storage";
+import { INVALID_PLATFORM } from "../platforms/named";
 
 export type { DcaBoard, DcaPlanView as DcaPlan, DcaShareCandidate };
 
@@ -53,6 +54,7 @@ export type PlanRow = {
   name: string | null;
   channel_kind: DcaChannelKind;
   account: string | null;
+  platform_key?: string | null;
   amount: number;
   invested_total: number;
   fee_kind: DcaFeeKind | null;
@@ -152,6 +154,7 @@ function mapPlan(row: PlanRow, candidates: DcaShareCandidate[], recordedDates: s
     name: row.name,
     channelKind: row.channel_kind,
     account: row.account,
+    ...(row.platform_key && { platformKey: row.platform_key }),
     amount: terms.amount,
     investedTotal: roundMoney(row.invested_total),
     fundInvestedTotal: roundMoney(row.invested_total),
@@ -178,7 +181,7 @@ export function listDcaShareCandidates(): DcaShareCandidate[] {
   return loadCandidates();
 }
 
-export const DCA_PLANS_SQL = `SELECT p.id, p.exposure, p.symbol, p.share_class, f.name, p.channel_kind, p.account,
+export const DCA_PLANS_SQL = `SELECT p.id, p.exposure, p.symbol, p.share_class, f.name, p.channel_kind, p.account, p.platform_key,
               p.amount, p.invested_total, p.fee_kind, p.fee_value, p.frequency, p.weekday,
               p.month_day, p.start_date, p.next_debit_date, p.imported_through, p.cutoff_period, p.status, p.ended_at, p.note, p.schedule_revision,
               ${dcaRevisionsSql("p")} AS revisions_json
@@ -233,6 +236,7 @@ export type DcaFeeDetail = {
   planId: number;
   symbol: string;
   account: string;
+  platformKey?: string | null;
   recordedOn: string | null;
   tDate: string | null;
   executionOn: string | null;
@@ -248,7 +252,7 @@ export function listDcaFeeDetails(): DcaFeeDetail[] {
   return listDcaExecutionHistory().filter((record) => record.status === "pending" || record.status === "settled");
 }
 
-export const DCA_HISTORY_SQL = `SELECT p.id AS position_id, p.dca_plan_id, p.symbol, p.account,
+export const DCA_HISTORY_SQL = `SELECT p.id AS position_id, p.dca_plan_id, p.symbol, p.account, p.platform_key,
               p.recorded_on, p.t_date, p.execution_on, COALESCE(p.cash_debited, p.cost) AS cash_debited,
               COALESCE(p.fee_amount, 0) AS fee_amount, p.cost AS subscription_amount,
               p.status, p.auto_generated, p.cutoff_period
@@ -268,6 +272,7 @@ export function mapDcaHistory(rows: unknown[]): DcaFeeDetail[] {
         dca_plan_id: number;
         symbol: string;
         account: string;
+        platform_key?: string | null;
         recorded_on: string | null;
         t_date: string | null;
         execution_on: string | null;
@@ -283,6 +288,7 @@ export function mapDcaHistory(rows: unknown[]): DcaFeeDetail[] {
         planId: value.dca_plan_id,
         symbol: value.symbol,
         account: value.account,
+        ...(value.platform_key && { platformKey: value.platform_key }),
         recordedOn: value.recorded_on,
         tDate: value.t_date,
         executionOn: value.execution_on,
@@ -313,11 +319,11 @@ export type DcaWriteResult =
 
 export function upsertDcaPlan(
   input: DcaInput & { id?: number },
-  options?: { importPastPending: boolean },
+  options?: { importPastPending: boolean; userId?: string },
 ): DcaWriteResult {
   try {
     return getDb().transaction(() => {
-      const result = upsertDcaPlanInternal(input, options !== undefined);
+      const result = upsertDcaPlanInternal(input, options !== undefined, options?.userId);
       if (!result.ok) throw new Error(result.error);
       getDb().prepare('UPDATE dca_plans SET cutoff_period=? WHERE id=?').run(input.cutoffPeriod ?? 'before_15', result.id);
       if (!input.id && options?.importPastPending) {
@@ -334,21 +340,22 @@ export function upsertDcaPlan(
 function upsertDcaPlanInternal(
   input: DcaInput & { id?: number },
   reconcileBeforeEdit: boolean,
+  userId?: string,
 ): DcaWriteResult {
   const error = validateDcaInput(input);
   if (error) return { ok: false, error };
   const executionError = validateExecution(input.execution);
   if (executionError) return { ok: false, error: executionError };
 
-  let existing: (Pick<DcaPlanView, "symbol" | "shareClass" | "channelKind" | "account"> & { endedAt: string | null; scheduleRevision: number }) | undefined;
+  let existing: (Pick<DcaPlanView, "symbol" | "shareClass" | "channelKind" | "account" | "platformKey"> & { endedAt: string | null; scheduleRevision: number }) | undefined;
   if (input.id) {
     existing = getDb().prepare(
-      `SELECT symbol, share_class AS shareClass, channel_kind AS channelKind, account, ended_at AS endedAt, schedule_revision AS scheduleRevision
+      `SELECT symbol, share_class AS shareClass, channel_kind AS channelKind, account, platform_key AS platformKey, ended_at AS endedAt, schedule_revision AS scheduleRevision
        FROM dca_plans WHERE id = ? AND exposure = 'nasdaq'`,
     ).get(input.id) as typeof existing;
     if (!existing) return { ok: false, error: "找不到该定投计划" };
     if (existing.endedAt) return { ok: false, error: "已结束的计划不可修改" };
-    if (existing.scheduleRevision) return { ok: false, error: "请选择调整生效日期" };
+    if (existing.scheduleRevision || existing.platformKey) return { ok: false, error: "请选择调整生效日期" };
     const identityError = dcaEditIdentityError(existing, input);
     if (identityError) return { ok: false, error: identityError };
   }
@@ -356,8 +363,12 @@ function upsertDcaPlanInternal(
   const symbol = existing?.symbol ?? input.symbol.trim();
   const shareClass = existing?.shareClass ?? input.shareClass;
   const channelKind = existing?.channelKind ?? input.channelKind as DcaChannelKind;
-  const resolvedAccount = resolveDcaAccount(channelKind, existing?.account ?? input.account);
+  const platformKey = existing?.platformKey ?? input.platformKey ?? null;
+  const resolvedAccount = resolveDcaDestination(channelKind, existing?.account ?? input.account, platformKey);
   if (!resolvedAccount.ok) return { ok: false, error: resolvedAccount.error };
+  if (platformKey && (!userId || !getDb().prepare("SELECT 1 FROM purchase_platforms WHERE key=? AND user_id=?").get(platformKey, userId))) {
+    return { ok: false, error: INVALID_PLATFORM };
+  }
   const fee = normalizeDcaFee(input.feeKind, input.feeValue);
   if (!fee.ok) return { ok: false, error: fee.error };
 
@@ -371,8 +382,8 @@ function upsertDcaPlanInternal(
   }
 
   const duplicate = getDb().prepare(
-    "SELECT id FROM dca_plans WHERE exposure = 'nasdaq' AND symbol = ? AND account = ? AND ended_at IS NULL AND id <> ? LIMIT 1",
-  ).get(symbol, resolvedAccount.account, input.id ?? -1);
+    "SELECT id FROM dca_plans WHERE exposure = 'nasdaq' AND symbol = ? AND COALESCE(platform_key,account) = ? AND ended_at IS NULL AND id <> ? LIMIT 1",
+  ).get(symbol, platformKey ?? resolvedAccount.account, input.id ?? -1);
   if (duplicate) return { ok: false, error: "该购买平台已存在此基金的定投计划，请编辑或恢复已有计划" };
 
   const frequency = input.frequency as DcaFrequency;
@@ -434,8 +445,8 @@ function upsertDcaPlanInternal(
       `INSERT INTO dca_plans (
          exposure, symbol, share_class, channel_kind, account, amount, fee_kind, fee_value,
          frequency, weekday, month_day, start_date, next_debit_date, status,
-         note, updated_at
-       ) VALUES ('nasdaq', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
+         note, updated_at, platform_key, user_id
+       ) VALUES ('nasdaq', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?, ?, ?)`,
     )
     .run(
       symbol,
@@ -452,6 +463,8 @@ function upsertDcaPlanInternal(
       nextDebitDate,
       note,
       now,
+      platformKey,
+      platformKey ? userId ?? null : null,
     );
   const id = Number(result.lastInsertRowid);
   const execution = recordDcaExecution({
@@ -501,7 +514,7 @@ function recordDcaExecution(input: {
 }
 
 /** 已有计划的真实扣款单独记录，不触碰计划配置。 */
-export function recordPlanExecution(planId: number, execution: DcaExecutionInput): DcaWriteResult {
+export function recordPlanExecution(planId: number, execution: DcaExecutionInput, userId?: string): DcaWriteResult {
   if (execution.status !== "bought_before_cutoff" && execution.status !== "bought_after_cutoff") {
     return { ok: false, error: "请选择 15:00 前或后" };
   }
@@ -511,8 +524,9 @@ export function recordPlanExecution(planId: number, execution: DcaExecutionInput
   return db.transaction(() => {
     const plan = db.prepare(`SELECT p.*, ${dcaRevisionsSql("p")} AS revisions_json
       FROM dca_plans p WHERE id=? AND exposure='nasdaq'`).get(planId) as
-      (StoredDcaSchedule & { id: number; symbol: string; account: string | null; ended_at: string | null }) | undefined;
+      (StoredDcaSchedule & { id: number; symbol: string; account: string | null; ended_at: string | null; platform_key?: string | null; user_id?: string | null }) | undefined;
     if (!plan?.account) return { ok: false as const, error: "找不到该纳指定投计划" };
+    if (plan.platform_key && userId && plan.user_id !== userId) return { ok: false as const, error: INVALID_PLATFORM };
     if (plan.ended_at) return { ok: false as const, error: "已结束的计划不可记录扣款" };
     const terms = dcaTermsOn(readDcaSchedule(plan), execution.executionDate!);
     return recordDcaExecution({
@@ -540,7 +554,7 @@ export function setDcaPlanStatus(
       if (existing.status === "paused" && status === "active") {
         const duplicate = db.prepare(`SELECT 1 FROM dca_plans other JOIN dca_plans current ON current.id = ?
           WHERE other.id <> current.id AND other.exposure = 'nasdaq' AND other.symbol = current.symbol
-            AND other.account = current.account AND other.ended_at IS NULL LIMIT 1`).get(id);
+            AND COALESCE(other.platform_key,other.account) = COALESCE(current.platform_key,current.account) AND other.ended_at IS NULL LIMIT 1`).get(id);
         if (duplicate) throw new Error("该购买平台已存在此基金的定投计划，请先处理重复计划");
         const yesterday = shiftISO(beijingTodayISO(), -1);
         db.prepare("UPDATE dca_plans SET imported_through = CASE WHEN imported_through IS NULL OR imported_through < ? THEN ? ELSE imported_through END WHERE id = ?").run(yesterday, yesterday, id);
