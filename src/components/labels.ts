@@ -3,7 +3,7 @@ export const ACCOUNT_LABELS = {
   gf_direct: "基金公司",
   cmb: "招行",
   jd: "京东",
-  other: "其他",
+  other: "其他平台",
 } as const;
 
 /** 持仓概览纳指明细按购买平台分组。直销不写管理人品牌。 */
@@ -12,7 +12,7 @@ export const PLATFORM_LABELS = {
   cmb: "招行",
   jd: "京东",
   gf_direct: "基金公司",
-  other: "其他",
+  other: "其他平台",
 } as const;
 
 export const PLATFORM_ORDER = ["alipay", "cmb", "jd", "gf_direct", "other"] as const;
@@ -69,6 +69,7 @@ export const DCA_ACCOUNT_LABELS = {
   gf_direct: "基金公司",
   cmb: "招行",
   jd: "京东",
+  other: "其他平台",
 } as const;
 
 export const DCA_FEE_KIND_LABELS = {

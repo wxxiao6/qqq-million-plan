@@ -73,9 +73,16 @@ describe("personal daily quota", () => {
     }
     expect(estimate([plan()], [order({ account: "other" })])["A:agency"]).toMatchObject({ state: "unknown", remaining: null });
     expect(estimate([plan()], [order({ cutoff: null })])["A:agency"]).toMatchObject({ state: "unknown", remaining: null });
-    for (const account of [null, "other", "gf_direct"]) {
+    for (const account of [null, "gf_direct"]) {
       expect(estimate([plan({ account })])["A:agency"]).toMatchObject({ state: "unknown", remaining: null });
     }
+  });
+  it("counts DCA orders and plans from the other-platform agency account", () => {
+    const scheduled = estimate([plan({ account: "other", amount: 20 })])["A:agency"];
+    expect(scheduled).toMatchObject({ state: "ready", recorded: 0, scheduled: 20, remaining: 80, pressure: "none" });
+    expect(scheduled.details).toEqual([expect.objectContaining({ account: "other", recorded: 0, scheduled: 20 })]);
+    const recorded = estimate([plan({ account: "other", amount: 20 })], [order({ account: "other", planId: 1, cash: 10 })])["A:agency"];
+    expect(recorded).toMatchObject({ state: "ready", recorded: 10, scheduled: 0, remaining: 90, pressure: "none" });
   });
   it("marks paused and unknown pools for review without claiming an external debit failed", () => {
     expect(estimate([plan()], [], [fund("A", { agencyTradeStatus: "paused" })])["A:agency"])

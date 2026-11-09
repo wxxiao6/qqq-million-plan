@@ -14,6 +14,11 @@ describe("定投筛选链接", () => {
     })).toBe("/dca");
   });
 
+  it("保存其他平台账户筛选到 URL", () => {
+    expect(dcaFilterHref("", { fundCode: "", channel: "agency", detail: "other", status: "active" }))
+      .toBe("/dca?channel=agency&account=other");
+  });
+
   it("保留直销机构和待核实细分筛选", () => {
     expect(dcaFilterHref("", { fundCode: "", channel: "direct", detail: "大成基金", status: "active" }))
       .toBe("/dca?channel=direct&detail=%E5%A4%A7%E6%88%90%E5%9F%BA%E9%87%91");

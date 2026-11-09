@@ -8,12 +8,12 @@ export type DcaPlanStatus = "active" | "paused" | "ended";
 export type DcaChannelKind = "direct" | "agency";
 export type DcaShareClass = "A" | "C" | "D" | "E" | "I" | "F";
 export type DcaChannelWarning = "paused" | "no_cell" | "stale";
-export type DcaAccount = "alipay" | "gf_direct" | "cmb" | "jd";
+export type DcaAccount = "alipay" | "gf_direct" | "cmb" | "jd" | "other";
 export type DcaFeeKind = "rate" | "fixed";
 export type DcaExecutionStatus = "not_bought" | "bought_before_cutoff" | "bought_after_cutoff";
 
 /** 代销账户：支付宝（默认）/ 招行 / 京东。 */
-export const DCA_AGENCY_ACCOUNTS: readonly DcaAccount[] = ["alipay", "cmb", "jd"];
+export const DCA_AGENCY_ACCOUNTS: readonly DcaAccount[] = ["alipay", "cmb", "jd", "other"];
 /** 直销账户：基金公司（账本 gf_direct）。 */
 export const DCA_DIRECT_ACCOUNTS: readonly DcaAccount[] = ["gf_direct"];
 

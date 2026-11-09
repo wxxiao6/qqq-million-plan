@@ -72,7 +72,7 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     for (const order of orders) {
       if (order.currency !== node.fund.currency || !["pending", "settled"].includes(order.status)) continue;
       const day = order.tDate ?? (order.cutoff ? quotaOrderDay(order.executionOn, order.cutoff) : null);
-      const channel = orderChannel(order.account);
+      const channel = order.account === "other" && order.planId != null ? "agency" : orderChannel(order.account);
       const relevant = channel ? memberKeys.has(`${order.symbol}:${channel}`) : members.some((member) => member.fund.code === order.symbol);
       if (!relevant || (day && day !== today)) continue;
       if (!day || !channel) { uncertain = true; continue; }
@@ -90,7 +90,8 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
         // Any recorded outcome resolves this occurrence. Failed/cancelled
         // orders release capacity; successful orders are counted above.
         if (orders.some((order) => order.planId === plan.id && order.executionOn === executionOn)) continue;
-        if (!plan.account || orderChannel(plan.account) !== plan.channel) uncertain = true;
+        const plannedChannel = plan.account === "other" && plan.channel === "agency" ? "agency" : orderChannel(plan.account ?? "");
+        if (!plan.account || plannedChannel !== plan.channel) uncertain = true;
         add(plan.symbol, plan.account, 0, plan.amount);
       }
     }

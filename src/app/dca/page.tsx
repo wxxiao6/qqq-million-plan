@@ -21,7 +21,7 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
   const { symbol: requestedSymbol, channel: requestedChannel, account: requestedAccount } = params;
   const initialSymbol = requestedSymbol && /^\d{6}$/.test(requestedSymbol) ? requestedSymbol : null;
   const initialChannel = requestedChannel === "direct" || requestedChannel === "agency" ? requestedChannel : undefined;
-  const initialAccount = requestedAccount === "alipay" || requestedAccount === "cmb" || requestedAccount === "jd" ? requestedAccount : null;
+  const initialAccount = requestedAccount === "alipay" || requestedAccount === "cmb" || requestedAccount === "jd" || requestedAccount === "other" ? requestedAccount : null;
   const initialDetail = typeof params.detail === "string" && params.detail.length <= 100 ? params.detail : null;
   const initialStatus = params.status === "paused" || params.status === "ended" ? params.status : "active";
   let data: Awaited<ReturnType<typeof readDcaDashboardD1>>;

@@ -108,7 +108,7 @@ describe("validateDcaInput", () => {
     expect(validateDcaInput(base)).toBeNull();
   });
 
-  it("直销不能配支付宝/招行/京东；代销支持支付宝、招行和京东", () => {
+  it("直销不能配代销账户；代销支持支付宝、招行、京东和其他平台", () => {
     expect(validateDcaInput({ ...base, account: "alipay" })).toBe(
       "渠道与账户不匹配",
     );
@@ -132,6 +132,7 @@ describe("validateDcaInput", () => {
         account: "jd",
       }),
     ).toBeNull();
+    expect(validateDcaInput({ ...base, channelKind: "agency", account: "other" })).toBeNull();
   });
 
   it("空账户通过（保存时落到渠道默认）", () => {
@@ -220,6 +221,7 @@ describe("渠道联动候选 / 账户默认 / 手续费", () => {
     expect(isLegalDcaAccount("agency", "alipay")).toBe(true);
     expect(isLegalDcaAccount("agency", "cmb")).toBe(true);
     expect(isLegalDcaAccount("agency", "jd")).toBe(true);
+    expect(isLegalDcaAccount("agency", "other")).toBe(true);
     expect(isLegalDcaAccount("agency", "gf_direct")).toBe(false);
     expect(isLegalDcaAccount("direct", "gf_direct")).toBe(true);
     expect(isLegalDcaAccount("direct", "alipay")).toBe(false);

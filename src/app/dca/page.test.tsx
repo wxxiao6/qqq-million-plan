@@ -62,12 +62,12 @@ it("explains that DCA entries are estimates and actual platform flows can be rec
 
 it("opens the requested fund and account filter from the quota radar", async () => {
   vi.stubEnv("CLOUDFLARE_RUNTIME", "0");
-  renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({ symbol: "012920", channel: "agency", account: "jd" }) }));
+  renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({ symbol: "012920", channel: "agency", account: "other" }) }));
   expect(vi.mocked(DcaDashboard).mock.lastCall?.[0]).toMatchObject({
-    initialSymbol: "012920", initialChannel: "agency", initialAccount: "jd",
+    initialSymbol: "012920", initialChannel: "agency", initialAccount: "other",
   });
   expect(data.aside).toMatchObject({ props: {
-    defaultSymbol: "012920", defaultChannelKind: "agency", defaultAccount: "jd",
+    defaultSymbol: "012920", defaultChannelKind: "agency", defaultAccount: "other",
   } });
 });
 
@@ -76,6 +76,14 @@ it("restores a selected plan status from a copied URL", async () => {
   renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({ symbol: "012920", channel: "agency", account: "jd", status: "paused" }) }));
   expect(vi.mocked(DcaDashboard).mock.lastCall?.[0]).toMatchObject({
     initialSymbol: "012920", initialChannel: "agency", initialAccount: "jd", initialStatus: "paused",
+  });
+});
+
+it("restores the other-platform account filter from a copied URL", async () => {
+  vi.stubEnv("CLOUDFLARE_RUNTIME", "0");
+  renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({ channel: "agency", account: "other" }) }));
+  expect(vi.mocked(DcaDashboard).mock.lastCall?.[0]).toMatchObject({
+    initialChannel: "agency", initialAccount: "other",
   });
 });
 
