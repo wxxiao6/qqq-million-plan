@@ -66,6 +66,10 @@ function recordQuery(userId: string, filters: RecordFilters) {
     terms.push("(INSTR(LOWER(p.symbol),LOWER(?))>0 OR INSTR(LOWER(f.name),LOWER(?))>0)");
     values.push(filters.fund, filters.fund);
   }
+  if (filters.batch) {
+    terms.push("EXISTS (SELECT 1 FROM platform_reconciliation_rows r WHERE r.batch_id=? AND r.user_id=p.user_id AND r.position_id=p.id)");
+    values.push(filters.batch);
+  }
   if (filters.status) { terms.push(`(${STATE})=?`); values.push(filters.status); }
 
   const from = `FROM positions p LEFT JOIN funds f ON f.code=p.symbol WHERE ${terms.join(" AND ")}`;
