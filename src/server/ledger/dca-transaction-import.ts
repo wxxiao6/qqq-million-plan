@@ -44,6 +44,15 @@ function parseInputs(csv: string): Array<{ line: number; input: Input | null; er
 
 function key(input: Input) { return `${input.account}\u0000${input.symbol}\u0000${input.executionOn}`; }
 function sameAmount(a: number | null, b: number) { return a != null && Math.round(a * 100) === Math.round(b * 100); }
+function settledDifferences(row: Candidate, input: Input) {
+  const differences: string[] = [];
+  if (!sameAmount(row.cash_debited ?? row.cost, input.cash)) differences.push("扣款金额");
+  if (!sameAmount(row.fee_amount ?? 0, input.fee)) differences.push("手续费");
+  if (row.shares == null || Math.abs(row.shares - input.shares) >= 0.00005) differences.push("确认份额");
+  if (row.t_date !== input.tDate) differences.push("T 日");
+  if (row.confirmed_on !== input.confirmedOn) differences.push("确认日期");
+  return differences;
+}
 
 function classify(csv: string, candidates: Candidate[]): Outcome {
   const parsed = parseInputs(csv);
@@ -64,8 +73,10 @@ function classify(csv: string, candidates: Candidate[]): Outcome {
     const matches = byKey.get(key(input)) ?? [];
     const settled = matches.filter((row) => row.status === "settled");
     if (settled.length) {
-      const same = settled.some((row) => sameAmount(row.cash_debited ?? row.cost, input.cash) && sameAmount(row.fee_amount ?? 0, input.fee) && row.shares != null && Math.abs(row.shares - input.shares) < 0.00005 && row.t_date === input.tDate && row.confirmed_on === input.confirmedOn);
-      return { line, input, result: same ? "duplicate" : "conflict", message: same ? "平台流水已核对过，跳过" : "本地已有同日定投记录，但金额或份额不同；请人工核查" };
+      const same = settled.some((row) => settledDifferences(row, input).length === 0);
+      if (same) return { line, input, result: "duplicate", message: "平台流水已核对过，跳过" };
+      const differences = [...new Set(settled.flatMap((row) => settledDifferences(row, input)))];
+      return { line, input, result: "conflict", message: `本地已有同日记录；以下字段不一致：${differences.join("、")}。请核对平台流水` };
     }
     const pending = matches.filter((row) => row.status === "pending");
     if (pending.length > 1) return { line, input, result: "conflict", message: "同平台、基金和日期对应多条待确认计划，无法安全匹配" };

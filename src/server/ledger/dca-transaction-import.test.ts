@@ -61,6 +61,14 @@ describe("定投流水批量核对", () => {
         const altered = csv.replace(",12,1,5,", ",13,1,5,");
         const conflict = previewDcaTransactions(altered, "owner");
         expect("ok" in conflict ? conflict : conflict.counts).toMatchObject({ conflict: 1 });
+        if (!("ok" in conflict)) expect(conflict.rows[0].message).toContain("扣款金额");
+        const confirmationDateMismatch = csv.replace("2026-11-10,before_15", "2026-11-12,before_15");
+        const dateConflict = previewDcaTransactions(confirmationDateMismatch, "owner");
+        expect("ok" in dateConflict ? dateConflict : dateConflict.counts).toMatchObject({ conflict: 1 });
+        if (!("ok" in dateConflict)) expect(dateConflict.rows[0].message).toContain("确认日期");
+        expect(await previewDcaTransactionsD1(binding(cloud), confirmationDateMismatch, "owner")).toEqual(dateConflict);
+        expect(importDcaTransactions(confirmationDateMismatch, "owner")).toMatchObject({ ok: false });
+        expect(db.prepare("SELECT status,shares,confirmed_on FROM positions WHERE id=?").get(pending.id)).toEqual({ status: "settled", shares: 5, confirmed_on: "2026-11-10" });
         const otherUser = previewDcaTransactions(csv, "other");
         expect("ok" in otherUser ? otherUser : otherUser.counts).toMatchObject({ unmatched: 1, matched: 0 });
 
