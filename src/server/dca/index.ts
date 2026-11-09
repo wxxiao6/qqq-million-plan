@@ -5,6 +5,7 @@ import { importPastPlanPending, reconcileDueDcaPlan } from "../ledger/recent-pen
 
 import {
   dcaChannelWarning,
+  dcaEditIdentityError,
   dcaFrequencyLabel,
   deriveNextDebitDate,
   calculateDcaFee,
@@ -312,9 +313,7 @@ export function upsertDcaPlan(
 ): DcaWriteResult {
   try {
     return getDb().transaction(() => {
-      // Settle due periods under the old terms before changing a running plan.
-      if (input.id && options) reconcileDueDcaPlan(input.id);
-      const result = upsertDcaPlanInternal(input);
+      const result = upsertDcaPlanInternal(input, options !== undefined);
       if (!result.ok) throw new Error(result.error);
       getDb().prepare('UPDATE dca_plans SET cutoff_period=? WHERE id=?').run(input.cutoffPeriod ?? 'before_15', result.id);
       if (!input.id && options?.importPastPending) {
@@ -330,14 +329,29 @@ export function upsertDcaPlan(
 
 function upsertDcaPlanInternal(
   input: DcaInput & { id?: number },
+  reconcileBeforeEdit: boolean,
 ): DcaWriteResult {
   const error = validateDcaInput(input);
   if (error) return { ok: false, error };
   const executionError = validateExecution(input.execution);
   if (executionError) return { ok: false, error: executionError };
 
-  const channelKind = input.channelKind as DcaChannelKind;
-  const resolvedAccount = resolveDcaAccount(channelKind, input.account);
+  let existing: (Pick<DcaPlanView, "symbol" | "shareClass" | "channelKind" | "account"> & { endedAt: string | null }) | undefined;
+  if (input.id) {
+    existing = getDb().prepare(
+      `SELECT symbol, share_class AS shareClass, channel_kind AS channelKind, account, ended_at AS endedAt
+       FROM dca_plans WHERE id = ? AND exposure = 'nasdaq'`,
+    ).get(input.id) as typeof existing;
+    if (!existing) return { ok: false, error: "找不到该定投计划" };
+    if (existing.endedAt) return { ok: false, error: "已结束的计划不可修改" };
+    const identityError = dcaEditIdentityError(existing, input);
+    if (identityError) return { ok: false, error: identityError };
+  }
+
+  const symbol = existing?.symbol ?? input.symbol.trim();
+  const shareClass = existing?.shareClass ?? input.shareClass;
+  const channelKind = existing?.channelKind ?? input.channelKind as DcaChannelKind;
+  const resolvedAccount = resolveDcaAccount(channelKind, existing?.account ?? input.account);
   if (!resolvedAccount.ok) return { ok: false, error: resolvedAccount.error };
   const fee = normalizeDcaFee(input.feeKind, input.feeValue);
   if (!fee.ok) return { ok: false, error: fee.error };
@@ -345,7 +359,7 @@ function upsertDcaPlanInternal(
   const candidates = loadCandidates();
   const inUniverse = candidates.some(
     (row) =>
-      row.symbol === input.symbol.trim() && row.shareClass === input.shareClass,
+      row.symbol === symbol && row.shareClass === shareClass,
   );
   if (!inUniverse) {
     return { ok: false, error: "请选择支持定投的人民币场外份额" };
@@ -353,7 +367,7 @@ function upsertDcaPlanInternal(
 
   const duplicate = getDb().prepare(
     "SELECT id FROM dca_plans WHERE exposure = 'nasdaq' AND symbol = ? AND account = ? AND ended_at IS NULL AND id <> ? LIMIT 1",
-  ).get(input.symbol.trim(), resolvedAccount.account, input.id ?? -1);
+  ).get(symbol, resolvedAccount.account, input.id ?? -1);
   if (duplicate) return { ok: false, error: "该购买平台已存在此基金的定投计划，请编辑或恢复已有计划" };
 
   const frequency = input.frequency as DcaFrequency;
@@ -373,28 +387,17 @@ function upsertDcaPlanInternal(
   const note = input.note?.trim() || null;
 
   if (input.id) {
-    const existing = getDb()
-      .prepare("SELECT id, symbol, share_class, ended_at FROM dca_plans WHERE id = ? AND exposure = 'nasdaq'")
-      .get(input.id) as { id: number; symbol: string; share_class: string; ended_at: string | null } | undefined;
-    if (!existing) return { ok: false, error: "找不到该定投计划" };
-    if (existing.ended_at) return { ok: false, error: "已结束的计划不可修改" };
-    if ((existing.symbol !== input.symbol.trim() || existing.share_class !== input.shareClass) && getDb().prepare("SELECT 1 FROM positions WHERE dca_plan_id = ? LIMIT 1").get(input.id)) {
-      return { ok: false, error: "已有扣款记录的计划不可修改基金或份额" };
-    }
+    // Reconcile using the old terms after validating the edit, in the same transaction.
+    if (reconcileBeforeEdit) reconcileDueDcaPlan(input.id);
     getDb()
       .prepare(
         `UPDATE dca_plans
-         SET exposure = 'nasdaq', symbol = ?, share_class = ?, channel_kind = ?, account = ?,
-             amount = ?, fee_kind = ?, fee_value = ?, frequency = ?,
+         SET amount = ?, fee_kind = ?, fee_value = ?, frequency = ?,
              weekday = ?, month_day = ?, start_date = ?, next_debit_date = ?,
              note = ?, updated_at = ?
          WHERE id = ?`,
       )
       .run(
-        input.symbol.trim(),
-        input.shareClass,
-        channelKind,
-        account,
         input.amount,
         fee.feeKind,
         fee.feeValue,
@@ -407,12 +410,9 @@ function upsertDcaPlanInternal(
         now,
         input.id,
       );
-    // The plan and all its historical records represent one account assignment.
-    getDb().prepare("UPDATE positions SET account = ?, updated_at = ? WHERE dca_plan_id = ? AND account <> ?")
-      .run(account, now, input.id, account);
     const execution = recordDcaExecution({
       planId: input.id,
-      symbol: input.symbol.trim(),
+      symbol,
       account,
       amount: input.amount,
       feeKind: fee.feeKind,
@@ -433,8 +433,8 @@ function upsertDcaPlanInternal(
        ) VALUES ('nasdaq', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'active', ?, ?)`,
     )
     .run(
-      input.symbol.trim(),
-      input.shareClass,
+      symbol,
+      shareClass,
       channelKind,
       account,
       input.amount,
@@ -451,7 +451,7 @@ function upsertDcaPlanInternal(
   const id = Number(result.lastInsertRowid);
   const execution = recordDcaExecution({
     planId: id,
-    symbol: input.symbol.trim(),
+    symbol,
     account,
     amount: input.amount,
     feeKind: fee.feeKind,

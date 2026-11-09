@@ -105,7 +105,7 @@ describe('过去起始日补录与雷达三日净值缓存', () => {
 
 
 describe('按期自动记账', () => {
-  it('修改购买账户同步历史扣款与持仓，并用于后续期次', async () => {
+  it('拒绝更换购买账户，后续期次继续使用原平台', async () => {
     const ctx = await setup();
     const { reconcileDueDcaPlans } = await import('./ledger/recent-pending');
     vi.setSystemTime(new Date('2026-10-12T04:00:00Z'));
@@ -113,28 +113,32 @@ describe('按期自动记账', () => {
     if (!saved.ok) throw new Error(saved.error);
     expect(ctx.listPositions()).toMatchObject([{ executionOn: '2026-10-12', account: 'alipay' }]);
     const updated = ctx.upsertDcaPlan({ ...plan, startDate: '2026-10-12', id: saved.id, account: 'jd' }, { importPastPending: false });
-    expect(updated.ok).toBe(true);
-    expect(ctx.listDcaPlans()[0]).toMatchObject({ id: saved.id, account: 'jd', investedTotal: 10 });
-    expect(ctx.listPositions()).toMatchObject([{ executionOn: '2026-10-12', account: 'jd', cost: 10, status: 'pending' }]);
-    const changedFund = ctx.upsertDcaPlan({ ...plan, startDate: '2026-10-12', id: saved.id, account: 'jd', symbol: '016452' }, { importPastPending: false });
-    expect(changedFund).toMatchObject({ ok: false, error: '已有扣款记录的计划不可修改基金或份额' });
+    expect(updated).toMatchObject({ ok: false, error: expect.stringContaining('不可更改') });
+    expect(ctx.listDcaPlans()[0]).toMatchObject({ id: saved.id, account: 'alipay', investedTotal: 10 });
+    expect(ctx.listPositions()).toMatchObject([{ executionOn: '2026-10-12', account: 'alipay', cost: 10, status: 'pending' }]);
+    const changedFund = ctx.upsertDcaPlan({ ...plan, startDate: '2026-10-12', id: saved.id, symbol: '016452' }, { importPastPending: false });
+    expect(changedFund).toMatchObject({ ok: false, error: expect.stringContaining('不可更改') });
     vi.setSystemTime(new Date('2026-10-13T04:00:00Z'));
     expect(reconcileDueDcaPlans()).toEqual([]);
     expect(ctx.listPositions().map((position) => ({ executionOn: position.executionOn, account: position.account })))
-      .toEqual([{ executionOn: '2026-10-12', account: 'jd' }, { executionOn: '2026-10-13', account: 'jd' }]);
+      .toEqual([{ executionOn: '2026-10-12', account: 'alipay' }, { executionOn: '2026-10-13', account: 'alipay' }]);
     expect(ctx.listDcaPlans()[0].investedTotal).toBe(20);
   });
-  it('迁移已确认持仓的账户时保留其他持仓', async () => {
+  it('在另一平台新增计划时保留原已确认持仓及独立持仓', async () => {
     const ctx = await setup();
     vi.setSystemTime(new Date('2026-10-12T04:00:00Z'));
     const saved = ctx.upsertDcaPlan({ ...plan, startDate: '2026-10-12' }, { importPastPending: true });
     if (!saved.ok) throw new Error(saved.error);
     ctx.db.prepare("UPDATE positions SET status='settled', shares=10, t_date='2026-10-09', recorded_on='2026-10-09' WHERE dca_plan_id=?").run(saved.id);
     ctx.db.prepare("INSERT INTO positions (account, exposure, symbol, shares, cost, status, recorded_on, updated_at) VALUES ('alipay', 'nasdaq', ?, 5, 10, 'settled', '2026-10-09', '2026-10-12')").run(plan.symbol);
-    expect(ctx.upsertDcaPlan({ ...plan, id: saved.id, startDate: '2026-10-12', account: 'jd' }, { importPastPending: false }).ok).toBe(true);
-    expect(ctx.listPositions().map((p) => p.account)).toEqual(['jd', 'alipay']);
+    const other = ctx.upsertDcaPlan({ ...plan, startDate: '2026-10-12', account: 'jd' });
+    expect(other.ok).toBe(true);
+    expect(ctx.listPositions()).toMatchObject([
+      { account: 'alipay', shares: 10, dcaPlanId: saved.id },
+      { account: 'alipay', shares: 5, dcaPlanId: null },
+    ]);
   });
-  it('再次保存可修复计划与旧记录账户不一致，保留其他计划的记录', async () => {
+  it('再次保存保留已有记录的原账户及其他计划记录', async () => {
     const ctx = await setup();
     vi.setSystemTime(new Date('2026-10-12T04:00:00Z'));
     const saved = ctx.upsertDcaPlan({ ...plan, startDate: '2026-10-12', account: 'jd' }, { importPastPending: true });
@@ -143,7 +147,7 @@ describe('按期自动记账', () => {
     ctx.db.prepare("UPDATE positions SET account='alipay' WHERE dca_plan_id=?").run(saved.id);
     expect(ctx.upsertDcaPlan({ ...plan, id: saved.id, startDate: '2026-10-12', account: 'jd' }, { importPastPending: false }).ok).toBe(true);
     expect(ctx.listPositions().map((p) => ({ planId: p.dcaPlanId, account: p.account }))).toEqual([
-      { planId: saved.id, account: 'jd' }, { planId: other.id, account: 'alipay' },
+      { planId: saved.id, account: 'alipay' }, { planId: other.id, account: 'alipay' },
     ]);
   });
   it('创建当天记账，补齐停机期间且重复同步不重复；暂停期间不补记', async () => {
