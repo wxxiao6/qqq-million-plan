@@ -69,7 +69,7 @@ export function OverviewDashboard({ data, today, plans, managers }: {
     <section aria-label="投资资产与收益" className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_12px_36px_rgba(70,52,36,.055)]">
       <div className="bg-foreground px-6 py-6 text-primary-foreground sm:px-8 sm:py-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
-          <div><p className="text-xs font-medium tracking-[.12em] text-primary-foreground/60">我的投资 · {dateLabel}</p><p className="mt-3 text-sm text-primary-foreground/70">持仓市值</p></div>
+          <div><p className="text-xs font-medium tracking-[.12em] text-primary-foreground/60">我的投资 · {dateLabel}</p><p className="mt-3 text-sm text-primary-foreground/70">{data.holdings.unvaluedCount > 0 ? "已估值持仓市值" : "持仓市值"}</p></div>
           <button type="button" onClick={() => setOverviewVisibility(!showNumbers)} aria-pressed={showNumbers}
             aria-label={showNumbers ? "隐藏总览金额" : "显示总览金额"}
             className="inline-flex min-h-11 items-center gap-2 rounded-full px-3 text-xs text-primary-foreground/75 outline-none hover:bg-primary-foreground/10 focus-visible:ring-2 focus-visible:ring-primary-foreground/70">
@@ -80,15 +80,15 @@ export function OverviewDashboard({ data, today, plans, managers }: {
           {hasHoldings ? <PrivateMoney value={data.marketValue} visible={showNumbers} className="font-display text-primary-foreground"/> : <span aria-label="尚未录入持仓" className="text-4xl text-primary-foreground/75">尚未录入</span>}
         </div>
         <div className="mt-7 grid gap-5 border-t border-primary-foreground/15 pt-5 sm:grid-cols-3">
-          <div><p className="text-xs text-primary-foreground/60">持仓收益</p><p className="mt-1 text-xl font-semibold">{hasHoldings ? <PrivateMoney value={data.holdings.holdingPnl} visible={showNumbers} signed className="text-primary-foreground"/> : "—"}</p></div>
+          <div><p className="text-xs text-primary-foreground/60">{data.holdings.unvaluedCount > 0 ? "已估值部分收益" : "持仓收益"}</p><p className="mt-1 text-xl font-semibold">{hasHoldings ? <PrivateMoney value={data.holdings.holdingPnl} visible={showNumbers} signed className="text-primary-foreground"/> : "—"}</p></div>
           <div><p className="text-xs text-primary-foreground/60">{data.holdings.incomeDate ? `${data.holdings.incomeDate} 收益` : "最近一日收益"}</p><p className="mt-1 text-xl font-semibold">{hasHoldings ? <PrivateMoney value={data.holdings.today} visible={showNumbers} signed className="text-primary-foreground"/> : "—"}</p></div>
           <div><p className="text-xs text-primary-foreground/60">已确认持仓成本</p><p className="mt-1 text-xl font-semibold">{hasHoldings ? <PrivateMoney value={data.holdings.cost} visible={showNumbers} className="text-primary-foreground"/> : "—"}</p></div>
         </div>
-        <p className="mt-5 text-xs text-primary-foreground/60">{hasHoldings ? `${data.holdings.fundCount} 只基金 · ${data.holdings.settledCount} 笔已确认 · ${data.holdings.pendingCount} 笔待确认` : "尚未录入持仓；定投记录仍可单独查看"}
-          {data.holdings.unvaluedCount > 0 ? ` · ${data.holdings.unvaluedCount} 笔缺少净值，未计入市值` : ""}</p>
+        <p className="mt-5 text-xs text-primary-foreground/60">{hasHoldings ? <>{data.holdings.fundCount} 只基金 · {data.holdings.settledCount} 笔已确认 · {data.holdings.pendingCount} 笔待确认{data.holdings.pendingCount > 0 ? <> · 待确认资金 <PrivateMoney value={data.holdings.pendingCash} visible={showNumbers} className="text-primary-foreground"/></> : null}</> : "尚未录入持仓；定投记录仍可单独查看"}
+          {data.holdings.unvaluedCount > 0 ? ` · ${data.holdings.unvaluedCount} 笔缺少有效净值，未计入市值和收益` : ""}</p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 text-xs text-muted-foreground sm:px-8">
-        <span>包含纳指及其他已录入基金；待确认资金单独标示，不当作已确认持仓。</span>
+        <span>只统计已确认份额的市值与收益；待确认申购资金单独显示，不计入持仓市值。</span>
         <Link href="/holdings/manage" className="inline-flex items-center gap-1 font-medium text-copper">查看持仓详情 <ArrowUpRight className="size-3.5"/></Link>
       </div>
     </section>

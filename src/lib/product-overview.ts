@@ -1,5 +1,5 @@
 import { sumMoney } from "./decimal";
-import { groupNasdaqHoldings, marketValueIncludingPending, summarizeNasdaqHoldings } from "./holdings-dashboard";
+import { groupNasdaqHoldings, summarizeNasdaqHoldings } from "./holdings-dashboard";
 import { summarizeDcaAmounts } from "./dca-dashboard";
 import { advanceDebitDate } from "./dca";
 import type { DcaFeeDetail } from "@/server/dca";
@@ -43,7 +43,7 @@ export function buildProductOverview(input: {
     ? managers[plan.symbol] ?? "基金公司直销" : plan.account).filter((account): account is string => Boolean(account)));
   return {
     holdings,
-    marketValue: marketValueIncludingPending(holdings.marketValue, holdings.pendingCash),
+    marketValue: holdings.marketValue,
     schedule,
     nextSevenDays: sumMoney(upcoming),
     planCount: plans.length,

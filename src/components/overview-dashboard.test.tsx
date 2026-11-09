@@ -45,4 +45,26 @@ describe("总览隐私", () => {
     expect(html.match(/金额已隐藏/g)).toHaveLength(3);
     expect(html).toContain("尚未录入持仓；定投记录仍可单独查看");
   });
+
+  it("只有待确认申购时区分持仓市值和在途扣款", () => {
+    const pendingOnly = {
+      ...data,
+      holdings: { ...data.holdings, fundCount: 1, settledCount: 0, pendingCount: 1, cost: 0, marketValue: null, holdingPnl: null, pendingCash: 40 },
+      marketValue: null,
+      planCount: 0,
+      activeCount: 0,
+    } as ProductOverview;
+    const html = renderToStaticMarkup(<OverviewDashboard data={pendingOnly} today="2026-11-06" plans={[]} managers={{}}/>);
+    expect(html).toContain("待确认资金");
+    expect(html).toContain("不计入持仓市值");
+    expect(html).not.toContain("¥40.00");
+  });
+
+  it("净值覆盖不全时将市值和收益都标为部分估值", () => {
+    const partial = { ...data, holdings: { ...data.holdings, unvaluedCount: 2 } } as ProductOverview;
+    const html = renderToStaticMarkup(<OverviewDashboard data={partial} today="2026-11-06" plans={[]} managers={{}}/>);
+    expect(html).toContain("已估值持仓市值");
+    expect(html).toContain("已估值部分收益");
+    expect(html).toContain("2 笔缺少有效净值，未计入市值和收益");
+  });
 });

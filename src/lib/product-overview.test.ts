@@ -23,14 +23,24 @@ const plan: DcaPlanView = {
 };
 
 describe("跨平台产品总览", () => {
-  it("复用持仓收益口径并把待确认资金单列加入资产", () => {
+  it("复用持仓收益口径并将待确认资金排除在持仓市值之外", () => {
     const result = buildProductOverview({
       positions: [position("settled", 1), position("pending", 2)], names: { "016452": "南方纳指" },
       qdiiFunds: { "016452": true }, fundCategories: { "016452": "nasdaq" }, managers: {},
       plans: [plan], records: [], today: "2026-11-06",
     });
-    expect(result.marketValue).toBe(160);
+    expect(result.marketValue).toBe(120);
     expect(result.holdings).toMatchObject({ holdingPnl: 20, today: 2, cost: 100, pendingCash: 40, unvaluedCount: 0 });
+  });
+
+  it("只有待确认申购时不把扣款显示成持仓市值", () => {
+    const result = buildProductOverview({
+      positions: [position("pending", 2)], names: { "016452": "南方纳指" },
+      qdiiFunds: { "016452": true }, fundCategories: { "016452": "nasdaq" }, managers: {},
+      plans: [], records: [], today: "2026-11-06",
+    });
+    expect(result.marketValue).toBeNull();
+    expect(result.holdings).toMatchObject({ marketValue: null, pendingCash: 40, pendingCount: 1 });
   });
 
   it("用定投账本计算本月和未来七天安排，不把新增计划计入已实现收益", () => {
