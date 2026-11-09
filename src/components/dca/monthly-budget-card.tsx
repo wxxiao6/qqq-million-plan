@@ -48,11 +48,11 @@ export function MonthlyBudgetCard({ summary }: { summary: DcaBudgetSummary }) {
     <dl className="mt-5 grid gap-3 border-t border-border pt-4 sm:grid-cols-4">
       <BudgetMetric label="已确认扣款" value={summary.confirmed} detail="本月已确认份额，含手续费" />
       <BudgetMetric label="待确认扣款" value={summary.pending} detail="本月仍待核对" />
-      <BudgetMetric label="未来计划" value={summary.planned} detail="今日起尚未记账期次" />
+      <BudgetMetric label="未来计划" value={summary.planned} detail="今日及之后当前计划的估算金额" />
       <div><dt className="text-xs text-muted-foreground">预算剩余</dt><dd className={`mt-1 font-semibold ${summary.remaining != null && summary.remaining < 0 ? "text-loss" : ""}`}>{summary.remaining == null ? "设置预算后显示" : <Money value={summary.remaining} signed />}</dd><p className="mt-1 text-xs text-muted-foreground">{summary.overBy > 0 ? `预计超出 ${formatMoney(summary.overBy)}` : summary.remaining != null ? "按当前计划估算" : "预算未设置"}</p></div>
     </dl>
     {summary.budget != null ? <div className="mt-4 h-2 overflow-hidden rounded-full bg-muted" role="progressbar" aria-label="月预算预计占用" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.min(100, Math.max(0, usage ?? 0))}><div className={`h-full rounded-full transition-[width] ${summary.overBy > 0 ? "bg-loss" : "bg-copper"}`} style={{ width: `${Math.min(100, Math.max(0, usage ?? 0))}%` }} /></div> : null}
-    <p className="mt-3 text-xs leading-relaxed text-muted-foreground">预算按日历月统计；预计占用 = 已确认扣款 + 待确认扣款 + 今日及之后尚未记账的当前计划。超过预算只提示，不限制计划。平台执行日期可能因节假日变化。</p>
+    <p className="mt-3 text-xs leading-relaxed text-muted-foreground">预算按日历月统计；预计占用 = 已确认扣款 + 待确认扣款 + 今日及之后当前计划估算。计划估算不代表实际扣款，也不需要逐日手动确认；可在投资记录中批量核对平台流水。超过预算只提示，不限制计划。</p>
   </section>;
 }
 

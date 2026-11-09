@@ -36,7 +36,7 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
   const { board, records, managers } = data;
   const monthlyBudget = await readDcaMonthlyBudget(user.id);
   return <>
-    <PageHeader title="定投管理" lead="按计划自动生成记账记录，实际扣款以购买渠道为准。"
+    <PageHeader title="定投管理" lead="系统按计划生成投入估算；实际扣款以购买平台流水为准，可批量核对。"
       aside={<DcaPlanForm candidates={board.candidates} emptyUniverse={board.emptyUniverse} managers={managers} existingPlans={board.plans} defaultChannelKind={initialChannel} defaultAccount={initialChannel === "agency" ? initialAccount ?? undefined : undefined} defaultSymbol={initialSymbol ?? undefined} triggerLabel="新增定投" prominent />} />
     <DcaDashboard key={`${requestedRecordId ?? "overview"}:${initialSymbol ?? "all"}:${initialChannel ?? "all"}:${initialAccount ?? "all"}:${initialDetail ?? "all"}:${initialStatus}`} requestedRecordId={requestedRecordId} initialSymbol={initialSymbol} initialChannel={initialChannel} initialAccount={initialAccount} initialDetail={initialDetail} initialStatus={initialStatus} monthlyBudget={monthlyBudget} plans={board.plans} candidates={board.candidates} emptyUniverse={board.emptyUniverse} records={records} managers={managers} syncErrors={[]} today={todayISO()} />
   </>;
