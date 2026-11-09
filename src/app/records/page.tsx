@@ -21,7 +21,7 @@ export default async function RecordsPage() {
   if (process.env.CLOUDFLARE_RUNTIME === "1") {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     const db = (getCloudflareContext().env as unknown as { DB: ReconcileD1 & ReadD1 }).DB;
-    data = await readHoldingsManagementD1(db, user.id);
+    data = await readHoldingsManagementD1(db, user.id, false);
     importBatches = await listDcaImportBatchesD1(db, user.id);
   } else {
     const positions = listPositionDetails(user.id).filter((position) => position.exposure === "nasdaq" || position.exposure === "fund");

@@ -41,6 +41,7 @@ describe("投资记录路由", () => {
     state.readD1.mockResolvedValue({ positions: [{ id: 2 }], names: {}, pendingNames: {}, managers: {} });
     expect(renderToStaticMarkup(await RecordsPage())).toContain("读取到 1 条记录");
     expect(state.readD1).toHaveBeenCalledOnce();
+    expect(state.readD1).toHaveBeenCalledWith(expect.any(Object), "owner", false);
     expect(state.importBatchesD1).toHaveBeenCalledOnce();
     expect(state.getDb).not.toHaveBeenCalled();
   });
