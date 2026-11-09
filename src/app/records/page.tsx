@@ -5,6 +5,9 @@ import { ACCOUNT_LABELS, PLATFORM_ORDER } from "@/components/labels";
 import { PageHeader } from "@/components/region";
 import { PendingSubscriptionForm } from "@/components/holdings/pending-forms";
 import { RecordsSummary, RecordsTable } from "@/components/records/records-table";
+import { ReconciliationDialog } from "@/components/records/reconciliation-dialog";
+import { formatBeijingDateTime } from "@/lib/format";
+import { readRecentReconciliations } from "@/server/records/reconciliation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { loginHref } from "@/lib/auth-navigation";
@@ -21,7 +24,11 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
   const user = await getCurrentUser();
   if (!user) redirect(loginHref(recordsHref(filters)));
 
-  const { rows, totals, names, managers, plans } = await readInvestmentRecords(user.id, filters, await investmentRecordsD1());
+  const db = await investmentRecordsD1();
+  const [{ rows, totals, names, managers, plans }, batches] = await Promise.all([
+    readInvestmentRecords(user.id, filters, db),
+    readRecentReconciliations(user.id, db),
+  ]);
   const pageCount = Math.max(1, Math.ceil(totals.count / RECORDS_PAGE_SIZE));
   if (filters.page > pageCount) redirect(recordsHref({ ...filters, page: pageCount }));
 
@@ -33,12 +40,14 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
             <Download aria-hidden="true" />导出筛选结果
           </a>
         </Button> : <Button type="button" variant="outline" size="sm" disabled><Download aria-hidden="true" />导出筛选结果</Button>}
+        <ReconciliationDialog />
         <PendingSubscriptionForm names={names} plans={plans} managers={managers} triggerLabel="记录实际申购"
           initialAccount={filters.account || undefined} initialSymbol={filters.fund} />
       </div>}
     />
     <form action="/records" method="get" key={recordsHref({ ...filters, page: 1 })}
       className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card px-4 py-4" aria-label="投资记录筛选">
+      {filters.batch && <input type="hidden" name="batch" value={filters.batch} />}
       <label className="grid min-w-28 gap-1.5 text-xs text-muted-foreground">购买平台
         <select name="account" defaultValue={filters.account} className={selectClass}>
           <option value="">全部平台</option>
@@ -60,9 +69,19 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
       <Button type="submit" className="h-10">筛选</Button>
       <Button asChild variant="ghost" className="h-10"><Link href="/records">清空筛选</Link></Button>
     </form>
+    {filters.batch && <p className="text-sm text-muted-foreground">当前仅查看本批已更新的记录。<Link className="ml-2 text-copper underline" href={recordsHref({ ...filters, batch: undefined, page: 1 })}>清除批次筛选</Link></p>}
     <RecordsSummary totals={totals} />
     <p className="text-xs leading-relaxed text-muted-foreground">系统估算来自定投计划或成交净值。实际扣款以购买平台记录为准，份额待确认时可以单笔处理。</p>
     <RecordsTable rows={rows} />
+    {batches.length > 0 && <section className="space-y-2 rounded-xl border border-border bg-card p-4" aria-label="最近核对批次">
+      <h2 className="text-sm font-medium">最近核对批次</h2>
+      <ul className="divide-y divide-border/70">
+        {batches.map((batch) => <li key={batch.id} className="flex flex-wrap items-center justify-between gap-2 py-2 text-xs text-muted-foreground">
+          <span>{formatBeijingDateTime(batch.createdAt) ?? batch.createdAt} · 更新 {batch.matched} / {batch.total} 行 · 重复 {batch.duplicate} · 冲突 {batch.conflict} · 未匹配 {batch.unmatched} · 无效 {batch.invalid}</span>
+          <Link href={`/records?batch=${batch.id}`} className="text-copper hover:underline">查看本批记录</Link>
+        </li>)}
+      </ul>
+    </section>}
     {pageCount > 1 && <nav aria-label="投资记录分页" className="flex items-center justify-end gap-2 text-sm">
       <span className="mr-2 text-muted-foreground">第 {filters.page} / {pageCount} 页</span>
       {filters.page > 1 && <Button variant="outline" size="sm" asChild>

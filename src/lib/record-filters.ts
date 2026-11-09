@@ -16,6 +16,7 @@ export type RecordFilters = {
   fund: string;
   status: RecordState | "";
   page: number;
+  batch?: string;
 };
 
 export type RecordSearch = Record<string, string | string[] | undefined>;
@@ -25,6 +26,7 @@ export const recordQueryRules = {
   month: (value: string) => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value),
   fund: (value: string) => /^[\p{L}\p{N} ()（）.·—-]{1,60}$/u.test(value) && value.trim().length > 0,
   status: (value: string) => RECORD_STATES.includes(value as RecordState),
+  batch: (value: string) => /^[0-9a-f]{64}$/.test(value),
   page: (value: string) => /^[1-9]\d{0,4}$/.test(value),
 };
 
@@ -39,6 +41,7 @@ export function parseRecordFilters(search: RecordSearch): RecordFilters {
     fund: valueFor("fund"),
     status: valueFor("status") as RecordFilters["status"],
     page: Number(valueFor("page")) || 1,
+    ...(valueFor("batch") && { batch: valueFor("batch") }),
   };
 }
 
@@ -51,8 +54,9 @@ export function parseRecordQuery(query: URLSearchParams): RecordFilters {
 
 export function recordsHref(filters: RecordFilters, path = "/records") {
   const params = new URLSearchParams();
-  for (const key of ["account", "month", "fund", "status"] as const) {
-    if (filters[key]) params.set(key, filters[key]);
+  for (const key of ["account", "month", "fund", "status", "batch"] as const) {
+    const value = filters[key];
+    if (value) params.set(key, value);
   }
   if (path === "/records" && filters.page > 1) params.set("page", String(filters.page));
   const query = params.toString();
