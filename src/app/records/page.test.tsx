@@ -7,7 +7,7 @@ vi.mock("@/server/auth/context", () => ({ getCurrentUser: vi.fn(async () => stat
 vi.mock("@/server/db", () => ({ getDb: state.getDb }));
 vi.mock("@/server/funds/personal", () => ({ HOLDING_FUNDS_SQL: "funds" }));
 vi.mock("@/server/ledger", () => ({ listPositionDetails: () => state.positions, listNasdaqHoldingManagers: () => ({}) }));
-vi.mock("@/server/holdings/read-d1", () => ({ readHoldingsManagementD1: state.readD1 }));
+vi.mock("@/server/holdings/read-d1", () => ({ readInvestmentRecordsD1: state.readD1 }));
 vi.mock("@/server/ledger/import-batches", () => ({ listDcaImportBatches: () => [], listDcaImportBatchesD1: state.importBatchesD1 }));
 vi.mock("@/components/investment-records", () => ({ InvestmentRecords: ({ positions }: { positions: unknown[] }) => <div>读取到 {positions.length} 条记录</div> }));
 vi.mock("@/components/region", () => ({ PageHeader: ({ title }: { title: string }) => <h1>{title}</h1> }));
@@ -41,7 +41,7 @@ describe("投资记录路由", () => {
     state.readD1.mockResolvedValue({ positions: [{ id: 2 }], names: {}, pendingNames: {}, managers: {} });
     expect(renderToStaticMarkup(await RecordsPage())).toContain("读取到 1 条记录");
     expect(state.readD1).toHaveBeenCalledOnce();
-    expect(state.readD1).toHaveBeenCalledWith(expect.any(Object), "owner", false);
+    expect(state.readD1).toHaveBeenCalledWith(expect.any(Object), "owner");
     expect(state.importBatchesD1).toHaveBeenCalledOnce();
     expect(state.getDb).not.toHaveBeenCalled();
   });

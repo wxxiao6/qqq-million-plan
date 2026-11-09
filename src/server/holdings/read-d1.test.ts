@@ -9,11 +9,12 @@ import type { ReadD1 } from "../dca/read-d1";
 const tmp = mkdtempSync(path.join(os.tmpdir(), "holdings-read-d1-"));
 vi.stubEnv("P0_TEST_DB", path.join(tmp, "ledger.sqlite"));
 
-function binding(db: Database.Database): ReconcileD1 & ReadD1 {
+function binding(db: Database.Database, capturedBatches?: string[][]): ReconcileD1 & ReadD1 {
   return {
     prepare(sql) { return { sql, values: [], bind(...values: (string | number | null)[]) { return { sql, values } as never; } }; },
     async batch(statements) { return db.transaction(() => statements.map((item) => {
       const { sql, values } = item as unknown as { sql: string; values: (string | number | null)[] };
+      capturedBatches?.[capturedBatches.length - 1]?.push(sql);
       const stmt = db.prepare(sql);
       return { results: stmt.reader ? stmt.all(...values) : (stmt.run(...values), []) };
     }))(); },
@@ -28,7 +29,7 @@ describe("D1 holdings page read", () => {
       const { getDb } = await import("../db");
       const ledger = await import("../ledger");
       const { listDcaPlans, listDcaExecutionHistory } = await import("../dca");
-      const { readHoldingsManagementD1 } = await import("./read-d1");
+      const { readHoldingsManagementD1, readInvestmentRecordsD1 } = await import("./read-d1");
       const db = getDb();
       for (const id of ["owner", "other-user"]) db.prepare("INSERT OR IGNORE INTO users(id,email,password_hash,role,created_at) VALUES(?,?,?,'member','2026-10-01')").run(id, `${id}@example.com`, "test");
       db.prepare(`INSERT INTO funds(code,name,manager,fund_type,currency,venue,is_nasdaq,source_url,updated_at) VALUES
@@ -66,6 +67,15 @@ describe("D1 holdings page read", () => {
       expect(result.performanceHistory).toEqual(performanceHistory);
       expect(result.performanceHistory.some((row) => row.symbol === "999991")).toBe(false);
       expect(result.positions.some((position) => position.symbol === "999991")).toBe(false);
+      const recordsBatches: string[][] = [[]];
+      const records = await readInvestmentRecordsD1(binding(cloud, recordsBatches), "owner");
+      expect(records.positions).toEqual(result.positions);
+      expect(records.names).toEqual(result.names);
+      expect(records.pendingNames).toEqual(result.pendingNames);
+      expect(records.managers).toEqual(result.managers);
+      expect(recordsBatches).toHaveLength(1);
+      expect(recordsBatches[0]).toHaveLength(6);
+      expect(recordsBatches[0]).not.toContain(ledger.HOLDINGS_PERFORMANCE_HISTORY_SQL);
       cloud.close();
     } finally { vi.useRealTimers(); }
   });
