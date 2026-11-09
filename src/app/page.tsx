@@ -17,7 +17,7 @@ export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   if (!await getCurrentUser()) redirect(loginHref("/"));
-  const { today, portfolio, dca, platforms, empty } = await loadInvestmentOverview();
+  const { today, portfolio, dca, platforms, empty, quotaImpacts } = await loadInvestmentOverview();
   return <>
     <PageHeader title="每一笔投入，都在向前" lead="在一处看清各购买平台的持仓收益和定投节奏。"
       meta={<>北京时间 <time dateTime={today}>{today}</time></>}
@@ -31,7 +31,7 @@ export default async function HomePage() {
         <OverviewRhythm dca={dca} />
       </div>
       {empty ? <OverviewStart /> : <OverviewPlatforms platforms={platforms} />}
-      <OverviewAttention portfolio={portfolio} />
+      <OverviewAttention portfolio={portfolio} quotaImpacts={quotaImpacts} />
     </div>
   </>;
 }

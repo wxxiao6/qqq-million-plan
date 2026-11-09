@@ -4,6 +4,8 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { Check, ChevronDown, Loader2, Search } from "lucide-react";
+import { useDcaQuotaContext } from "@/components/quota/dca-quota-context";
+import { QuotaImpactDetails, QuotaInsufficient, QuotaRuleBasis } from "@/components/quota/quota-impact-details";
 import { FormError } from "@/components/form-error";
 import {
   channelLabel,
@@ -54,6 +56,7 @@ import {
   type DcaShareCandidate,
 } from "@/lib/dca";
 import { dcaTermsOn, nextDcaScheduleInstallment, pendingDcaRevision, revisedDcaTerms } from "@/lib/dca-schedule";
+import { quotaEditAssessment } from "@/lib/quota-impact";
 import { beijingTodayISO, isISODate, shiftISO, todayISO } from "@/lib/format";
 import { previewDcaCreation, validateDcaCreation, type DcaCreationMode } from "@/lib/dca-creation";
 import type { DcaAddPrefill } from "@/lib/dca-navigation";
@@ -230,6 +233,8 @@ export function DcaPlanForm({
       monthDay: frequency === "monthly" ? Number(monthDay) : null, startDate, cutoffPeriod,
       feeKind: editFee.feeKind, feeValue: editFee.feeValue, note }, effectiveOn) : null;
   const firstAdjusted = revision ? nextDcaScheduleInstallment({ base: revision, revisions: [] }, effectiveOn) : null;
+  const quotaContext = useDcaQuotaContext();
+  const quotaAssessment = open && initial && quotaContext ? quotaEditAssessment(quotaContext, initial, firstAdjusted, effectiveOn) : null;
   const previewKey = JSON.stringify([share, channelKind, account, frequency, weekday, monthDay, startDate, amount, cutoffPeriod, feeKind, feeValue, today]);
   const previewConfirmed = confirmedPreview === previewKey;
   const creationError = initial ? null : validateDcaCreation({ frequency, startDate, weekday: Number(weekday), monthDay: Number(monthDay), amount: Number(amount), creationMode, confirmedBackfill: preview.ok ? { count: preview.count, total: preview.total, through: today } : undefined }, today);
@@ -410,7 +415,7 @@ export function DcaPlanForm({
                 </div>}
               </div>
               </>}
-              {selected ? <p className="text-xs text-muted-foreground">{cellStatus === "paused" ? "暂停申购" : cellStatus === "open" ? "开放申购，限额待核实" : selectedLimit != null ? `参考日限额 ¥${selectedLimit}` : "额度待核实"}{warningText ? ` · ${warningText}` : ""}</p> : !initial ? <p className="text-xs text-muted-foreground">可从当前渠道支持的基金中选择。</p> : null}
+              {!initial && selected ? <p className="text-xs text-muted-foreground">{cellStatus === "paused" ? "暂停申购" : cellStatus === "open" ? "开放申购，限额待核实" : selectedLimit != null ? `参考日限额 ¥${selectedLimit}` : "额度待核实"}{warningText ? ` · ${warningText}` : ""}</p> : !initial ? <p className="text-xs text-muted-foreground">可从当前渠道支持的基金中选择。</p> : null}
               {duplicate ? <p role="status" className="rounded-lg bg-copper/5 p-3 text-xs leading-relaxed text-copper">这个平台已有该基金的{duplicate.status === "paused" ? "暂停" : "进行中"}计划，请取消后编辑或恢复原计划。</p> : null}
             </section>
             <section className="space-y-3" aria-labelledby={`dca-schedule-heading-${formId}`}>
@@ -433,6 +438,12 @@ export function DcaPlanForm({
                   <p className="mt-1 text-muted-foreground">生效日前的期次沿用原计划，已记账流水保留。{initial.status === "paused" ? "暂停期间不会自动记账。" : ""}</p>
                   {scheduled ? <p className="mt-1 text-copper">保存将替换 {scheduled.effectiveOn} 生效的待调整设置。</p> : null}
                 </div>
+                {quotaAssessment ? <div className="space-y-1.5 rounded-xl border border-border p-3" aria-live="polite">
+                  <p className="text-xs font-semibold">下一期额度检查</p>
+                  {quotaAssessment.impact ? <QuotaImpactDetails impact={quotaAssessment.impact} /> :
+                    quotaAssessment.rule && quotaAssessment.rule.limit != null ? <QuotaRuleBasis rule={quotaAssessment.rule} /> :
+                    <QuotaInsufficient assessment={quotaAssessment} />}
+                </div> : null}
                 {scheduled ? (cancelingRevision ? <div role="group" aria-label="确认撤销调整" className="flex items-center gap-2 text-xs"><p className="mr-auto">撤销这条待生效调整？</p><Button type="button" variant="outline" size="sm" onClick={() => setCancelingRevision(false)}>保留</Button><Button type="button" variant="destructive" size="sm" onClick={cancelRevision}>确认撤销</Button></div>
                   : <QuietButton onClick={() => setCancelingRevision(true)}>撤销待生效调整</QuietButton>) : null}
               </> : <>

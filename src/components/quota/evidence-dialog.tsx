@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, type ReactNode } from "react";
 import { noticePreviewUrl } from "@/lib/fund-notice-source";
 import {
   Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger,
@@ -11,7 +11,8 @@ type EvidenceDialogProps = {
   kind: "sales" | "notice";
   fundName: string;
   code: string;
-  sourceUrl: string;
+  sourceUrl: string | null;
+  children?: ReactNode;
   sellers?: Array<{ name: string; sourceUrl: string | null }>;
   quota?: { effectiveOn?: string | null; checkedAt?: string | null; scope: string };
 };
@@ -21,14 +22,14 @@ function NoticePages({ url }: { url: string }) {
     className="min-h-0 w-full flex-1 rounded-md border border-border bg-white" />;
 }
 
-export function EvidenceDialog({ kind, fundName, code, sourceUrl, sellers = [], quota }: EvidenceDialogProps) {
+export function EvidenceDialog({ kind, fundName, code, sourceUrl, sellers = [], quota, children }: EvidenceDialogProps) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
-  const previewUrl = kind === "notice" ? noticePreviewUrl(sourceUrl) : null;
+  const previewUrl = kind === "notice" && sourceUrl ? noticePreviewUrl(sourceUrl) : null;
   const label = kind === "sales" ? "销售机构依据" : previewUrl ? "公告依据" : "额度依据";
   const sourceUrls = kind === "sales"
     ? [...new Set(sellers.map((seller) => seller.sourceUrl).filter((url): url is string => Boolean(url)))]
-    : [sourceUrl];
+    : [];
 
   return <Dialog open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); setCopied(false); }}>
     <DialogTrigger asChild>
@@ -46,6 +47,7 @@ export function EvidenceDialog({ kind, fundName, code, sourceUrl, sellers = [], 
         <div><dt className="inline text-muted-foreground">生效日 </dt><dd className="inline">{quota.effectiveOn ?? "待核实"}</dd></div>
         <div><dt className="inline text-muted-foreground">采集时间 </dt><dd className="inline">{quota.checkedAt ? `${quota.checkedAt}（北京时间）` : "待核实"}</dd></div>
       </dl> : null}
+      {children ? <div className="max-h-[30vh] overflow-y-auto">{children}</div> : null}
       {kind === "sales" ? <div className="min-h-0 flex-1 space-y-3 overflow-y-auto text-sm">
         <p>已核验代销机构：{sellers.length} 家</p>
         <ul className="grid gap-2 sm:grid-cols-2">
@@ -66,11 +68,11 @@ export function EvidenceDialog({ kind, fundName, code, sourceUrl, sellers = [], 
             setCopied(false);
           }
         }}>{copied ? "已复制" : "复制地址"}</Button>
-      </div> : <div className="flex flex-wrap justify-end gap-4 border-t border-border pt-3 text-xs">
+      </div> : sourceUrl ? <div className="flex flex-wrap justify-end gap-4 border-t border-border pt-3 text-xs">
         <a href={sourceUrl} target="_blank" rel="noreferrer" className="underline hover:text-foreground">打开原始来源</a>
         {previewUrl ? <a href={previewUrl} download={`notice-${code}.pdf`}
           className="underline hover:text-foreground">下载 PDF 原文</a> : null}
-      </div>}
+      </div> : null}
     </DialogContent>
   </Dialog>;
 }

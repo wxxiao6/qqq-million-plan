@@ -1,11 +1,15 @@
 import { beijingTodayISO } from "@/lib/format";
+import { assessQuotaImpacts, nextQuotaInstallments } from "@/lib/quota-impact";
+import { listNasdaqFundsForRuntime } from "@/server/funds/catalog-runtime";
+import { fundDatabase } from "@/server/funds/database";
+import { readQuotaImpactRules } from "@/server/funds/quota-impact";
 import { listDcaExecutionHistory, listDcaPlans } from "@/server/dca";
 import { readDcaDashboardD1, type ReadD1 } from "@/server/dca/read-d1";
 import { loadFundHoldings } from "@/server/holdings/read";
 import { listNasdaqHoldingManagers } from "@/server/ledger";
 import { buildInvestmentOverview } from "./model";
 
-async function loadOverviewDca() {
+export async function loadOverviewDca() {
   if (process.env.CLOUDFLARE_RUNTIME === "1") {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
     const { board, records, managers } = await readDcaDashboardD1((getCloudflareContext().env as unknown as { DB: ReadD1 }).DB);
@@ -17,5 +21,12 @@ async function loadOverviewDca() {
 /** Read the owner's dashboard inputs without running settlement or reconciliation. */
 export async function loadInvestmentOverview(today = beijingTodayISO()) {
   const [holdings, { plans, records, managers }] = await Promise.all([loadFundHoldings(), loadOverviewDca()]);
-  return buildInvestmentOverview(holdings, plans, records, managers, today);
+  const installments = nextQuotaInstallments(plans, records, today);
+  let quotaImpacts: ReturnType<typeof assessQuotaImpacts>["impacts"] = [];
+  if (installments.length) {
+    const [database, funds] = await Promise.all([fundDatabase(), listNasdaqFundsForRuntime()]);
+    const rules = await readQuotaImpactRules(database, funds, today);
+    quotaImpacts = assessQuotaImpacts({ today, rules, installments }).impacts;
+  }
+  return { ...buildInvestmentOverview(holdings, plans, records, managers, today), quotaImpacts };
 }
