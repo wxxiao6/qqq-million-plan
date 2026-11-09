@@ -2,7 +2,9 @@ import { describe, expect, it } from "vitest";
 import { INVESTMENT_NAV, loginHref, resolveLoginDestination } from "./auth-navigation";
 
 describe("login navigation", () => {
-  it("preserves each available desktop destination and the old holdings link", () => {
+  it("preserves the five desktop destinations in navigation order and the old holdings link", () => {
+    expect(INVESTMENT_NAV.map(({ href }) => href)).toEqual(["/", "/holdings", "/dca", "/quota", "/records"]);
+    expect(loginHref("/")).toBe("/login?next=%2F");
     for (const item of INVESTMENT_NAV) expect(resolveLoginDestination(item.href)).toEqual(item);
     expect(loginHref("/holdings/manage")).toBe("/login?next=%2Fholdings%2Fmanage");
   });

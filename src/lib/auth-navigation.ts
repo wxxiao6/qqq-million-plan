@@ -11,6 +11,7 @@ const isRecordId: Filter = (value) => /^\d+$/.test(value) && Number.isSafeIntege
 const holdingsFilters = { fund: (value: string) => /^\d{6}$/.test(value), account: recordQueryRules.account };
 
 const DESTINATIONS: Record<string, Destination> = {
+  "/": { label: "总览" },
   "/holdings": { label: "收益与持仓", filters: holdingsFilters },
   "/holdings/manage": { label: "收益与持仓", filters: holdingsFilters },
   "/dca": {
@@ -40,7 +41,7 @@ const DESTINATIONS: Record<string, Destination> = {
   },
 };
 // Only add entries after their destination is implemented.
-export const INVESTMENT_NAV = ["/holdings", "/dca", "/quota", "/records"].map((href) => ({
+export const INVESTMENT_NAV = ["/", "/holdings", "/dca", "/quota", "/records"].map((href) => ({
   href,
   label: DESTINATIONS[href].label,
 }));

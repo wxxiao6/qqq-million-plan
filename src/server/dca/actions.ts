@@ -21,6 +21,7 @@ import {
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 function touch() {
+  revalidatePath("/");
   revalidatePath("/dca");
   revalidatePath("/records");
   revalidatePath("/holdings");
