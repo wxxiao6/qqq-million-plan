@@ -76,6 +76,9 @@ describe("D1 holdings page read", () => {
       expect(recordsBatches).toHaveLength(1);
       expect(recordsBatches[0]).toHaveLength(6);
       expect(recordsBatches[0]).not.toContain(ledger.HOLDINGS_PERFORMANCE_HISTORY_SQL);
+      const navReads = recordsBatches[0].filter((sql) => sql.includes("FROM nav_snapshots n"));
+      expect(navReads).toHaveLength(2);
+      expect(navReads.every((sql) => sql.includes("FROM positions WHERE user_id=? AND exposure IN ('nasdaq','fund')"))).toBe(true);
       cloud.close();
     } finally { vi.useRealTimers(); }
   });
