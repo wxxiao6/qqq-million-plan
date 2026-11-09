@@ -50,9 +50,22 @@ export function OverviewDashboard({ data, today, plans, managers }: {
   managers: Record<string, string>;
 }) {
   const showNumbers = useOverviewVisibility();
+  const hasLedgerData = data.planCount > 0 || data.holdings.fundCount > 0 || data.holdings.pendingCount > 0;
+  const hasHoldings = data.holdings.fundCount > 0 || data.holdings.pendingCount > 0;
   const dateLabel = new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "long", day: "numeric", weekday: "long" }).format(new Date(`${today}T12:00:00+08:00`));
   return <div className="page-stack">
     <PageHeader title="每一笔投入，都在向前" lead="跨平台的纳指定投与持仓收益，在这里看见全貌。" aside={<Button variant="default" asChild><Link href="/dca"><CalendarDays/>查看我的定投</Link></Button>} />
+    {!hasLedgerData ? <section aria-labelledby="overview-first-use-title" className="rounded-2xl border border-copper/25 bg-copper/5 p-5 sm:p-6">
+      <div className="max-w-3xl">
+        <p className="text-xs font-medium tracking-wide text-copper">开始使用</p>
+        <h2 id="overview-first-use-title" className="mt-1 text-lg font-semibold">先把已有投资记到账本</h2>
+        <p className="mt-2 text-sm leading-6 text-muted-foreground">目前还没有录入持仓或定投。这里的空值不代表支付宝、京东或其他购买平台的真实余额；录入当前持仓后即可查看收益，也可以先整理后续定投。</p>
+        <div className="mt-4 flex flex-wrap gap-2">
+          <Button asChild><Link href="/holdings/manage">录入当前持仓</Link></Button>
+          <Button variant="outline" asChild><Link href="/dca">建立定投计划</Link></Button>
+        </div>
+      </div>
+    </section> : null}
     <section aria-label="投资资产与收益" className="overflow-hidden rounded-2xl border border-border bg-card shadow-[0_12px_36px_rgba(70,52,36,.055)]">
       <div className="bg-foreground px-6 py-6 text-primary-foreground sm:px-8 sm:py-8">
         <div className="flex flex-wrap items-center justify-between gap-3">
@@ -64,14 +77,14 @@ export function OverviewDashboard({ data, today, plans, managers }: {
           </button>
         </div>
         <div className="mt-2 font-display text-5xl font-semibold tracking-tight sm:text-6xl">
-          <PrivateMoney value={data.marketValue} visible={showNumbers} className="font-display text-primary-foreground"/>
+          {hasHoldings ? <PrivateMoney value={data.marketValue} visible={showNumbers} className="font-display text-primary-foreground"/> : <span aria-label="尚未录入持仓" className="text-4xl text-primary-foreground/75">尚未录入</span>}
         </div>
         <div className="mt-7 grid gap-5 border-t border-primary-foreground/15 pt-5 sm:grid-cols-3">
-          <div><p className="text-xs text-primary-foreground/60">持仓收益</p><p className="mt-1 text-xl font-semibold"><PrivateMoney value={data.holdings.holdingPnl} visible={showNumbers} signed className="text-primary-foreground"/></p></div>
-          <div><p className="text-xs text-primary-foreground/60">{data.holdings.incomeDate ? `${data.holdings.incomeDate} 收益` : "最近一日收益"}</p><p className="mt-1 text-xl font-semibold"><PrivateMoney value={data.holdings.today} visible={showNumbers} signed className="text-primary-foreground"/></p></div>
-          <div><p className="text-xs text-primary-foreground/60">已确认持仓成本</p><p className="mt-1 text-xl font-semibold"><PrivateMoney value={data.holdings.cost} visible={showNumbers} className="text-primary-foreground"/></p></div>
+          <div><p className="text-xs text-primary-foreground/60">持仓收益</p><p className="mt-1 text-xl font-semibold">{hasHoldings ? <PrivateMoney value={data.holdings.holdingPnl} visible={showNumbers} signed className="text-primary-foreground"/> : "—"}</p></div>
+          <div><p className="text-xs text-primary-foreground/60">{data.holdings.incomeDate ? `${data.holdings.incomeDate} 收益` : "最近一日收益"}</p><p className="mt-1 text-xl font-semibold">{hasHoldings ? <PrivateMoney value={data.holdings.today} visible={showNumbers} signed className="text-primary-foreground"/> : "—"}</p></div>
+          <div><p className="text-xs text-primary-foreground/60">已确认持仓成本</p><p className="mt-1 text-xl font-semibold">{hasHoldings ? <PrivateMoney value={data.holdings.cost} visible={showNumbers} className="text-primary-foreground"/> : "—"}</p></div>
         </div>
-        <p className="mt-5 text-xs text-primary-foreground/60">{data.holdings.fundCount} 只基金 · {data.holdings.settledCount} 笔已确认 · {data.holdings.pendingCount} 笔待确认
+        <p className="mt-5 text-xs text-primary-foreground/60">{hasHoldings ? `${data.holdings.fundCount} 只基金 · ${data.holdings.settledCount} 笔已确认 · ${data.holdings.pendingCount} 笔待确认` : "尚未录入持仓；定投记录仍可单独查看"}
           {data.holdings.unvaluedCount > 0 ? ` · ${data.holdings.unvaluedCount} 笔缺少净值，未计入市值` : ""}</p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3 px-6 py-3 text-xs text-muted-foreground sm:px-8">
@@ -81,9 +94,9 @@ export function OverviewDashboard({ data, today, plans, managers }: {
     </section>
 
     <div className="grid gap-4 md:grid-cols-3">
-      <Card className="rounded-xl p-5"><div className="flex items-center gap-2 text-sm text-muted-foreground"><CalendarDays className="size-4 text-copper"/>今日计划投入</div><p className="mt-3 text-3xl font-semibold"><PrivateMoney value={data.schedule.daily} visible={showNumbers}/></p><p className="mt-2 text-xs text-muted-foreground">已记录扣款与今日未完成安排，不代表实际成交</p></Card>
-      <Card className="rounded-xl p-5"><div className="flex items-center gap-2 text-sm text-muted-foreground"><TrendingUp className="size-4 text-copper"/>本月投入安排</div><p className="mt-3 text-3xl font-semibold"><PrivateMoney value={data.schedule.monthly} visible={showNumbers}/></p><p className="mt-2 text-xs text-muted-foreground">含本月记录与剩余计划期次</p></Card>
-      <Card className="rounded-xl p-5"><div className="flex items-center gap-2 text-sm text-muted-foreground"><ArrowDownRight className="size-4 text-copper"/>未来七天需准备</div><p className="mt-3 text-3xl font-semibold"><PrivateMoney value={data.nextSevenDays} visible={showNumbers}/></p><p className="mt-2 text-xs text-muted-foreground">按计划频率推算，节假日以平台执行为准</p></Card>
+      <Card className="rounded-xl p-5"><div className="flex items-center gap-2 text-sm text-muted-foreground"><CalendarDays className="size-4 text-copper"/>今日计划投入</div><p className="mt-3 text-3xl font-semibold">{hasLedgerData ? <PrivateMoney value={data.schedule.daily} visible={showNumbers}/> : "—"}</p><p className="mt-2 text-xs text-muted-foreground">已记录扣款与今日未完成安排，不代表实际成交</p></Card>
+      <Card className="rounded-xl p-5"><div className="flex items-center gap-2 text-sm text-muted-foreground"><TrendingUp className="size-4 text-copper"/>本月投入安排</div><p className="mt-3 text-3xl font-semibold">{hasLedgerData ? <PrivateMoney value={data.schedule.monthly} visible={showNumbers}/> : "—"}</p><p className="mt-2 text-xs text-muted-foreground">含本月记录与剩余计划期次</p></Card>
+      <Card className="rounded-xl p-5"><div className="flex items-center gap-2 text-sm text-muted-foreground"><ArrowDownRight className="size-4 text-copper"/>未来七天需准备</div><p className="mt-3 text-3xl font-semibold">{hasLedgerData ? <PrivateMoney value={data.nextSevenDays} visible={showNumbers}/> : "—"}</p><p className="mt-2 text-xs text-muted-foreground">按计划频率推算，节假日以平台执行为准</p></Card>
     </div>
 
     <section className="space-y-4">
