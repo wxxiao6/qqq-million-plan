@@ -154,6 +154,8 @@
 
 Cloudflare Worker 本地预览（隔离 D1 目录）：未覆盖运行模式时，工作区 `.env.local` 的 `CLOUDFLARE_RUNTIME` 值覆盖 Wrangler 的 `vars`，导致初始化误走本地 SQLite 并因 Worker 不允许创建目录而返回 500。通过 Wrangler 命令行显式指定 `--var CLOUDFLARE_RUNTIME:1` 后，`/records`、`/holdings/manage`、`/dca` 均返回预期的登录跳转（307），不再 500；Wrangler 将 `DB` 绑定为本地 D1。请求在登录拦截处结束，未执行 D1 查询。此项仅验证路由与访客登录拦截，不验证登录后 D1 数据读取，线上 `/records` 仍 404。
 
+隔离 D1 登录态冒烟（2026-11-09）：在新建临时目录应用仓库全部 49 个迁移、243 条 SQL；初始化前确认 users、positions、dca_plans、portfolio_snapshots 均为空。通过本地 `/api/auth/setup` 创建一次性测试用户后，`/records`、`/holdings/manage`、`/dca` 均返回 200 并渲染预期标题。结束后核对测试库仅有 1 个测试用户，持仓、计划及快照仍为 0，并删除临时目录。此结果证明空 D1 上的登录会话和三页读取可运行，不代表真实持仓数据覆盖、写入流程或线上 Cloudflare D1 已验收。
+
 1. 在发布窗口部署当前已验证构建并确认版本，再检查 Worker 路由和错误日志；线上路由应包含 `/records`、`/holdings/manage`。当前 Cloudflare API 连接没有部署元数据读取权限，部署版本证据来自 Wrangler CLI 的最近 10 次部署清单。
 2. 在线上只读完成总览、额度雷达、定投、持仓和投资记录的页面巡检，并记录各页可见的加载/空态/错误态，不抄录个人账户数值。
 3. 用专用测试用户或脱敏数据完成登录后端到端旅程：新增计划预览、筛选与浏览器历史恢复、批量流水导入预览、明确确认后检查账本结果。未明确获得测试数据前，线上继续只读。
