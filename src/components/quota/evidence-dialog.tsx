@@ -13,6 +13,7 @@ type EvidenceDialogProps = {
   code: string;
   sourceUrl: string;
   sellers?: Array<{ name: string; sourceUrl: string | null }>;
+  quota?: { effectiveOn?: string | null; checkedAt?: string | null; scope: string };
 };
 
 function NoticePages({ url }: { url: string }) {
@@ -20,11 +21,11 @@ function NoticePages({ url }: { url: string }) {
     className="min-h-0 w-full flex-1 rounded-md border border-border bg-white" />;
 }
 
-export function EvidenceDialog({ kind, fundName, code, sourceUrl, sellers = [] }: EvidenceDialogProps) {
+export function EvidenceDialog({ kind, fundName, code, sourceUrl, sellers = [], quota }: EvidenceDialogProps) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
   const previewUrl = kind === "notice" ? noticePreviewUrl(sourceUrl) : null;
-  const label = kind === "sales" ? "销售机构依据" : "公告依据";
+  const label = kind === "sales" ? "销售机构依据" : previewUrl ? "公告依据" : "额度依据";
   const sourceUrls = kind === "sales"
     ? [...new Set(sellers.map((seller) => seller.sourceUrl).filter((url): url is string => Boolean(url)))]
     : [sourceUrl];
@@ -35,11 +36,16 @@ export function EvidenceDialog({ kind, fundName, code, sourceUrl, sellers = [] }
         {label}
       </button>
     </DialogTrigger>
-    <DialogContent className={`flex h-[85vh] max-h-[90vh] flex-col ${kind === "notice" ? "sm:max-w-[min(96vw,1000px)]" : "sm:max-w-[min(96vw,760px)]"}`}>
+    <DialogContent className={`flex max-h-[90vh] flex-col ${previewUrl ? "h-[85vh] sm:max-w-[min(96vw,1000px)]" : "sm:max-w-[min(96vw,760px)]"}`}>
       <DialogHeader>
         <DialogTitle>{label}</DialogTitle>
         <DialogDescription>{fundName}（{code}）</DialogDescription>
       </DialogHeader>
+      {quota ? <dl className="grid gap-2 rounded-lg border border-border bg-muted/30 p-3 text-sm">
+        <div><dt className="inline text-muted-foreground">适用范围 </dt><dd className="inline">{quota.scope}</dd></div>
+        <div><dt className="inline text-muted-foreground">生效日 </dt><dd className="inline">{quota.effectiveOn ?? "待核实"}</dd></div>
+        <div><dt className="inline text-muted-foreground">采集时间 </dt><dd className="inline">{quota.checkedAt ? `${quota.checkedAt}（北京时间）` : "待核实"}</dd></div>
+      </dl> : null}
       {kind === "sales" ? <div className="min-h-0 flex-1 space-y-3 overflow-y-auto text-sm">
         <p>已核验代销机构：{sellers.length} 家</p>
         <ul className="grid gap-2 sm:grid-cols-2">
@@ -47,7 +53,7 @@ export function EvidenceDialog({ kind, fundName, code, sourceUrl, sellers = [] }
             {seller.name.includes("蚂蚁") ? `蚂蚁财富 · ${seller.name}` : seller.name}
           </li>)}
         </ul>
-      </div> : previewUrl && open ? <NoticePages url={previewUrl} /> : <p className="text-sm text-muted-foreground">这条公告暂时无法在站内预览。</p>}
+      </div> : previewUrl && open ? <NoticePages url={previewUrl} /> : null}
       {kind === "sales" ? <div className="flex items-start gap-3 border-t border-border pt-3 text-xs text-muted-foreground">
         <div className="min-w-0 flex-1 break-all">核验来源：
           {sourceUrls.map((url) => <p key={url}>{url}</p>)}
@@ -60,10 +66,11 @@ export function EvidenceDialog({ kind, fundName, code, sourceUrl, sellers = [] }
             setCopied(false);
           }
         }}>{copied ? "已复制" : "复制地址"}</Button>
-      </div> : previewUrl ? <div className="border-t border-border pt-3 text-right text-xs text-muted-foreground">
-        <a href={previewUrl} download={`notice-${code}.pdf`}
-          className="underline hover:text-foreground">下载 PDF 原文</a>
-      </div> : null}
+      </div> : <div className="flex flex-wrap justify-end gap-4 border-t border-border pt-3 text-xs">
+        <a href={sourceUrl} target="_blank" rel="noreferrer" className="underline hover:text-foreground">打开原始来源</a>
+        {previewUrl ? <a href={previewUrl} download={`notice-${code}.pdf`}
+          className="underline hover:text-foreground">下载 PDF 原文</a> : null}
+      </div>}
     </DialogContent>
   </Dialog>;
 }
