@@ -50,7 +50,7 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
   const initialDetail = requestedDetail === "all" || salesDetails(positions, managers, initialChannel).includes(requestedDetail) ? requestedDetail : "all";
   return <>
     <PageHeader
-      title="持仓管理"
+      title="收益与持仓"
       lead="按基金查看市值与收益，展开后按销售渠道查看实际持有。"
       aside={<div className="flex gap-2"><PendingSubscriptionForm names={data.pendingNames} plans={plans} managers={managers} /><PositionForm fundOptions={names} fundManagers={managers} existingPositions={positions.map(({ id, account, symbol, status, dcaPlanId }) => ({ id, account, symbol, status, dcaPlanId }))} /></div>}
     />
