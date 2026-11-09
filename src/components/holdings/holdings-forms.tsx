@@ -4,7 +4,7 @@ import { PersonalFundPicker } from "./personal-fund-picker";
 import type { PersonalFund } from "@/server/funds/personal";
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { ArrowRight, Calculator, Check, ChevronDown, Loader2, Pencil, Trash2 } from "lucide-react";
+import { ArrowRight, Calculator, Check, ChevronDown, Loader2, Pencil, Trash2, Upload } from "lucide-react";
 import { FormError } from "@/components/form-error";
 import { ACCOUNT_LABELS, type AccountKey, type PositionStatus } from "@/components/labels";
 import { Button } from "@/components/ui/button";
@@ -299,7 +299,43 @@ export function DeletePositionButton({ id, isDcaExecution = false }: { id: numbe
   );
 }
 
-export function NavForm({ defaultSymbol = "016452" }: { defaultSymbol?: string }) {
+export function HoldingsDataDialog({ kind, defaultSymbol }: { kind: "positions" | "nav"; defaultSymbol?: string }) {
+  const [open, setOpen] = useState(false);
+  const [navMode, setNavMode] = useState<"manual" | "csv">("manual");
+  const isNav = kind === "nav";
+  const title = isNav ? "更新净值" : "导入持仓";
+  const close = () => setOpen(false);
+
+  return <Dialog open={open} onOpenChange={(next) => {
+    setOpen(next);
+    if (next) setNavMode("manual");
+  }}>
+    <DialogTrigger asChild>
+      <Button type="button" variant="outline" size="sm">
+        {!isNav ? <Upload aria-hidden="true" /> : null}{title}
+      </Button>
+    </DialogTrigger>
+    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+      <DialogHeader>
+        <DialogTitle>{title}</DialogTitle>
+        <DialogDescription>{isNav ? "按基金代码和净值日保存单位净值，或批量导入净值 CSV。"
+          : "粘贴持仓 CSV。已有持仓与待确认记录会按购买平台和基金检查重复。"}</DialogDescription>
+      </DialogHeader>
+      {isNav ? <>
+        <div className="flex gap-2" role="group" aria-label="净值更新方式">
+          <Button type="button" size="sm" variant={navMode === "manual" ? "secondary" : "ghost"}
+            aria-pressed={navMode === "manual"} onClick={() => setNavMode("manual")}>手动录入</Button>
+          <Button type="button" size="sm" variant={navMode === "csv" ? "secondary" : "ghost"}
+            aria-pressed={navMode === "csv"} onClick={() => setNavMode("csv")}>导入净值 CSV</Button>
+        </div>
+        <div hidden={navMode !== "manual"}><NavForm defaultSymbol={defaultSymbol} onSaved={close} /></div>
+        <div hidden={navMode !== "csv"}><CsvImport kind="nav" onSaved={close} /></div>
+      </> : <CsvImport kind="positions" onSaved={close} />}
+    </DialogContent>
+  </Dialog>;
+}
+
+export function NavForm({ defaultSymbol = "016452", onSaved }: { defaultSymbol?: string; onSaved?: () => void }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -320,29 +356,33 @@ export function NavForm({ defaultSymbol = "016452" }: { defaultSymbol?: string }
         return;
       }
       router.refresh();
+      onSaved?.();
+      notifySaved("净值已保存");
+    } catch {
+      setError("暂时无法保存净值，填写的内容已保留，请重试。");
     } finally {
       setPending(false);
     }
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-4">
-      {error ? <div className="sm:col-span-4"><FormError error={error} /></div> : null}
+    <form onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-3" aria-busy={pending}>
+      {error ? <div className="sm:col-span-3"><FormError error={error} /></div> : null}
       <div className="grid gap-1.5">
         <Label htmlFor="nav-symbol">代码</Label>
-        <Input id="nav-symbol" name="symbol" defaultValue={defaultSymbol} className="font-mono" />
+        <Input id="nav-symbol" name="symbol" defaultValue={defaultSymbol} className="font-mono" pattern="[0-9]{6}" required disabled={pending} />
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="nav-asof">净值日</Label>
-        <Input id="nav-asof" name="asOf" type="date" defaultValue={todayISO()} required />
+        <Input id="nav-asof" name="asOf" type="date" defaultValue={todayISO()} required disabled={pending} />
       </div>
       <div className="grid gap-1.5">
         <Label htmlFor="nav-nav">单位净值</Label>
-        <Input id="nav-nav" name="nav" type="number" min="0" step="0.0001" className="font-mono" required />
+        <Input id="nav-nav" name="nav" type="number" min="0.00000001" step="any" className="font-mono" required disabled={pending} />
       </div>
-      <div className="flex items-end">
+      <div className="flex justify-end sm:col-span-3">
         <Button type="submit" disabled={pending}>
-          保存净值
+          {pending ? "保存中…" : "保存净值"}
         </Button>
       </div>
     </form>
@@ -401,8 +441,10 @@ export function SnapshotForm() {
 
 export function CsvImport({
   kind,
+  onSaved,
 }: {
   kind: "positions" | "nav";
+  onSaved?: () => void;
 }) {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
@@ -410,7 +452,8 @@ export function CsvImport({
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const csv = String(new FormData(event.currentTarget).get("csv") ?? "");
+    const form = event.currentTarget;
+    const csv = String(new FormData(form).get("csv") ?? "");
     setPending(true);
     setError(null);
     try {
@@ -420,15 +463,19 @@ export function CsvImport({
         setError(result.error);
         return;
       }
-      event.currentTarget.reset();
+      form.reset();
       router.refresh();
+      onSaved?.();
+      notifySaved(kind === "positions" ? "持仓已导入" : "净值已导入");
+    } catch {
+      setError("暂时无法导入，CSV 内容已保留，请重试。");
     } finally {
       setPending(false);
     }
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-2">
+    <form onSubmit={onSubmit} className="grid gap-2" aria-busy={pending}>
       <FormError error={error} />
       <Label htmlFor={`csv-${kind}`}>
         {kind === "positions"
@@ -440,6 +487,7 @@ export function CsvImport({
         name="csv"
         rows={4}
         required
+        disabled={pending}
         className="min-h-20 font-mono text-sm"
         placeholder={
           kind === "positions"
@@ -447,9 +495,9 @@ export function CsvImport({
             : "016452,2026-08-26,1.2345"
         }
       />
-      <div>
+      <div className="flex justify-end">
         <Button type="submit" variant="outline" size="sm" disabled={pending}>
-          导入
+          {pending ? "导入中…" : "导入"}
         </Button>
       </div>
     </form>

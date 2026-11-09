@@ -28,7 +28,8 @@ describe("D1 holdings page read", () => {
       const { getDb } = await import("../db");
       const ledger = await import("../ledger");
       const { listDcaPlans } = await import("../dca");
-      const { readHoldingsManagementD1 } = await import("./read-d1");
+      const { readFundHoldingsD1, readHoldingsManagementD1 } = await import("./read-d1");
+      const { loadFundHoldings } = await import("./read");
       const db = getDb();
       db.prepare(`INSERT INTO funds(code,name,manager,fund_type,currency,venue,is_nasdaq,source_url,updated_at) VALUES
         ('008986','广发上海金ETF联接A','广发基金','指数型-其他','CNY','otc',0,'source','2026-10-01'),
@@ -44,6 +45,9 @@ describe("D1 holdings page read", () => {
       db.pragma("journal_mode = DELETE");
       const cloud = new Database(db.serialize());
       const result = await readHoldingsManagementD1(binding(cloud));
+      const { plans, ...fundHoldings } = result;
+      expect(await readFundHoldingsD1(binding(cloud))).toEqual(fundHoldings);
+      expect(await loadFundHoldings()).toEqual(fundHoldings);
       const { HOLDING_FUNDS_SQL } = await import("../funds/personal");
       const funds = db.prepare(HOLDING_FUNDS_SQL).all() as Array<{ code: string; name: string }>;
       const positions = ledger.listPositionDetails().filter((position) => position.exposure === "nasdaq" || position.exposure === "fund");
@@ -57,7 +61,7 @@ describe("D1 holdings page read", () => {
       expect(result.qdiiFunds).toMatchObject({ "008986": false, "016452": true, "160213": true, "999993": true });
       expect(result.fundCategories).toMatchObject({ "008986": "gold", "016452": "nasdaq", "007721": "sp500", "999993": "fund" });
       expect(result.managers).toEqual({ ...ledger.listNasdaqHoldingManagers(), "008986": "广发基金" });
-      expect(result.plans).toEqual(listDcaPlans());
+      expect(plans).toEqual(listDcaPlans());
       cloud.close();
     } finally { vi.useRealTimers(); }
   });
