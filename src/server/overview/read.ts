@@ -1,3 +1,4 @@
+import { requireUser } from "@/server/auth/context";
 import { beijingTodayISO } from "@/lib/format";
 import { listDcaExecutionHistory, listDcaPlans } from "@/server/dca";
 import { readDcaDashboardD1, type ReadD1 } from "@/server/dca/read-d1";
@@ -16,6 +17,7 @@ async function loadOverviewDca() {
 
 /** Read the owner's dashboard inputs without running settlement or reconciliation. */
 export async function loadInvestmentOverview(today = beijingTodayISO()) {
-  const [holdings, { plans, records, managers }] = await Promise.all([loadFundHoldings(), loadOverviewDca()]);
+  const user = await requireUser();
+  const [holdings, { plans, records, managers }] = await Promise.all([loadFundHoldings(user.id), loadOverviewDca()]);
   return buildInvestmentOverview(holdings, plans, records, managers, today);
 }

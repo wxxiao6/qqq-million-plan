@@ -22,8 +22,9 @@ function incomeLabel(incomeDate: string | null): string {
   return incomeDate ? `${incomeDate} 收益` : "单日收益";
 }
 
-function sourceDescription({ confirmedCount, recordedCount, estimatedCount }: Pick<HoldingGroup, "confirmedCount" | "recordedCount" | "estimatedCount">) {
+function sourceDescription({ confirmedCount, recordedCount, estimatedCount, baselineCount }: Pick<HoldingGroup, "confirmedCount" | "recordedCount" | "estimatedCount" | "baselineCount">) {
   return [
+    baselineCount > 0 ? `${baselineCount} 个校准基准` : null,
     confirmedCount > 0 ? `${confirmedCount} 笔平台确认` : null,
     recordedCount > 0 ? `${recordedCount} 笔录入或历史持仓` : null,
     estimatedCount > 0 ? `${estimatedCount} 笔净值估算` : null,
@@ -212,11 +213,12 @@ function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers
 }) {
   const label = channel.account === "gf_direct" ? fundManagers[group.symbol] ?? "基金公司" : accountLabel(channel.account);
   const settled = channel.settledPositions.length > 0;
+  const balanceAsOf = channel.settledPositions.find((position) => position.balanceAsOf)?.balanceAsOf;
   return <article aria-label={`${label}持仓明细`} className="space-y-3 rounded-xl border border-border bg-card px-4 py-3">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h4 className="text-sm font-semibold">{label}</h4>
-        <p className="mt-1 text-xs text-muted-foreground">{sourceDescription(channel) || "尚无已入账份额"}</p>
+        <p className="mt-1 text-xs text-muted-foreground">{sourceDescription(channel) || "尚无已入账份额"}{balanceAsOf ? ` · 覆盖至 ${balanceAsOf}` : ""}</p>
       </div>
       <ChannelActions channel={channel} fundOptions={fundOptions} fundManagers={fundManagers} />
     </div>
@@ -237,7 +239,7 @@ function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers
 }
 
 function ChannelActions({ channel, fundOptions, fundManagers }: { channel: HoldingChannelGroup; fundOptions: Record<string, string>; fundManagers: Record<string, string> }) {
-  const editable = channel.settledPositions.filter((position) => position.dcaPlanId == null);
+  const editable = channel.settledPositions.filter((position) => position.dcaPlanId == null && !position.balanceAsOf);
   if (!editable.length) return null;
   return <div className="flex flex-wrap gap-1">{editable.map((position) => <span key={position.id} className="inline-flex items-center gap-1">
     <PositionForm initial={position} fundOptions={fundOptions} fundManagers={fundManagers} />

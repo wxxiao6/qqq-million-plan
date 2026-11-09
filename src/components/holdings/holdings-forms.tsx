@@ -54,10 +54,12 @@ export function PositionForm({
   fundOptions,
   fundManagers,
   existingPositions = [],
+  calibratedPositions = [],
 }: {
   exposure?: Exposure;
   fundOptions?: Record<string, string>;
   fundManagers?: Record<string, string>;
+  calibratedPositions?: Pick<Position, "account" | "symbol">[];
   existingPositions?: Pick<Position, "id" | "account" | "symbol" | "status" | "dcaPlanId">[];
   initial?: {
     id: number;
@@ -93,6 +95,7 @@ export function PositionForm({
   const [lookupBusy, setLookupBusy] = useState(false);
   const [selectedSymbol, setSelectedSymbol] = useState(initial?.symbol ?? "");
   const selectedAccount = channel === "direct" ? "gf_direct" : account;
+  const isCalibrated = !initial && calibratedPositions.some((position) => position.account === selectedAccount && position.symbol === selectedSymbol);
   const duplicateRows = selectedSymbol ? existingPositions.filter((position) => position.id !== initial?.id && position.symbol === selectedSymbol && position.account === selectedAccount && (position.status === "settled" || position.status === "pending")) : [];
   const manualRows = duplicateRows.filter((position) => position.dcaPlanId == null);
   const duplicate = manualRows.find((position) => position.status === "settled") ?? manualRows[0];
@@ -108,7 +111,7 @@ export function PositionForm({
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (pending || lookupBusy || duplicate) return;
+    if (pending || lookupBusy || duplicate || isCalibrated) return;
     const data = new FormData(event.currentTarget);
     const symbol = fundOptions && (exposure === "nasdaq" || exposure === "fund") ? selectedSymbol : String(data.get("symbol") ?? "");
     if (!symbol) {
@@ -205,12 +208,13 @@ export function PositionForm({
                 <SelectContent>{(["alipay", "cmb", "jd", "other"] as const).map((value) => <SelectItem key={value} value={value}>{ACCOUNT_LABELS[value]}</SelectItem>)}</SelectContent>
               </Select>
             </div> : <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">{selectedSymbol ? platformName : "选择基金后，自动匹配所属基金公司。"}</p>}
-            {duplicate ? <div role="status" className="rounded-xl border border-copper/25 bg-copper/5 px-3 py-3 text-sm leading-relaxed">
+            {isCalibrated ? <p role="status" className="rounded-xl border border-copper/25 bg-copper/5 px-3 py-3 text-sm">该平台已有持仓基准。请通过「校准当前总持仓」更新总量，单笔买入请记入投资流水。</p> : null}
+            {duplicate && !isCalibrated ? <div role="status" className="rounded-xl border border-copper/25 bg-copper/5 px-3 py-3 text-sm leading-relaxed">
               <p className="font-medium">{platformName}已有这只基金的{duplicate.status === "pending" ? "待确认申购" : "持仓"}</p>
               <p className="mt-1 text-xs text-muted-foreground">{duplicate.status === "pending" ? "请处理原有申购记录，无需再次新增。" : "请编辑原有持仓，更新总成本和份额。"}</p>
               <button type="button" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-copper underline underline-offset-4" onClick={() => { revealHolding.current = selectedSymbol; setOpen(false); }}>查看已有记录<ArrowRight className="size-3" /></button>
             </div> : null}
-            {!duplicate && dcaRows.length ? <div role="status" className="rounded-xl border border-border bg-muted/40 px-3 py-3 text-sm leading-relaxed">
+            {!isCalibrated && !duplicate && dcaRows.length ? <div role="status" className="rounded-xl border border-border bg-muted/40 px-3 py-3 text-sm leading-relaxed">
               <p className="font-medium">可补充定投以外的持仓</p>
               <p className="mt-1 text-xs text-muted-foreground">该平台已有 {dcaRows.length} 笔此基金的定投记录。本次请填写未记入系统的份额和对应成本，勿重复包含已记录的定投。若平台展示总持仓，请先扣除其中已记录的定投部分。</p>
               <a href="/dca" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-copper underline underline-offset-4">核对定投记录<ArrowRight className="size-3" /></a>
@@ -250,9 +254,9 @@ export function PositionForm({
           <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 sm:px-6">
             <FormError error={error} />
             <DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:flex">
-              <p className="hidden flex-1 text-xs text-muted-foreground sm:block">{duplicate ? "请先处理已有记录" : selectedSymbol ? <>保存至 <span className="text-foreground">{platformName}</span></> : "先选基金，再填写持仓"}</p>
+              <p className="hidden flex-1 text-xs text-muted-foreground sm:block">{isCalibrated ? "请更新持仓基准" : duplicate ? "请先处理已有记录" : selectedSymbol ? <>保存至 <span className="text-foreground">{platformName}</span></> : "先选基金，再填写持仓"}</p>
               <Button type="button" variant="outline" className="h-11 px-5" disabled={pending} onClick={() => setOpen(false)}>取消</Button>
-              <Button type="submit" className="h-11 px-6" disabled={pending || lookupBusy || Boolean(duplicate) || !selectedSymbol || !calculated.ok}>
+              <Button type="submit" className="h-11 px-6" disabled={pending || lookupBusy || isCalibrated || Boolean(duplicate) || !selectedSymbol || !calculated.ok}>
                 {pending ? <><Loader2 className="size-4 animate-spin" />保存中…</> : lookupBusy ? "查询基金中…" : initial ? "保存修改" : "保存持仓"}
               </Button>
             </DialogFooter>

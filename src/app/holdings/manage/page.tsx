@@ -1,11 +1,14 @@
 import { redirect } from "next/navigation";
+import { HoldingBalanceDialog } from "@/components/holdings/balance-dialog";
 import { HoldingsDataDialog, PositionForm } from "@/components/holdings/holdings-forms";
 import { HoldingsExplorer } from "@/components/holdings/holdings-explorer";
 import { PendingSubscriptionForm } from "@/components/holdings/pending-forms";
 import { PLATFORM_ORDER } from "@/components/labels";
 import { PageHeader } from "@/components/region";
 import { loginHref } from "@/lib/auth-navigation";
+import { beijingTodayISO } from "@/lib/format";
 import { getCurrentUser } from "@/server/auth/context";
+import { loadHoldingBalanceBaselines } from "@/server/holdings/balance";
 import { loadHoldingsManagement } from "@/server/holdings/read";
 
 export const dynamic = "force-dynamic";
@@ -16,14 +19,18 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
   const { fund, account } = await searchParams;
   const initialFund = typeof fund === "string" && /^\d{6}$/.test(fund) ? fund : "";
   const initialAccount = PLATFORM_ORDER.find((platform) => platform === account) ?? "all";
-  if (!await getCurrentUser()) {
+  const user = await getCurrentUser();
+  if (!user) {
     const query = new URLSearchParams();
     if (initialFund) query.set("fund", initialFund);
     if (initialAccount !== "all") query.set("account", initialAccount);
     redirect(loginHref(query.size ? `/holdings?${query}` : "/holdings"));
   }
 
-  const { positions, names, managers, plans, pendingNames, syncErrors, qdiiFunds, fundCategories } = await loadHoldingsManagement();
+  const [{ positions, names, managers, plans, pendingNames, syncErrors, qdiiFunds, fundCategories }, baselines] = await Promise.all([
+    loadHoldingsManagement(user.id),
+    loadHoldingBalanceBaselines(user.id),
+  ]);
   return <>
     <PageHeader
       title="收益与持仓"
@@ -32,7 +39,8 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
         <HoldingsDataDialog kind="nav" defaultSymbol={initialFund || undefined} />
         <HoldingsDataDialog kind="positions" />
         <PendingSubscriptionForm names={pendingNames} plans={plans} managers={managers} />
-        <PositionForm fundOptions={names} fundManagers={managers} existingPositions={positions.map(({ id, account, symbol, status, dcaPlanId }) => ({ id, account, symbol, status, dcaPlanId }))} />
+        <HoldingBalanceDialog key={`${initialFund}:${initialAccount}`} initialFund={initialFund} initialAccount={initialAccount} today={beijingTodayISO()} funds={pendingNames} baselines={baselines} />
+        <PositionForm calibratedPositions={baselines} fundOptions={names} fundManagers={managers} existingPositions={positions.filter((position) => !position.balanceAsOf).map(({ id, account, symbol, status, dcaPlanId }) => ({ id, account, symbol, status, dcaPlanId }))} />
       </div>}
     />
     <HoldingsExplorer key={`${initialFund}:${initialAccount}`} positions={positions} names={names} managers={managers}

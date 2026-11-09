@@ -5,10 +5,10 @@ import { HOLDING_FUNDS_SQL, PENDING_FUNDS_SQL } from "../funds/personal";
 import { listNasdaqHoldingManagers, listPositionDetails } from "../ledger";
 import { assembleFundHoldings, readFundHoldingsD1, readHoldingsManagementD1 } from "./read-d1";
 
-function readLocalFundHoldings() {
+function readLocalFundHoldings(userId?: string) {
   const db = getDb();
   return assembleFundHoldings(
-    listPositionDetails(),
+    listPositionDetails(userId),
     db.prepare(PENDING_FUNDS_SQL).all() as Parameters<typeof assembleFundHoldings>[1],
     db.prepare(HOLDING_FUNDS_SQL).all() as Parameters<typeof assembleFundHoldings>[2],
     listNasdaqHoldingManagers(),
@@ -21,15 +21,15 @@ async function cloudDatabase() {
 }
 
 /** Portfolio valuations only. Authenticate the owner before calling from a route. */
-export async function loadFundHoldings() {
+export async function loadFundHoldings(userId?: string) {
   return process.env.CLOUDFLARE_RUNTIME === "1"
-    ? readFundHoldingsD1(await cloudDatabase())
-    : readLocalFundHoldings();
+    ? readFundHoldingsD1(await cloudDatabase(), userId)
+    : readLocalFundHoldings(userId);
 }
 
 /** The holding dialogs also require the user's available plans. */
-export async function loadHoldingsManagement() {
+export async function loadHoldingsManagement(userId?: string) {
   return process.env.CLOUDFLARE_RUNTIME === "1"
-    ? readHoldingsManagementD1(await cloudDatabase())
-    : { ...readLocalFundHoldings(), plans: listDcaPlans() };
+    ? readHoldingsManagementD1(await cloudDatabase(), userId)
+    : { ...readLocalFundHoldings(userId), plans: listDcaPlans() };
 }
