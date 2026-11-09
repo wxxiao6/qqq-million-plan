@@ -5,7 +5,6 @@ const route = vi.hoisted(() => ({ pathname: "/quota" }));
 vi.mock("next/link", () => ({ default: ({ href, children, ...props }: React.AnchorHTMLAttributes<HTMLAnchorElement> & { href: string }) => <a href={href} {...props}>{children}</a> }));
 vi.mock("next/navigation", () => ({ usePathname: () => route.pathname }));
 vi.mock("@/components/account-menu", () => ({ AccountMenu: () => <button>账号</button> }));
-vi.mock("@/components/pwa", () => ({ InstallAppButton: () => null }));
 
 import { AppNav } from "@/components/app-nav";
 
@@ -24,6 +23,7 @@ describe("AppNav", () => {
     expect(html).toContain("我的定投");
     expect(html).toContain("投资记录");
     expect(html).toContain('href="/holdings/manage" aria-current="page"');
+    expect(html).not.toContain("添加到手机主屏幕");
   });
 
   it("keeps existing guest login behavior while exposing the same navigation", () => {
