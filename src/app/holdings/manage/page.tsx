@@ -1,6 +1,7 @@
 import { getDb } from "@/server/db";
 import { HOLDING_FUNDS_SQL, PENDING_FUNDS_SQL } from "@/server/funds/personal";
 import { redirect } from "next/navigation";
+import { loginHref } from "@/lib/auth-navigation";
 import { getCurrentUser } from "@/server/auth/context";
 import { PositionForm } from "@/components/holdings/holdings-forms";
 import { PendingSubscriptionForm } from "@/components/holdings/pending-forms";
@@ -27,7 +28,7 @@ function readLocalHoldings() {
 }
 
 export default async function HoldingsManagePage() {
-  if (!await getCurrentUser()) redirect("/quota");
+  if (!await getCurrentUser()) redirect(loginHref("/holdings"));
   const data = process.env.CLOUDFLARE_RUNTIME === "1"
     ? await (async () => {
       const { getCloudflareContext } = await import("@opennextjs/cloudflare");
@@ -37,7 +38,7 @@ export default async function HoldingsManagePage() {
   const { positions, names, managers, plans } = data;
   return <>
     <PageHeader
-      title="持仓管理"
+      title="收益与持仓"
       lead="按基金查看市值与收益，展开后按销售渠道查看实际持有。"
       aside={<div className="flex gap-2"><PendingSubscriptionForm names={data.pendingNames} plans={plans} managers={managers} /><PositionForm fundOptions={names} fundManagers={managers} existingPositions={positions.map(({ id, account, symbol, status, dcaPlanId }) => ({ id, account, symbol, status, dcaPlanId }))} /></div>}
     />

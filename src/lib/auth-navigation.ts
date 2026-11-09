@@ -1,14 +1,49 @@
-const DESTINATIONS: Record<string, string> = {
-  "/holdings/manage": "持仓管理",
-  "/dca": "定投管理",
-  "/quota": "纳指雷达",
-};
+import { FUND_THEME_LABELS } from "./fund-theme";
 
-export function resolveLoginDestination(next: string | string[] | undefined) {
-  const href = typeof next === "string" && Object.hasOwn(DESTINATIONS, next)
+type QueryValue = string | string[] | undefined;
+type Filter = (value: string) => boolean;
+type Destination = { label: string; filters?: Record<string, Filter> };
+
+const oneOf = (...values: string[]): Filter => (value) => values.includes(value);
+const isRecordId: Filter = (value) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0;
+
+const DESTINATIONS: Record<string, Destination> = {
+  "/holdings": { label: "收益与持仓" },
+  "/holdings/manage": { label: "收益与持仓" },
+  "/dca": { label: "我的定投", filters: { record: isRecordId } },
+  "/quota": {
+    label: "额度雷达",
+    filters: {
+      channel: oneOf("direct", "agency"),
+      usdChannel: oneOf("direct", "agency"),
+      sort: oneOf("quota", "quota_asc", "tracking_asc", "tracking_desc"),
+      type: oneOf("all", ...Object.keys(FUND_THEME_LABELS)),
+    },
+  },
+};
+// Only add entries after their destination is implemented.
+export const INVESTMENT_NAV = ["/holdings", "/dca", "/quota"].map((href) => ({
+  href,
+  label: DESTINATIONS[href].label,
+}));
+const DEFAULT_DESTINATION = "/holdings";
+
+export function resolveLoginDestination(next: QueryValue) {
+  const candidate = typeof next === "string" && next.length <= 1024 && !/[#\\]/.test(next)
     ? next
-    : "/holdings/manage";
-  return { href, label: DESTINATIONS[href] };
+    : DEFAULT_DESTINATION;
+  const queryStart = candidate.indexOf("?");
+  const path = queryStart === -1 ? candidate : candidate.slice(0, queryStart);
+  const href = Object.hasOwn(DESTINATIONS, path) ? path : DEFAULT_DESTINATION;
+  const destination = DESTINATIONS[href];
+  const incoming = href === path && queryStart !== -1 ? new URLSearchParams(candidate.slice(queryStart + 1)) : null;
+  const filtered = new URLSearchParams();
+  for (const [key, validate] of Object.entries(destination.filters ?? {})) {
+    const values = incoming?.getAll(key);
+    if (values?.length === 1 && validate(values[0])) filtered.set(key, values[0]);
+  }
+  const query = filtered.toString();
+  return { href: query ? `${href}?${query}` : href, label: destination.label };
 }
 
 export function loginHref(next: string) {

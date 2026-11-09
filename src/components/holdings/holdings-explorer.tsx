@@ -1,7 +1,7 @@
 "use client";
 
 import { RefreshFundNav } from "./refresh-fund-nav";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useState } from "react";
 import { ArrowUpRight, ChevronDown, Eye, EyeOff, RotateCcw } from "lucide-react";
 import { PendingHoldingsDialog } from "./pending-holdings-dialog";
 import { DeletePositionButton, PositionForm } from "@/components/holdings/holdings-forms";
@@ -13,36 +13,7 @@ import { HOLDING_FUND_LABELS, type HoldingFundCategory, type HoldingFundScope } 
 import type { PositionDetail } from "@/server/ledger";
 import { filterBySalesChannel, type SalesChannelFilter } from "@/lib/sales-channel-filter";
 
-const OVERVIEW_VISIBILITY_KEY = "holdings-overview-show-numbers";
-const OVERVIEW_VISIBILITY_EVENT = "holdings-overview-visibility-change";
-let overviewVisibilityFallback = true;
-
-function readOverviewVisibility(): boolean {
-  try { return window.localStorage.getItem(OVERVIEW_VISIBILITY_KEY) !== "hidden"; }
-  catch { return overviewVisibilityFallback; }
-}
-
-function subscribeOverviewVisibility(onChange: () => void) {
-  const onStorage = (event: StorageEvent) => {
-    if (event.key === OVERVIEW_VISIBILITY_KEY || event.key === null) onChange();
-  };
-  window.addEventListener("storage", onStorage);
-  window.addEventListener(OVERVIEW_VISIBILITY_EVENT, onChange);
-  return () => {
-    window.removeEventListener("storage", onStorage);
-    window.removeEventListener(OVERVIEW_VISIBILITY_EVENT, onChange);
-  };
-}
-
-function writeOverviewVisibility(visible: boolean) {
-  overviewVisibilityFallback = visible;
-  try { window.localStorage.setItem(OVERVIEW_VISIBILITY_KEY, visible ? "visible" : "hidden"); }
-  catch { /* Keep the switch usable when browser storage is unavailable. */ }
-  window.dispatchEvent(new Event(OVERVIEW_VISIBILITY_EVENT));
-}
-
-// Mask server-rendered values until the browser's saved preference is known.
-function serverOverviewVisibility() { return false; }
+import { setAmountVisibility, useAmountVisibility } from "@/components/amount-visibility";
 
 function incomeLabel(incomeDate: string | null): string {
   return incomeDate ? `${incomeDate} 收益` : "单日收益";
@@ -54,7 +25,7 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
   const [channel, setChannel] = useState<SalesChannelFilter>("all");
   const [detail, setDetail] = useState("all");
   const [sort, setSort] = useState<HoldingSortOrder>("value");
-  const showNumbers = useSyncExternalStore(subscribeOverviewVisibility, readOverviewVisibility, serverOverviewVisibility);
+  const showNumbers = useAmountVisibility();
 
   const groups = useMemo(() => {
     const matching = filterBySalesChannel(filterHoldingPositions(filterHoldingFundScope(positions, names, scope, fundCategories), names, query, "all"), managers, channel, detail);
@@ -78,7 +49,7 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
         <div className="bg-foreground px-6 py-6 text-primary-foreground @min-[40rem]/overview:px-8">
           <div className="flex flex-wrap items-center justify-between gap-3">
             <p className="text-xs font-medium tracking-[.16em] text-primary-foreground/60">{scope !== "all" ? `${HOLDING_FUND_LABELS[scope]} · 筛选结果` : isFiltered ? "基金持仓 · 筛选结果" : "基金持仓 · 组合总览"}</p>
-            <button type="button" onClick={() => writeOverviewVisibility(!showNumbers)} aria-pressed={showNumbers}
+            <button type="button" onClick={() => setAmountVisibility(!showNumbers)} aria-pressed={showNumbers}
               aria-label={showNumbers ? "隐藏总览金额" : "显示总览金额"}
               className="-my-2 -mr-2 inline-flex min-h-11 shrink-0 items-center justify-center gap-2 rounded-full px-3 text-xs text-primary-foreground/70 outline-none transition-colors hover:bg-primary-foreground/10 hover:text-primary-foreground focus-visible:ring-2 focus-visible:ring-primary-foreground/70">
               {showNumbers ? <Eye className="size-4" aria-hidden="true" /> : <EyeOff className="size-4" aria-hidden="true" />}

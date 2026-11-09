@@ -1,14 +1,24 @@
 import { describe, expect, it } from "vitest";
-import { loginHref, resolveLoginDestination } from "./auth-navigation";
+import { INVESTMENT_NAV, loginHref, resolveLoginDestination } from "./auth-navigation";
 
 describe("login navigation", () => {
-  it("preserves each supported destination", () => {
-    expect(resolveLoginDestination("/dca")).toEqual({ href: "/dca", label: "定投管理" });
-    expect(resolveLoginDestination("/quota").href).toBe("/quota");
+  it("preserves each available desktop destination and the old holdings link", () => {
+    for (const item of INVESTMENT_NAV) expect(resolveLoginDestination(item.href)).toEqual(item);
     expect(loginHref("/holdings/manage")).toBe("/login?next=%2Fholdings%2Fmanage");
   });
 
-  it.each([undefined, ["/dca", "/quota"], "https://example.com", "//example.com", "javascript:alert(1)", "/login", "__proto__", "/dca?next=//example.com"])("falls back for invalid destination %j", (next) => {
-    expect(resolveLoginDestination(next).href).toBe("/holdings/manage");
+  it.each([undefined, ["/dca", "/quota"], "https://example.com", "//example.com", "/\\example.com", "/%2fexample.com", "javascript:alert(1)", "/login", "__proto__", "/dca#foo", "/dca\n?record=42"])("falls back for invalid destination %j", (next) => {
+    expect(resolveLoginDestination(next).href).toBe("/holdings");
+  });
+
+  it("keeps a valid record and known public filters through a login round trip", () => {
+    const next = new URL(loginHref("/dca?record=42"), "http://localhost").searchParams.get("next");
+    expect(resolveLoginDestination(next ?? undefined)).toEqual({ href: "/dca?record=42", label: "我的定投" });
+    expect(resolveLoginDestination("/quota?channel=direct&usdChannel=agency&sort=tracking_asc&type=sp500&next=//evil.example").href)
+      .toBe("/quota?channel=direct&usdChannel=agency&sort=tracking_asc&type=sp500");
+  });
+
+  it.each(["/dca?record=1&record=2", "/dca?record=0", "/dca?record=9007199254740992", "/dca?record=%2F%2Fevil.example", "/dca?next=//example.com"])("discards invalid or unknown parameters in %s", (next) => {
+    expect(resolveLoginDestination(next).href).toBe("/dca");
   });
 });

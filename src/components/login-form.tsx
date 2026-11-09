@@ -29,7 +29,7 @@ export function LoginForm({ destination }: { destination: ReturnType<typeof reso
 
   return <>
     <h1 id="login-heading" className="text-2xl font-semibold tracking-tight">{setup ? "创建你的个人账号" : "欢迎回来"}</h1>
-    <p className="mt-2 text-sm leading-6 text-muted-foreground">{setup ? "创建账号后，已有持仓与定投数据将归入你的账号。" : `登录后继续${destination.label}。`}</p>
+    <p className="mt-2 text-sm leading-6 text-muted-foreground">{setup ? "创建账号后，已有持仓与定投数据将归入你的账号。" : `登录后打开「${destination.label}」。`}</p>
     <form onSubmit={submit} className="mt-7 space-y-5" aria-busy={busy}>
       <fieldset disabled={busy} className="space-y-5 disabled:opacity-60">
       <label className="block text-sm font-medium">账号<input required type="text" autoComplete="username" autoCapitalize="none" spellCheck={false} placeholder="输入账号或邮箱" value={email} onChange={(e) => setEmail(e.target.value)} className="mt-2 w-full rounded-xl border border-input bg-background px-3.5 py-3 font-normal" /></label>

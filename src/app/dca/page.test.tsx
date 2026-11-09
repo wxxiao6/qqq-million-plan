@@ -52,7 +52,9 @@ it.each(["0", "1"])("opening and revisiting an overdue plan reads data without a
 it.each(["0", "1"])("anonymous page requests redirect without reading the ledger (runtime %s)", async (runtime) => {
   vi.stubEnv("CLOUDFLARE_RUNTIME", runtime);
   vi.mocked(getCurrentUser).mockResolvedValueOnce(null);
-  await expect(DcaPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("NEXT_REDIRECT");
+  await expect(DcaPage({ searchParams: Promise.resolve({ record: "42" }) })).rejects.toMatchObject({
+    digest: expect.stringContaining("/login?next=%2Fdca%3Frecord%3D42"),
+  });
   expect(getDcaBoard).not.toHaveBeenCalled();
   expect(readDcaDashboardD1).not.toHaveBeenCalled();
 });

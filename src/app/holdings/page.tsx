@@ -1,5 +1,3 @@
-import { redirect } from "next/navigation";
+export { default } from "./manage/page";
 
-export default function HoldingsPage() {
-  redirect("/dca");
-}
+export const dynamic = "force-dynamic";
