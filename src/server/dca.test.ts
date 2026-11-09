@@ -346,7 +346,7 @@ describe("定投计划", () => {
       symbol: "016452",
       shareClass: "A",
       channelKind: "agency",
-      account: "cmb",
+      account: "alipay",
       amount: 1000,
       feeKind: "fixed",
       feeValue: 5,
@@ -356,7 +356,7 @@ describe("定投计划", () => {
     });
     expect(fixed.ok).toBe(true);
     const updated = getDcaBoard().plans[0];
-    expect(updated?.account).toBe("cmb");
+    expect(updated?.account).toBe("alipay");
     expect(updated?.feeKind).toBe("fixed");
     expect(updated?.feeValue).toBe(5);
     expect(formatDcaFee(updated?.feeKind, updated?.feeValue)).toBe("¥5.00");

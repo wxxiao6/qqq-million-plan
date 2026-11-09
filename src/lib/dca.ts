@@ -184,6 +184,26 @@ export function resolveDcaAccount(
   return { ok: true, account: account as DcaAccount };
 }
 
+export const DCA_EDIT_ACCOUNT_UNRESOLVED = "无法确定原购买平台，请先核对计划与历史记录";
+
+/** Use the stored purchase identity when a legacy caller omits the platform. */
+export function dcaEditIdentityError(
+  plan: Pick<DcaPlanView, "symbol" | "shareClass" | "channelKind" | "account">,
+  input: DcaInput,
+): string | null {
+  if (!isLegalDcaAccount(plan.channelKind, plan.account)) return DCA_EDIT_ACCOUNT_UNRESOLVED;
+  const requestedAccount = !input.account || input.account === "none" ? plan.account : input.account;
+  if (
+    input.symbol.trim() !== plan.symbol ||
+    input.shareClass !== plan.shareClass ||
+    input.channelKind !== plan.channelKind ||
+    requestedAccount !== plan.account
+  ) {
+    return "已有计划的基金、份额、购买渠道和平台不可更改，如需更换请新建计划";
+  }
+  return null;
+}
+
 /** 新建计划按该份额在所选渠道的实际状态与额度筛选。 */
 export function isDcaShareSelectable(
   row: DcaShareCandidate,
