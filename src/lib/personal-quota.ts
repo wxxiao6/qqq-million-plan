@@ -1,7 +1,7 @@
 import { deriveNextDebitDate, type DcaFrequency } from "./dca";
 import { advanceWeekdays, shiftISO } from "./format";
 import { decimal, roundMoney, sumMoney } from "./decimal";
-import type { QuotaSummaryRow } from "./nasdaq-quota-summary";
+import { currentQuotaRows, documentedQuotaPool, type QuotaSummaryRow } from "./nasdaq-quota-summary";
 
 export type PersonalQuotaFund = QuotaSummaryRow & { currency: string; name: string };
 export type QuotaPlan = {
@@ -31,17 +31,17 @@ export function quotaOrderDay(date: string, cutoff: QuotaPlan["cutoff"] | null) 
 
 /** Read-only estimate. Never multiply an investor's quota by their account count. */
 export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[], orders: QuotaOrder[], today: string): Record<string, PersonalQuota> {
-  const nodes = funds.flatMap((fund) => (["direct", "agency"] as const).map((channel) => ({ fund, channel, key: `${fund.code}:${channel}` })));
+  const nodes = currentQuotaRows(funds, today).flatMap((fund, index) => (["direct", "agency"] as const).map((channel) => ({
+    fund, channel, key: `${fund.code}:${channel}`,
+    pool: documentedQuotaPool(funds[index], channel),
+  })));
   const parent = nodes.map((_, i) => i);
   const root = (i: number): number => parent[i] === i ? i : (parent[i] = root(parent[i]));
   const scopes = new Map<string, number>();
-  nodes.forEach(({ fund, channel }, i) => {
-    const scope = channel === "direct" ? fund.directLimitScope : fund.agencyLimitScope;
-    const source = channel === "direct" ? fund.directQuoteSourceUrl : fund.agencyScopeSourceUrl ?? fund.agencyQuoteSourceUrl;
-    if (!scope || !source) return;
-    const key = `${fund.currency}:${source}:${scope}`;
-    const previous = scopes.get(key);
-    if (previous == null) scopes.set(key, i);
+  nodes.forEach(({ pool }, i) => {
+    if (!pool) return;
+    const previous = scopes.get(pool);
+    if (previous == null) scopes.set(pool, i);
     else parent[root(i)] = root(previous);
   });
   const result: Record<string, PersonalQuota> = {};
@@ -59,7 +59,9 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
       detail.recorded = sumMoney([detail.recorded, recorded]); detail.scheduled = sumMoney([detail.scheduled, scheduled]);
       details.set(key, detail);
     };
-    let uncertain = false;
+    // A stale member still identifies a potential overlap, but cannot support
+    // a numeric remaining amount for the rest of its documented pool.
+    let uncertain = members.some(({ fund, channel }) => fund[`${channel}TradeStatus`] == null);
     for (const order of orders) {
       if (order.currency !== node.fund.currency || !["pending", "settled"].includes(order.status)) continue;
       const day = order.tDate ?? (order.cutoff ? quotaOrderDay(order.executionOn, order.cutoff) : null);

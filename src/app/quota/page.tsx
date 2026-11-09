@@ -1,16 +1,17 @@
-import { formatNav, formatPercent } from "@/lib/format";
+import { formatBeijingDateTime, formatNav, formatPercent } from "@/lib/format";
 import { fundDatabase } from "@/server/funds/database";
 import { readQuotaDailyStatus } from "@/server/jobs/quota-status";
 import { RefreshMarketButton } from "@/components/quota/refresh-market";
 import { EvidenceDialog } from "@/components/quota/evidence-dialog";
+import { QuotaTotals } from "@/components/quota/quota-totals";
 import { FundTypeFilter, type FundTypeFilterValue } from "@/components/quota/fund-type-filter";
 import Link from "next/link";
 import { Band, PageHeader } from "@/components/region";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
-import { groupFundsByManager, isPaused, sortOtcFundGroups, type FundSort, type SalesChannel } from "@/lib/nasdaq-fund-sort";
-import { estimatePurchasableQuota, sumVerifiedQuota } from "@/lib/nasdaq-quota-summary";
+import { groupFundsByManager, sortOtcFundGroups, type FundSort, type SalesChannel } from "@/lib/nasdaq-fund-sort";
+import { currentQuotaRows, documentedQuotaPool, quotaEvidenceUrl, quotaRule } from "@/lib/nasdaq-quota-summary";
 import type { CatalogRow } from "@/server/funds/catalog";
 import { listNasdaqFundsForRuntime } from "@/server/funds/catalog-runtime";
 import { FUND_THEME_LABELS as THEME } from "@/lib/fund-theme";
@@ -20,10 +21,6 @@ import { PersonalQuotaEstimate } from "@/components/quota/personal-quota";
 import type { PersonalQuota } from "@/lib/personal-quota";
 
 export const dynamic = "force-dynamic";
-
-function quotaTime(value: string) {
-  return new Intl.DateTimeFormat("zh-CN", { timeZone: "Asia/Shanghai", month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(value));
-}
 
 type Channel = "agency" | "direct" | "exchange";
 type FundTheme = CatalogRow["theme"];
@@ -44,8 +41,14 @@ function channelRows(rows: CatalogRow[], channel: SalesChannel): CatalogRow[] {
   return rows.filter((row) => (channel === "agency" ? row.agencyStatus : row.directStatus) !== "unavailable");
 }
 
-function quotaHref(channel: SalesChannel, usdChannel: SalesChannel, sort: FundSort, type: FundTypeFilterValue) {
-  return `/quota?channel=${channel}&usdChannel=${usdChannel}&sort=${sort}&type=${type}`;
+type StatusFilter = "all" | "open" | "unknown" | "paused";
+type QuotaQuery = { channel: SalesChannel; usdChannel: SalesChannel; sort: FundSort; type: FundTypeFilterValue; status: StatusFilter; q: string };
+
+function quotaHref(query: QuotaQuery, change: Partial<QuotaQuery> = {}) {
+  const params = new URLSearchParams({ ...query, ...change });
+  if (params.get("status") === "all") params.delete("status");
+  if (!params.get("q")) params.delete("q");
+  return `/quota?${params}`;
 }
 
 function ChannelTabs({ label, selected, href }: { label: string; selected: SalesChannel; href: (channel: SalesChannel) => string }) {
@@ -64,23 +67,17 @@ function ChannelTabs({ label, selected, href }: { label: string; selected: Sales
   </nav>;
 }
 
-function amount(row: CatalogRow, channel: Channel) {
-  if (channel === "exchange") return "场内交易";
-  if (channel === "agency" && row.agencyStatus === "unavailable") return "仅直销";
-  if (isPaused(row, channel)) return "暂停申购";
-  const verified = channel === "direct" ? row.directStatus === "verified" : row.agencyStatus === "verified";
-  if (!verified) {
-    return "渠道待核验";
-  }
-  const status = channel === "direct" ? row.directTradeStatus : row.agencyTradeStatus;
-  const limit = channel === "direct" ? row.directDailyLimit : row.agencyDailyLimit;
+function amount(row: CatalogRow, channel: SalesChannel) {
+  const status = row[`${channel}TradeStatus`];
+  const limit = row[`${channel}DailyLimit`];
   if (status === "paused") return "暂停申购";
   if (status === "open") return "开放申购（上限未披露）";
   if (status === "limited" && limit != null) {
     return `${row.currency === "USD" ? "$" : "¥"}${limit.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
   }
-  return "额度待核验";
+  return "额度待核实";
 }
+
 
 function fee(row: CatalogRow, channel: Channel) {
   if (channel === "exchange") return "以券商为准";
@@ -92,43 +89,21 @@ function percent(value: number | null) {
   return value == null ? "—" : formatPercent(value, true);
 }
 
-function QuotaTotals({ rows }: { rows: CatalogRow[] }) {
-  if (rows.length === 0) return null;
-  const purchasable = estimatePurchasableQuota(rows);
-  const totals = {
-    direct: sumVerifiedQuota(channelRows(rows, "direct"), "direct"),
-    agency: sumVerifiedQuota(channelRows(rows, "agency"), "agency"),
-  };
-  return <div className="mb-5 overflow-hidden rounded-2xl border border-border bg-card">
-    <dl className="grid grid-cols-2 sm:grid-cols-[minmax(0,1.35fr)_minmax(0,1fr)_minmax(0,1fr)]">
-      <div className="col-span-2 border-b border-border px-5 py-4 sm:col-span-1 sm:border-b-0 sm:border-r">
-        <dt className="text-sm font-medium text-foreground">可购买额度</dt>
-        <dd className="font-display mt-2 text-3xl font-semibold leading-none tabular-nums">
-          {purchasable.coveredShares === 0 ? "—" : `¥${purchasable.total.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`}
-        </dd>
-        <p className="mt-2 text-xs text-muted-foreground">保守估算 · 已核验 {purchasable.coveredShares}/{purchasable.totalShares} 只份额</p>
-      </div>
-      {(["agency", "direct"] as const).map((channel) => {
-        const summary = totals[channel];
-        return <div key={channel} className={`min-w-0 px-4 py-4 ${channel === "agency" ? "border-r border-border" : ""}`}>
-          <dt className="text-xs text-muted-foreground">{channel === "direct" ? "直销" : "代销"}限额小计</dt>
-          <dd className="font-display mt-2 text-2xl font-semibold leading-none tabular-nums">
-            {summary.coveredShares === 0 ? "—" : `¥${summary.total.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`}
-          </dd>
-          <p className="mt-2 text-xs text-muted-foreground">覆盖 {summary.coveredShares}/{summary.totalShares} · {summary.quotaGroups} 组额度</p>
-        </div>;
-      })}
-    </dl>
-    <p className="border-t border-border px-5 py-2 text-xs text-muted-foreground">同一份额跨渠道的共用限额只计一次；直销、代销小计不可相加。</p>
-  </div>;
-}
-
-function FundTable({ rows, channel, sort, queryChannel, queryUsdChannel, type, typeOptions, personal = {} }: {
-  rows: CatalogRow[]; channel: Channel; sort: FundSort;
-  queryChannel: SalesChannel; queryUsdChannel: SalesChannel; type: FundTypeFilterValue;
-  typeOptions: FundTheme[];
+function FundTable({ rows, channel, query, today, sourceRows, scopes, personal = {} }: {
+  rows: CatalogRow[];
+  channel: Channel;
+  query: QuotaQuery;
+  today: string;
+  sourceRows: ReadonlyMap<string, CatalogRow>;
+  scopes: ReadonlyMap<string, { channels: Set<SalesChannel>; funds: Set<string> }>;
   personal?: Record<string, PersonalQuota>;
 }) {
+  const { sort } = query;
+  if (!rows.length) {
+    return <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
+      当前筛选下没有符合条件的基金。
+    </p>;
+  }
   const companyGroups = channel === "exchange"
     ? groupFundsByManager(rows)
     : sortOtcFundGroups(rows, channel, sort);
@@ -139,11 +114,9 @@ function FundTable({ rows, channel, sort, queryChannel, queryUsdChannel, type, t
     <TableHeader><TableRow>
       <TableHead>基金公司</TableHead>
       <TableHead>名称（代码）</TableHead>
-      <TableHead aria-label="基金类型">
-        {typeOptions.length > 1 ? <FundTypeFilter selected={type} channel={queryChannel} usdChannel={queryUsdChannel} sort={sort} availableTypes={typeOptions} /> : null}
-      </TableHead>
+      <TableHead>基金类型</TableHead>
       {channel !== "exchange" ? <TableHead aria-sort={quotaSort ? sort === "quota" ? "descending" : "ascending" : "none"}>
-        <Link href={quotaHref(queryChannel, queryUsdChannel, sort === "quota" ? "quota_asc" : "quota", type)} scroll={false}
+        <Link href={quotaHref(query, { sort: sort === "quota" ? "quota_asc" : "quota" })} scroll={false}
           aria-label={`可投额度，${quotaSort ? `当前${sort === "quota" ? "降序" : "升序"}，` : ""}点击按${sort === "quota" ? "升序" : "降序"}排列`}
           className={`inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${quotaSort ? "text-foreground" : ""}`}>
           可投额度 <span aria-hidden="true">{sort === "quota" ? "↓" : sort === "quota_asc" ? "↑" : "↕"}</span>
@@ -153,7 +126,7 @@ function FundTable({ rows, channel, sort, queryChannel, queryUsdChannel, type, t
       <TableHead>单位净值</TableHead>
       <TableHead>日涨跌</TableHead>
       {channel === "exchange" ? <TableHead>年化跟踪误差</TableHead> : <TableHead aria-sort={trackingSort ? sort === "tracking_asc" ? "ascending" : "descending" : "none"}>
-        <Link href={quotaHref(queryChannel, queryUsdChannel, sort === "tracking_asc" ? "tracking_desc" : "tracking_asc", type)} scroll={false}
+        <Link href={quotaHref(query, { sort: sort === "tracking_asc" ? "tracking_desc" : "tracking_asc" })} scroll={false}
           aria-label={`年化跟踪误差，${trackingSort ? `当前${sort === "tracking_asc" ? "升序" : "降序"}，` : ""}点击按${sort === "tracking_asc" ? "降序" : "升序"}排列`}
           className={`inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${trackingSort ? "text-foreground" : ""}`}>
           年化跟踪误差 <span aria-hidden="true">{sort === "tracking_asc" ? "↑" : sort === "tracking_desc" ? "↓" : "↕"}</span>
@@ -164,9 +137,14 @@ function FundTable({ rows, channel, sort, queryChannel, queryUsdChannel, type, t
     </TableRow></TableHeader>
     {companyGroups.map((group, groupIndex) => <TableBody key={`${channel}-${group.rows[0].code}`}>
       {group.rows.map((row, rowIndex) => {
-      const quotaObservedAt = channel === "direct" ? row.directQuoteObservedAt : row.agencyQuoteObservedAt;
-      const agencyEvidence = channel === "agency" ? row.agencySellers.find((seller) => seller.sourceUrl)?.sourceUrl : null;
-      const noticeEvidence = channel === "agency" ? row.agencyQuoteSourceUrl : channel === "direct" ? row.directQuoteSourceUrl : null;
+      const original = sourceRows.get(row.code) ?? row;
+      const rule = channel === "exchange" ? null : quotaRule(original, channel, today);
+      const checkedAt = rule?.observedAt ? formatBeijingDateTime(rule.observedAt) : null;
+      const agencyEvidence = channel === "agency" ? quotaEvidenceUrl(row.agencySellers.find((seller) => seller.sourceUrl)?.sourceUrl) : null;
+      const pool = channel === "exchange" ? null : documentedQuotaPool(original, channel);
+      const shared = pool ? scopes.get(pool) : undefined;
+      const scope = (shared?.channels.size ?? 0) > 1 ? "直销与代销共用额度" :
+        (shared?.funds.size ?? 0) > 1 ? "多个基金份额共用额度" : channel === "direct" ? "该份额 · 基金公司直销" : "该份额 · 代销规则";
       const personalQuota = personal[`${row.code}:${channel}`];
       return <TableRow key={`${channel}-${row.code}`} className={groupIndex > 0 && rowIndex === 0 ? "border-t border-t-border" : undefined}>
         {rowIndex === 0 ? <th scope="rowgroup" rowSpan={group.rows.length}
@@ -185,8 +163,13 @@ function FundTable({ rows, channel, sort, queryChannel, queryUsdChannel, type, t
           <span>{amount(row, channel)}</span>
           {agencyEvidence ? <EvidenceDialog kind="sales" fundName={row.name} code={row.code} sourceUrl={agencyEvidence}
             sellers={row.agencySellers} /> : null}
-          {noticeEvidence ? <EvidenceDialog kind="notice" fundName={row.name} code={row.code} sourceUrl={noticeEvidence} /> : null}
-          {quotaObservedAt ? <time dateTime={quotaObservedAt} className="mt-1 block text-xs text-muted-foreground">核验于 {quotaTime(quotaObservedAt)}</time> : null}
+          {shared && ((shared.channels.size > 1) || (shared.funds.size > 1))
+            ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">共用额度</span> : null}
+          {rule?.source ? <EvidenceDialog kind="notice" fundName={row.name} code={row.code} sourceUrl={rule.source}
+            quota={{ effectiveOn: rule.effectiveOn, checkedAt, scope }} /> : null}
+          {checkedAt ? <time dateTime={rule?.observedAt ?? undefined} className="mt-1 block text-xs text-muted-foreground">
+            {rule?.current ? "采集于" : "上次采集"} {checkedAt}
+          </time> : null}
         </TableCell> : null}
         {showPersonalQuota ? <TableCell>
           {personalQuota ? <PersonalQuotaEstimate value={personalQuota} /> : <span className="text-muted-foreground">—</span>}
@@ -206,66 +189,106 @@ function FundTable({ rows, channel, sort, queryChannel, queryUsdChannel, type, t
 export default async function QuotaPage({
   searchParams,
 }: {
-  searchParams: Promise<{ channel?: string; usdChannel?: string; sort?: string; type?: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const selectedChannel = params.channel === "direct" ? "direct" : "agency";
-  const selectedUsdChannel = params.usdChannel === "direct" ? "direct" : "agency";
-  const sort: FundSort = params.sort === "quota_asc" || params.sort === "tracking_asc" || params.sort === "tracking_desc" ? params.sort : "quota";
   const [allFunds, quotaStatus, user] = await Promise.all([listNasdaqFundsForRuntime(), fundDatabase().then((db) => readQuotaDailyStatus(db)), getCurrentUser()]);
-  const personal = user ? await readPersonalQuota(await fundDatabase(), user.id, allFunds) : {};
+  const today = quotaStatus.date;
+  const typeOptions = availableTypes(allFunds);
+  const defaultType: FundTypeFilterValue = typeOptions.includes("nasdaq_100") ? "nasdaq_100" : "all";
+  const type = params.type === "all" ? "all" : typeOptions.find((option) => option === params.type) ?? defaultType;
+  const query: QuotaQuery = {
+    channel: params.channel === "direct" ? "direct" : "agency",
+    usdChannel: params.usdChannel === "direct" ? "direct" : "agency",
+    sort: params.sort === "quota_asc" || params.sort === "tracking_asc" || params.sort === "tracking_desc" ? params.sort : "quota",
+    type,
+    status: params.status === "open" || params.status === "unknown" || params.status === "paused" ? params.status : "all",
+    q: typeof params.q === "string" ? params.q.trim().slice(0, 100) : "",
+  };
+  const personal = user ? await readPersonalQuota(await fundDatabase(), user.id, allFunds, today) : {};
   const quotaLabels = { scheduled: "今日额度待更新", collecting: "今日额度采集中", collected: "采集完成，等待上传", uploaded: "今日额度已更新", partial: "今日额度部分更新", failed: "今日额度采集失败", missing: "尚未收到今日额度" };
-  const visibleUniverse = allFunds.filter((fund) => fund.venue === "exchange" ||
-    (fund.currency === "USD" ? fund[selectedUsdChannel === "agency" ? "agencyStatus" : "directStatus"] :
-      fund[selectedChannel === "agency" ? "agencyStatus" : "directStatus"]) !== "unavailable");
-  const defaultType: FundTypeFilterValue = visibleUniverse.some((fund) => fund.theme === "nasdaq_100") ? "nasdaq_100" : "all";
-  const type: FundTypeFilterValue = params.type === "all" ? "all" :
-    params.type && Object.hasOwn(THEME, params.type) && visibleUniverse.some((fund) => fund.theme === params.type)
-      ? params.type as FundTheme : defaultType;
-  const selectType = (rows: CatalogRow[]) => type === "all" ? rows : rows.filter((fund) => fund.theme === type);
-  const allActiveFunds = allFunds.filter((fund) => fund.productType === "active");
-  const allCnyOtc = allFunds.filter((fund) => fund.productType !== "active" && fund.currency === "CNY" && fund.venue === "otc");
-  const allCnyExchange = allFunds.filter((fund) => fund.productType !== "active" && fund.currency === "CNY" && fund.venue === "exchange");
-  const allUsd = allFunds.filter((fund) => fund.productType !== "active" && fund.currency === "USD");
-  const activeFunds = selectType(allActiveFunds);
-  const cnyOtc = selectType(allCnyOtc);
-  const cnyExchange = selectType(allCnyExchange);
-  const usd = selectType(allUsd);
-  const visibleCnyOtc = channelRows(cnyOtc, selectedChannel);
-  const visibleActiveFunds = channelRows(activeFunds, selectedChannel);
-  const visibleUsd = channelRows(usd, selectedUsdChannel);
-  const cnyOtcTypes = availableTypes(channelRows(allCnyOtc, selectedChannel));
-  const cnyExchangeTypes = availableTypes(allCnyExchange);
-  const activeTypes = availableTypes(channelRows(allActiveFunds, selectedChannel));
-  const usdTypes = availableTypes(channelRows(allUsd, selectedUsdChannel));
+  const funds = currentQuotaRows(allFunds, today);
+  const sourceRows = new Map(allFunds.map((fund) => [fund.code, fund]));
+  const scopes = new Map<string, { channels: Set<SalesChannel>; funds: Set<string> }>();
+  for (const fund of funds) {
+    for (const channel of ["direct", "agency"] as const) {
+      if (fund[`${channel}TradeStatus`] !== "limited") continue;
+      const key = documentedQuotaPool(fund, channel);
+      if (!key) continue;
+      const pool = scopes.get(key) ?? { channels: new Set<SalesChannel>(), funds: new Set<string>() };
+      pool.channels.add(channel);
+      pool.funds.add(fund.code);
+      scopes.set(key, pool);
+    }
+  }
+
+  const byType = funds.filter((fund) => type === "all" || fund.theme === type);
+  const cnyOtc = byType.filter((fund) => fund.venue === "otc" && fund.currency === "CNY");
+  const matchesSearch = (fund: CatalogRow) => `${fund.name} ${fund.code}`.toLowerCase().includes(query.q.toLowerCase());
+  const visibleRows = (rows: CatalogRow[], channel: SalesChannel) => channelRows(rows, channel).filter((fund) => {
+    const status = fund[`${channel}TradeStatus`];
+    const matchesStatus = query.status === "all" || (query.status === "open" ? status === "open" || status === "limited" :
+      query.status === "unknown" ? status == null : status === "paused");
+    return matchesSearch(fund) && matchesStatus;
+  });
+  const visibleCny = visibleRows(cnyOtc, query.channel);
+  const cnyIndex = visibleCny.filter((fund) => fund.productType !== "active");
+  const cnyActive = visibleCny.filter((fund) => fund.productType === "active");
+  const cnyExchange = query.status === "all" ? byType.filter((fund) => fund.currency === "CNY" && fund.venue === "exchange" && matchesSearch(fund)) : [];
+  const usd = byType.filter((fund) => fund.currency === "USD" && fund.venue === "otc");
+  const visibleUsd = visibleRows(usd, query.usdChannel);
+  const table = { query, today, sourceRows, scopes, personal };
 
   return <>
     <PageHeader
-      title="纳指雷达"
-      lead="查看基金、申购状态与额度。"
+      title="额度雷达"
+      lead="查看今日可投额度、各渠道的适用范围和核验来源。"
       aside={<RefreshMarketButton />}
     />
     <div className="page-stack">
       <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-4 py-3 text-sm">
         <div><span className="font-medium">{quotaLabels[quotaStatus.state]}</span><span className="ml-3 text-muted-foreground">已接收 {quotaStatus.accepted}/{quotaStatus.expected} 个基金渠道</span></div>
-        <p className="text-xs text-muted-foreground">{quotaStatus.state === "uploaded" ? "每日 06:00 采集 · 北京时间" : "每日 06:00 采集；未更新渠道保留上次核验值"}{quotaStatus.receivedAt ? ` · 最近接收 ${quotaTime(quotaStatus.receivedAt)}` : ""}</p>
+        <p className="text-xs text-muted-foreground">每日 06:00 采集 · 北京时间{quotaStatus.receivedAt ? ` · 最近接收 ${formatBeijingDateTime(quotaStatus.receivedAt) ?? "—"}` : ""}</p>
       </div>
-      {visibleCnyOtc.length > 0 ? <Band label={`人民币场外基金（${visibleCnyOtc.length}）`}>
-        <QuotaTotals rows={cnyOtc} />
-        <ChannelTabs label="人民币销售渠道" selected={selectedChannel} href={(channel) => quotaHref(channel, selectedUsdChannel, sort, type)} />
-        <FundTable rows={visibleCnyOtc} channel={selectedChannel} sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={cnyOtcTypes} personal={personal} />
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <FundTypeFilter selected={type} channel={query.channel} usdChannel={query.usdChannel} sort={query.sort}
+          availableTypes={typeOptions} status={query.status} query={query.q} />
+        <form action="/quota" method="get" className="flex flex-wrap items-center gap-2">
+          <input type="hidden" name="type" value={type} />
+          <input type="hidden" name="channel" value={query.channel} />
+          <input type="hidden" name="usdChannel" value={query.usdChannel} />
+          <input type="hidden" name="sort" value={query.sort} />
+          <select aria-label="申购状态" name="status" key={query.status} defaultValue={query.status}
+            className="h-9 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring">
+            <option value="all">全部申购状态</option>
+            <option value="open">开放申购</option>
+            <option value="unknown">待核实</option>
+            <option value="paused">暂停申购</option>
+          </select>
+          <input aria-label="基金名称或代码" name="q" key={query.q} defaultValue={query.q} placeholder="基金名称或代码" maxLength={100}
+            className="h-9 w-44 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" />
+          <button type="submit" className="h-9 rounded-md border border-border bg-card px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">筛选</button>
+          {query.status !== "all" || query.q ? <Link href={quotaHref(query, { status: "all", q: "" })}
+            className="rounded px-2 text-sm text-muted-foreground underline hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">清除</Link> : null}
+        </form>
+      </div>
+      <QuotaTotals rows={cnyOtc} visibleCodes={new Set(visibleCny.map((fund) => fund.code))} channel={query.channel} today={today} />
+      {cnyOtc.length > 0 ? <Band label={`人民币场外基金（${visibleCny.length}）`}>
+        <ChannelTabs label="人民币销售渠道" selected={query.channel} href={(channel) => quotaHref(query, { channel })} />
+        {cnyIndex.length || !cnyActive.length ? <FundTable rows={cnyIndex} channel={query.channel} {...table} /> : null}
+        {cnyActive.length > 0 ? <div className="mt-5">
+          <h3 className="mb-2 text-sm font-medium text-muted-foreground">主动管理基金（{cnyActive.length}）</h3>
+          <FundTable rows={cnyActive} channel={query.channel} {...table} />
+        </div> : null}
       </Band> : null}
       {cnyExchange.length > 0 ? <Band label={`场内 ETF（${cnyExchange.length}）`}>
-        <FundTable rows={cnyExchange} channel="exchange" sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={cnyExchangeTypes} />
+        <FundTable rows={cnyExchange} channel="exchange" {...table} />
       </Band> : null}
-      {visibleActiveFunds.length > 0 ? <Band label={`主动管理基金（${visibleActiveFunds.length}）`}>
-        <ChannelTabs label="主动管理基金销售渠道" selected={selectedChannel} href={(channel) => quotaHref(channel, selectedUsdChannel, sort, type)} />
-        <FundTable rows={visibleActiveFunds} channel={selectedChannel} sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={activeTypes} personal={personal} />
+      {usd.length > 0 ? <Band label={`美元计价 QDII 份额（${visibleUsd.length}）`}>
+        <ChannelTabs label="美元销售渠道" selected={query.usdChannel} href={(usdChannel) => quotaHref(query, { usdChannel })} />
+        <FundTable rows={visibleUsd} channel={query.usdChannel} {...table} />
       </Band> : null}
-      {visibleUsd.length > 0 ? <Band label={`美元计价 QDII 份额（${visibleUsd.length}）`}>
-        <ChannelTabs label="美元销售渠道" selected={selectedUsdChannel} href={(channel) => quotaHref(selectedChannel, channel, sort, type)} />
-        <FundTable rows={visibleUsd} channel={selectedUsdChannel} sort={sort} queryChannel={selectedChannel} queryUsdChannel={selectedUsdChannel} type={type} typeOptions={usdTypes} personal={personal} />
-      </Band> : null}
+      {!cnyOtc.length && !cnyExchange.length && !usd.length ? <p className="text-sm text-muted-foreground">当前筛选下没有符合条件的基金。</p> : null}
     </div>
   </>;
 }

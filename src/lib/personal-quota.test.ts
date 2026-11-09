@@ -5,7 +5,9 @@ const today = "2026-11-04";
 const fund = (code = "A", override: Partial<PersonalQuotaFund> = {}): PersonalQuotaFund => ({ code, name: code, currency: "CNY",
   directStatus: "verified", agencyStatus: "verified", directTradeStatus: "limited", agencyTradeStatus: "limited",
   directDailyLimit: 100, agencyDailyLimit: 100, directLimitScope: null, agencyLimitScope: null,
-  directQuoteSourceUrl: "https://official.test/notice", agencyQuoteSourceUrl: "https://official.test/notice", ...override });
+  directQuoteSourceUrl: "https://official.test/notice", agencyQuoteSourceUrl: "https://official.test/notice",
+  directQuoteObservedAt: `${today}T01:00:00Z`, agencyQuoteObservedAt: `${today}T01:00:00Z`,
+  directQuoteEffectiveOn: today, agencyQuoteEffectiveOn: today, ...override });
 const plan = (override: Partial<QuotaPlan> = {}): QuotaPlan => ({ id: 1, symbol: "A", currency: "CNY", channel: "agency", account: "alipay", amount: 20,
   frequency: "daily", weekday: null, monthDay: null, startDate: "2026-11-02", importedThrough: null, cutoff: "before_15", ...override });
 const order = (override: Partial<QuotaOrder> = {}): QuotaOrder => ({ id: 1, symbol: "A", currency: "CNY", account: "alipay", planId: null,
@@ -55,13 +57,21 @@ describe("personal daily quota", () => {
     expect(estimate([plan()], [], funds)["USD:agency"]).toBeUndefined();
     expect(estimate([plan()], [], funds)["C:agency"]).toBeUndefined();
   });
+  it("keeps stale personal rules and potentially stale shared balances unknown", () => {
+    const funds = [fund("A", { agencyLimitScope: "combined" }), fund("C", {
+      agencyLimitScope: "combined", agencyQuoteEffectiveOn: "2026-11-03", agencyTradeStatus: "paused",
+    })];
+    const result = estimate([plan()], [], funds);
+    expect(result["A:agency"]).toMatchObject({ state: "unknown", remaining: null, scheduled: 20 });
+    expect(result["C:agency"]).toMatchObject({ state: "unknown", remaining: null });
+  });
   it("does decimal subtraction and reports excess without a negative remaining amount", () => {
     expect(estimate([plan({ amount: 0.2 })], [order({ cash: 0.1 })], [fund("A", { agencyDailyLimit: 0.3 })])["A:agency"])
       .toMatchObject({ remaining: 0, excess: 0 });
     expect(estimate([plan({ amount: 110 })])["A:agency"]).toMatchObject({ remaining: 0, excess: 10 });
   });
   it("does not invent a numeric balance for paused/unverified/unlimited/unknown-account rows", () => {
-    for (const override of [{ agencyTradeStatus: "paused" }, { agencyStatus: "unverified" }, { agencyTradeStatus: "open" }, { agencyDailyLimit: null }] as Partial<PersonalQuotaFund>[]) {
+    for (const override of [{ agencyTradeStatus: "paused" }, { agencyStatus: "unverified" }, { agencyTradeStatus: "open", agencyDailyLimit: null }, { agencyDailyLimit: null }] as Partial<PersonalQuotaFund>[]) {
       expect(estimate([plan()], [], [fund("A", override)])["A:agency"].remaining).toBeNull();
     }
     expect(estimate([plan()], [order({ account: "other" })])["A:agency"]).toMatchObject({ state: "unknown", remaining: null });
