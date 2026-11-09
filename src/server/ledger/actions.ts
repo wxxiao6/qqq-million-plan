@@ -62,6 +62,7 @@ function invalidateViews() {
   revalidatePath("/holdings/overview");
   revalidatePath("/holdings/manage");
   revalidatePath("/dca");
+  revalidatePath("/records");
   revalidatePath("/quota");
 }
 

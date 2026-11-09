@@ -1,3 +1,4 @@
+import { recordQueryRules } from "./record-filters";
 import { FUND_THEME_LABELS } from "./fund-theme";
 
 type QueryValue = string | string[] | undefined;
@@ -7,10 +8,13 @@ type Destination = { label: string; filters?: Record<string, Filter> };
 const oneOf = (...values: string[]): Filter => (value) => values.includes(value);
 const isRecordId: Filter = (value) => /^\d+$/.test(value) && Number.isSafeInteger(Number(value)) && Number(value) > 0;
 
+const holdingsFilters = { fund: (value: string) => /^\d{6}$/.test(value), account: recordQueryRules.account };
+
 const DESTINATIONS: Record<string, Destination> = {
-  "/holdings": { label: "收益与持仓" },
-  "/holdings/manage": { label: "收益与持仓" },
+  "/holdings": { label: "收益与持仓", filters: holdingsFilters },
+  "/holdings/manage": { label: "收益与持仓", filters: holdingsFilters },
   "/dca": { label: "我的定投", filters: { record: isRecordId } },
+  "/records": { label: "投资记录", filters: recordQueryRules },
   "/quota": {
     label: "额度雷达",
     filters: {
@@ -22,7 +26,7 @@ const DESTINATIONS: Record<string, Destination> = {
   },
 };
 // Only add entries after their destination is implemented.
-export const INVESTMENT_NAV = ["/holdings", "/dca", "/quota"].map((href) => ({
+export const INVESTMENT_NAV = ["/holdings", "/dca", "/quota", "/records"].map((href) => ({
   href,
   label: DESTINATIONS[href].label,
 }));

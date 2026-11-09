@@ -1,0 +1,76 @@
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { Download } from "lucide-react";
+import { ACCOUNT_LABELS, PLATFORM_ORDER } from "@/components/labels";
+import { PageHeader } from "@/components/region";
+import { PendingSubscriptionForm } from "@/components/holdings/pending-forms";
+import { RecordsSummary, RecordsTable } from "@/components/records/records-table";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { loginHref } from "@/lib/auth-navigation";
+import { parseRecordFilters, RECORD_STATES, RECORD_STATE_LABELS, recordsHref, type RecordSearch } from "@/lib/record-filters";
+import { getCurrentUser } from "@/server/auth/context";
+import { investmentRecordsD1, readInvestmentRecords, RECORDS_PAGE_SIZE } from "@/server/records/read";
+
+export const dynamic = "force-dynamic";
+
+const selectClass = "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground";
+
+export default async function RecordsPage({ searchParams }: { searchParams: Promise<RecordSearch> }) {
+  const filters = parseRecordFilters(await searchParams);
+  const user = await getCurrentUser();
+  if (!user) redirect(loginHref(recordsHref(filters)));
+
+  const { rows, totals, names, managers, plans } = await readInvestmentRecords(user.id, filters, await investmentRecordsD1());
+  const pageCount = Math.max(1, Math.ceil(totals.count / RECORDS_PAGE_SIZE));
+  if (filters.page > pageCount) redirect(recordsHref({ ...filters, page: pageCount }));
+
+  return <div className="space-y-5">
+    <PageHeader title="投资记录" lead="查看各平台的申购与扣款，集中处理差异或待确认份额。"
+      aside={<div className="flex flex-wrap items-center gap-2">
+        {totals.count > 0 ? <Button asChild variant="outline" size="sm">
+          <a href={recordsHref(filters, "/records/export")} download title="导出当前筛选范围内所有页，文件包含金额及份额">
+            <Download aria-hidden="true" />导出筛选结果
+          </a>
+        </Button> : <Button type="button" variant="outline" size="sm" disabled><Download aria-hidden="true" />导出筛选结果</Button>}
+        <PendingSubscriptionForm names={names} plans={plans} managers={managers} triggerLabel="记录实际申购"
+          initialAccount={filters.account || undefined} initialSymbol={filters.fund} />
+      </div>}
+    />
+    <form action="/records" method="get" key={recordsHref({ ...filters, page: 1 })}
+      className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card px-4 py-4" aria-label="投资记录筛选">
+      <label className="grid min-w-28 gap-1.5 text-xs text-muted-foreground">购买平台
+        <select name="account" defaultValue={filters.account} className={selectClass}>
+          <option value="">全部平台</option>
+          {PLATFORM_ORDER.map((value) => <option key={value} value={value}>{ACCOUNT_LABELS[value]}</option>)}
+        </select>
+      </label>
+      <label className="grid min-w-32 gap-1.5 text-xs text-muted-foreground">申购月份
+        <Input type="month" name="month" defaultValue={filters.month} className="h-10 bg-card text-foreground" />
+      </label>
+      <label className="grid min-w-40 flex-1 gap-1.5 text-xs text-muted-foreground">基金
+        <Input type="search" name="fund" defaultValue={filters.fund} maxLength={60} placeholder="基金名称或代码" className="h-10 bg-card text-foreground" />
+      </label>
+      <label className="grid min-w-28 gap-1.5 text-xs text-muted-foreground">记录状态
+        <select name="status" defaultValue={filters.status} className={selectClass}>
+          <option value="">全部状态</option>
+          {RECORD_STATES.map((value) => <option key={value} value={value}>{RECORD_STATE_LABELS[value]}</option>)}
+        </select>
+      </label>
+      <Button type="submit" className="h-10">筛选</Button>
+      <Button asChild variant="ghost" className="h-10"><Link href="/records">清空筛选</Link></Button>
+    </form>
+    <RecordsSummary totals={totals} />
+    <p className="text-xs leading-relaxed text-muted-foreground">系统估算来自定投计划或成交净值。实际扣款以购买平台记录为准，份额待确认时可以单笔处理。</p>
+    <RecordsTable rows={rows} />
+    {pageCount > 1 && <nav aria-label="投资记录分页" className="flex items-center justify-end gap-2 text-sm">
+      <span className="mr-2 text-muted-foreground">第 {filters.page} / {pageCount} 页</span>
+      {filters.page > 1 && <Button variant="outline" size="sm" asChild>
+        <Link href={recordsHref({ ...filters, page: filters.page - 1 })} prefetch={false}>上一页</Link>
+      </Button>}
+      {filters.page < pageCount && <Button variant="outline" size="sm" asChild>
+        <Link href={recordsHref({ ...filters, page: filters.page + 1 })} prefetch={false}>下一页</Link>
+      </Button>}
+    </nav>}
+  </div>;
+}

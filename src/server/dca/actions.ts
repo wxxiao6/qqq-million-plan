@@ -22,6 +22,7 @@ export type ActionResult = { ok: true } | { ok: false; error: string };
 
 function touch() {
   revalidatePath("/dca");
+  revalidatePath("/records");
   revalidatePath("/holdings");
   revalidatePath("/holdings/overview");
   revalidatePath("/holdings/manage");

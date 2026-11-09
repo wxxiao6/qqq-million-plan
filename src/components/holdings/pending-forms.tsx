@@ -16,7 +16,16 @@ import type { DcaPlanView } from "@/lib/dca";
 import { addPendingSubscription, finishPendingSubscription } from "@/server/ledger/actions";
 import type { Account, CutoffPeriod } from "@/server/ledger";
 
-export function PendingSubscriptionForm({ names, plans, managers = {} }: { names: Record<string, string>; plans: DcaPlanView[]; managers?: Record<string, string> }) {
+type SubscriptionPlan = Pick<DcaPlanView, "id" | "symbol" | "account" | "status" | "frequencyLabel" | "amount">;
+
+export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLabel = "补录待确认申购", initialAccount = "alipay", initialSymbol = "" }: {
+  names: Record<string, string>;
+  plans: readonly SubscriptionPlan[];
+  managers?: Record<string, string>;
+  triggerLabel?: string;
+  initialAccount?: Account;
+  initialSymbol?: string;
+}) {
   const router = useRouter();
   const formId = useId();
   const [open, setOpen] = useState(false);
@@ -41,11 +50,12 @@ export function PendingSubscriptionForm({ names, plans, managers = {} }: { names
     if (busy) return;
     setOpen(next);
     if (next) {
-      setSymbol(""); setAccount("alipay"); setPlanId(""); setExecutionOn(beijingTodayISO());
+      setSymbol(Object.hasOwn(names, initialSymbol) ? initialSymbol : "");
+      setAccount(initialAccount); setPlanId(""); setExecutionOn(beijingTodayISO());
       setCutoff(""); setCash(""); setFee("0"); setError(null);
     }
   }}>
-    <DialogTrigger asChild><Button size="sm" variant="outline">补录待确认申购</Button></DialogTrigger>
+    <DialogTrigger asChild><Button size="sm" variant="outline">{triggerLabel}</Button></DialogTrigger>
     <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
       <form className="flex min-h-0 flex-1 flex-col" aria-busy={busy} onSubmit={async (event) => {
         event.preventDefault();
@@ -55,7 +65,7 @@ export function PendingSubscriptionForm({ names, plans, managers = {} }: { names
         const data = new FormData(event.currentTarget);
         try {
           const result = await addPendingSubscription({
-            symbol, account, executionOn, cutoffPeriod: cutoff as CutoffPeriod,
+            symbol, account, executionOn: String(data.get("executionOn") ?? ""), cutoffPeriod: cutoff as CutoffPeriod,
             cashDebited: cashNumber, feeAmount: feeNumber,
             dcaPlanId: planId ? Number(planId) : null,
             note: String(data.get("note") || ""),
@@ -92,7 +102,7 @@ export function PendingSubscriptionForm({ names, plans, managers = {} }: { names
             <section className="space-y-3 border-t border-border pt-4" aria-labelledby={`${formId}-amount-title`}>
               <PendingSectionTitle id={`${formId}-amount-title`} number="02" title="申购时间与扣款" />
               <div className="grid gap-3 min-[480px]:grid-cols-2">
-                <div className="grid min-w-0 content-start gap-2"><Label htmlFor={`${formId}-date`}>实际申购日期</Label><Input id={`${formId}-date`} type="date" value={executionOn} onChange={(event) => { setExecutionOn(event.target.value); setError(null); }} className="h-11 min-w-0 rounded-xl" required /></div>
+                <div className="grid min-w-0 content-start gap-2"><Label htmlFor={`${formId}-date`}>实际申购日期</Label><Input id={`${formId}-date`} name="executionOn" type="date" defaultValue={executionOn} onChange={(event) => { setExecutionOn(event.target.value); setError(null); }} className="h-11 min-w-0 rounded-xl" required /></div>
                 <div className="grid min-w-0 content-start gap-2"><Label asChild><span id={`${formId}-cutoff-label`}>申请受理时间</span></Label>
                   <div role="group" aria-labelledby={`${formId}-cutoff-label`} className="grid grid-cols-2 gap-2">
                     {([["before_15", "15:00 前"], ["after_15", "15:00 后"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={cutoff === value} onClick={() => { setCutoff(value); setError(null); }}
@@ -185,33 +195,97 @@ function StoredFundPicker({ id, names, symbol, onSelect }: { id: string; names: 
   </div>;
 }
 
-export function ResolvePendingForm({ id, executionOn, cutoffPeriod, description }: { id: number; executionOn: string | null; cutoffPeriod: CutoffPeriod | null; description?: React.ReactNode }) {
+export function ResolvePendingForm({ id, executionOn, cutoffPeriod, description }: {
+  id: number;
+  executionOn: string | null;
+  cutoffPeriod: CutoffPeriod | null;
+  description?: React.ReactNode;
+}) {
   const router = useRouter();
+  const formId = useId();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger asChild><Button size="sm" variant="outline">处理待确认</Button></DialogTrigger>
-    <DialogContent className="max-h-[90dvh] overflow-y-auto"><form className="grid gap-4" onSubmit={async (event) => {
-      event.preventDefault(); setBusy(true); setError(null);
-      const data = new FormData(event.currentTarget);
-      try {
-        const result = await finishPendingSubscription({ id, outcome: "settled", shares: Number(data.get("shares")), tDate: String(data.get("tDate")), confirmedOn: String(data.get("confirmedOn")), executionOn: executionOn ?? String(data.get("executionOn")), cutoffPeriod: cutoffPeriod ?? String(data.get("cutoffPeriod")) as CutoffPeriod });
-        if (!result.ok) { setError(result.error); return; }
-        setOpen(false); router.refresh();
-      } finally { setBusy(false); }
-    }}>
-      <DialogHeader className="pr-5 text-left"><DialogTitle>确认申购份额</DialogTitle>{description ? <DialogDescription>{description}</DialogDescription> : null}</DialogHeader><FormError error={error} />
-      {!executionOn ? <div className="grid gap-2"><Label htmlFor={`execution-${id}`}>实际申购日期</Label><Input id={`execution-${id}`} name="executionOn" type="date" required /></div> : null}
-      {!cutoffPeriod ? <div className="grid gap-2"><Label htmlFor={`cutoff-${id}`}>申请受理时间</Label><select id={`cutoff-${id}`} name="cutoffPeriod" className="h-10 rounded-md border bg-background px-3" defaultValue="" required><option value="" disabled>请选择</option><option value="before_15">15:00 前</option><option value="after_15">15:00 后</option></select></div> : null}
-      <div className="grid gap-2"><Label htmlFor={`shares-${id}`}>确认份额</Label><Input id={`shares-${id}`} name="shares" type="number" min="0.000001" step="any" required /></div>
-      <div className="grid gap-2"><Label htmlFor={`t-date-${id}`}>基金确认的 T 日</Label><Input id={`t-date-${id}`} name="tDate" type="date" required /></div>
-      <div className="grid gap-2"><Label htmlFor={`confirm-date-${id}`}>份额确认日期</Label><Input id={`confirm-date-${id}`} name="confirmedOn" type="date" required /></div>
-      <DialogFooter><Button type="submit" disabled={busy}>确认份额</Button></DialogFooter>
-      <div className="flex gap-2 border-t pt-3">{([ ["failed", "申购失败"], ["cancelled", "已撤单"] ] as const).map(([outcome, label]) => <Button key={outcome} type="button" size="sm" variant="outline" disabled={busy} onClick={async () => {
-        setBusy(true); const result = await finishPendingSubscription({ id, outcome }); setBusy(false);
-        if (!result.ok) setError(result.error); else { setOpen(false); router.refresh(); }
-      }}>{label}</Button>)}</div>
-    </form></DialogContent>
+
+  async function save(input: Parameters<typeof finishPendingSubscription>[0], success: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await finishPendingSubscription(input);
+      if (!result.ok) { setError(result.error); return; }
+      setOpen(false);
+      router.refresh();
+      notifySaved(success);
+    } catch {
+      setError("暂时无法保存，填写的内容已保留，请重试。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Dialog open={open} onOpenChange={(next) => {
+    if (busy) return;
+    setOpen(next);
+    if (next) setError(null);
+  }}>
+    <DialogTrigger asChild><Button type="button" size="sm" variant="outline">处理待确认</Button></DialogTrigger>
+    <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <form className="grid gap-4" aria-busy={busy} onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        void save({
+          id,
+          outcome: "settled",
+          shares: Number(data.get("shares")),
+          tDate: String(data.get("tDate")),
+          confirmedOn: String(data.get("confirmedOn")),
+          executionOn: executionOn ?? String(data.get("executionOn")),
+          cutoffPeriod: cutoffPeriod ?? String(data.get("cutoffPeriod")) as CutoffPeriod,
+        }, "已确认申购份额");
+      }}>
+        <DialogHeader className="pr-5 text-left">
+          <DialogTitle>确认申购份额</DialogTitle>
+          <DialogDescription>请先核对平台扣款金额，再填写实际确认的份额和日期。{description && <span className="mt-1 block">{description}</span>}</DialogDescription>
+        </DialogHeader>
+        <FormError error={error} />
+        <fieldset disabled={busy} className="grid gap-4">
+          {!executionOn && <div className="grid gap-2">
+            <Label htmlFor={`${formId}-execution`}>实际申购日期</Label>
+            <Input id={`${formId}-execution`} name="executionOn" type="date" required />
+          </div>}
+          {!cutoffPeriod && <div className="grid gap-2">
+            <Label htmlFor={`${formId}-cutoff`}>申请受理时间</Label>
+            <select id={`${formId}-cutoff`} name="cutoffPeriod" className="h-10 rounded-md border bg-background px-3" defaultValue="" required>
+              <option value="" disabled>请选择</option>
+              <option value="before_15">15:00 前</option>
+              <option value="after_15">15:00 后</option>
+            </select>
+          </div>}
+          <div className="grid gap-2">
+            <Label htmlFor={`${formId}-shares`}>确认份额</Label>
+            <Input id={`${formId}-shares`} name="shares" type="number" min="0.000001" step="any" required />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`${formId}-t-date`}>基金确认的 T 日</Label>
+            <Input id={`${formId}-t-date`} name="tDate" type="date" required />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`${formId}-confirmed`}>份额确认日期</Label>
+            <Input id={`${formId}-confirmed`} name="confirmedOn" type="date" required />
+          </div>
+        </fieldset>
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>取消</Button>
+          <Button type="submit" disabled={busy}>确认份额</Button>
+        </DialogFooter>
+        <div className="flex gap-2 border-t pt-3">
+          {([["failed", "申购失败"], ["cancelled", "已撤单"]] as const).map(([outcome, label]) =>
+            <Button key={outcome} type="button" size="sm" variant="outline" disabled={busy}
+              onClick={() => void save({ id, outcome }, `申购记录已标记为${label}`)}>{label}</Button>,
+          )}
+        </div>
+      </form>
+    </DialogContent>
   </Dialog>;
 }
