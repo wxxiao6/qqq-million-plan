@@ -10,6 +10,7 @@ import { beijingTodayISO } from "@/lib/format";
 import { getCurrentUser } from "@/server/auth/context";
 import { loadHoldingBalanceBaselines } from "@/server/holdings/balance";
 import { loadHoldingsManagement } from "@/server/holdings/read";
+import { loadHoldingReturnHistory } from "@/server/returns/read";
 
 export const dynamic = "force-dynamic";
 
@@ -27,9 +28,11 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
     redirect(loginHref(query.size ? `/holdings?${query}` : "/holdings"));
   }
 
-  const [{ positions, names, managers, plans, pendingNames, syncErrors, qdiiFunds, fundCategories }, baselines] = await Promise.all([
+  const valuationDay = beijingTodayISO();
+  const [{ positions, names, managers, plans, pendingNames, syncErrors, qdiiFunds, fundCategories }, baselines, history] = await Promise.all([
     loadHoldingsManagement(user.id),
     loadHoldingBalanceBaselines(user.id),
+    loadHoldingReturnHistory(user.id, valuationDay),
   ]);
   return <>
     <PageHeader
@@ -39,11 +42,11 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
         <HoldingsDataDialog kind="nav" defaultSymbol={initialFund || undefined} />
         <HoldingsDataDialog kind="positions" />
         <PendingSubscriptionForm names={pendingNames} plans={plans} managers={managers} />
-        <HoldingBalanceDialog key={`${initialFund}:${initialAccount}`} initialFund={initialFund} initialAccount={rawAccountForPlatform(initialAccount) ?? "all"} today={beijingTodayISO()} funds={pendingNames} baselines={baselines} />
+        <HoldingBalanceDialog key={`${initialFund}:${initialAccount}`} initialFund={initialFund} initialAccount={rawAccountForPlatform(initialAccount) ?? "all"} today={valuationDay} funds={pendingNames} baselines={baselines} />
         <PositionForm calibratedPositions={baselines} fundOptions={names} fundManagers={managers} existingPositions={positions.filter((position) => !position.balanceAsOf).map(({ id, account, symbol, status, dcaPlanId }) => ({ id, account, symbol, status, dcaPlanId }))} />
       </div>}
     />
-    <HoldingsExplorer key={`${initialFund}:${initialAccount}`} positions={positions} names={names} managers={managers}
+    <HoldingsExplorer key={`${initialFund}:${initialAccount}`} positions={positions} history={history} names={names} managers={managers}
       initialFund={initialFund} initialAccount={initialAccount} syncErrors={syncErrors} qdiiFunds={qdiiFunds} fundCategories={fundCategories} />
   </>;
 }

@@ -3,7 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronDown, RotateCcw } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
-import { purchasePlatform } from "@/lib/purchase-platform";
+import { purchasePlatform, type PurchasePlatformRow } from "@/lib/purchase-platform";
 import { Money, Qty } from "@/components/money";
 import { decimal } from "@/lib/decimal";
 import { HOLDING_FUND_LABELS, type HoldingFundCategory, type HoldingFundScope } from "@/lib/fund-category";
@@ -11,11 +11,13 @@ import {
   filterHoldingFundScope, filterHoldingPositions, filterHoldingPurchaseScope, groupHoldingChannels, groupNasdaqHoldings,
   sortHoldingGroups, summarizeNasdaqHoldings, type HoldingChannelGroup, type HoldingGroup, type HoldingSortOrder,
 } from "@/lib/holdings-dashboard";
+import type { HoldingReturnHistory } from "@/lib/holding-return-history";
 import type { PositionDetail } from "@/server/ledger";
 import { HoldingsFilters } from "./holdings-filters";
 import { DeletePositionButton, PositionForm } from "./holdings-forms";
 import { PendingHoldingsDialog } from "./pending-holdings-dialog";
 import { RefreshFundNav } from "./refresh-fund-nav";
+import { HoldingReturnTrend } from "./return-trend";
 
 function incomeLabel(incomeDate: string | null): string {
   return incomeDate ? `${incomeDate} 收益` : "单日收益";
@@ -51,8 +53,9 @@ function SummaryMetric({ label, children, detail, prominent }: { label: string; 
   </>;
 }
 
-export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCategories = {}, syncErrors = {}, initialFund = "", initialAccount = "all" }: {
+export function HoldingsExplorer({ positions, history, names, managers, qdiiFunds, fundCategories = {}, syncErrors = {}, initialFund = "", initialAccount = "all" }: {
   positions: PositionDetail[];
+  history: HoldingReturnHistory;
   names: Record<string, string>;
   managers: Record<string, string>;
   qdiiFunds: Record<string, boolean>;
@@ -67,11 +70,17 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
   const [sort, setSort] = useState<HoldingSortOrder>("value");
   const showNumbers = useAmountVisibility();
 
-  const groups = useMemo(() => {
-    const scoped = filterHoldingFundScope(positions, names, scope, fundCategories);
-    const matched = filterHoldingPositions(scoped, names, query, "all");
-    return groupNasdaqHoldings(filterHoldingPurchaseScope(matched, managers, platform), names, qdiiFunds, fundCategories);
-  }, [positions, names, managers, qdiiFunds, fundCategories, query, platform, scope]);
+  const { groups, filteredHistory } = useMemo(() => {
+    function match<T extends PurchasePlatformRow & { account: string; exposure: PositionDetail["exposure"] }>(rows: T[]) {
+      const scoped = filterHoldingFundScope(rows, names, scope, fundCategories);
+      const matched = filterHoldingPositions(scoped, names, query, "all");
+      return filterHoldingPurchaseScope(matched, managers, platform);
+    }
+    return {
+      groups: groupNasdaqHoldings(match(positions), names, qdiiFunds, fundCategories),
+      filteredHistory: { dates: history.dates, series: match(history.series) },
+    };
+  }, [positions, history, names, managers, qdiiFunds, fundCategories, query, platform, scope]);
 
   const summary = useMemo(() => summarizeNasdaqHoldings(groups), [groups]);
   const sortedGroups = useMemo(() => sortHoldingGroups(groups, sort), [groups, sort]);
@@ -142,6 +151,8 @@ export function HoldingsExplorer({ positions, names, managers, qdiiFunds, fundCa
 
       <HoldingsFilters rows={positions} managers={managers} query={query} scope={scope} platform={platform} sort={sort}
         onQueryChange={setQuery} onScopeChange={setScope} onPlatformChange={setPlatform} onSortChange={setSort} />
+
+      <HoldingReturnTrend history={filteredHistory} filtered={isFiltered} />
 
       <div id="holdings-results" className="space-y-3">
         {sortedGroups.length ? sortedGroups.map((group) => <HoldingCard key={group.symbol} group={group} showNumbers={showNumbers}
