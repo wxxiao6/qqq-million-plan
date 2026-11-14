@@ -1,3 +1,4 @@
+import type { NamedPlatform } from "@/lib/named-platform";
 import { decimal } from "@/lib/decimal";
 import { INVALID_PLATFORM } from "@/server/platforms/named";
 import { beijingTodayISO } from "@/lib/format";
@@ -185,11 +186,12 @@ async function prepare(userId: string, drafts: DraftStatementRow[], d1?: Reconci
       || !Number.isInteger(row.line) || row.line < 2 || row.line > MAX_RECONCILIATION_ROWS + 1)) {
     return fail(`每批最多选择 ${MAX_RECONCILIATION_FILES} 个文件，共 ${MAX_RECONCILIATION_ROWS} 行`);
   }
-  let normalized = drafts.map((row) => normalizeStatementRow(row, today));
-  if (normalized.some((row) => typeof row !== "string" && row.platformKey)) {
-    const owned = new Set((await read<{ key: string }>(command("SELECT key FROM purchase_platforms WHERE user_id=?", userId), d1)).map(({ key }) => key));
-    normalized = normalized.map((row) => typeof row === "string" || !row.platformKey || owned.has(row.platformKey) ? row : INVALID_PLATFORM);
-  }
+  const platforms = await read<NamedPlatform>(command("SELECT key,name FROM purchase_platforms WHERE user_id=?", userId), d1);
+  const owned = new Set(platforms.map(({ key }) => key));
+  const normalized = drafts.map((draft) => {
+    const row = normalizeStatementRow(draft, today, platforms);
+    return typeof row === "string" || !row.platformKey || owned.has(row.platformKey) ? row : INVALID_PLATFORM;
+  });
   const keys = new Map<string, StatementRow>();
   const references = new Map<string, [string, string]>();
   for (const row of normalized) {

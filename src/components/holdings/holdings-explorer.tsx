@@ -3,6 +3,7 @@
 import { useMemo, useState, type ReactNode } from "react";
 import { ArrowUpRight, ChevronDown, RotateCcw } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
+import { useNamedPlatforms } from "@/components/platforms/platform-provider";
 import { purchasePlatform } from "@/lib/purchase-platform";
 import { Money, Qty } from "@/components/money";
 import { decimal } from "@/lib/decimal";
@@ -193,7 +194,7 @@ function HoldingCard({ group, showNumbers, fundOptions, fundManagers, syncError 
       {syncError ? <p className="text-xs text-limit">净值更新暂缓，估值沿用账本中最近可用的净值。</p> : null}
       {group.unvaluedCount > 0 ? <p className="text-xs text-limit">{group.unvaluedCount} 笔持仓缺少可用净值或份额，未计入市值与收益。</p> : null}
       {syncError || group.unvaluedCount > 0 ? <RefreshFundNav code={group.symbol} /> : null}
-      {channels.map((channel) => <ChannelSummary key={channel.account} channel={channel} group={group} showNumbers={showNumbers}
+      {channels.map((channel) => <ChannelSummary key={channel.key} channel={channel} group={group} showNumbers={showNumbers}
         fundOptions={fundOptions} fundManagers={fundManagers} />)}
     </div>
   </details>;
@@ -206,7 +207,8 @@ function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers
   fundOptions: Record<string, string>;
   fundManagers: Record<string, string>;
 }) {
-  const label = purchasePlatform({ account: channel.account, symbol: group.symbol }, fundManagers).label;
+  const { names: platformNames } = useNamedPlatforms();
+  const label = purchasePlatform({ account: channel.account, platformKey: channel.platformKey, symbol: group.symbol }, fundManagers, platformNames).label;
   const settled = channel.settledPositions.length > 0;
   const balanceAsOf = channel.settledPositions.find((position) => position.balanceAsOf)?.balanceAsOf;
   return <article aria-label={`${label}持仓明细`} className="space-y-3 rounded-xl border border-border bg-card px-4 py-3">

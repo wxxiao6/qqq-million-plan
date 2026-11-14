@@ -6,6 +6,8 @@ import { PageHeader } from "@/components/region";
 import { PendingSubscriptionForm } from "@/components/holdings/pending-forms";
 import { RecordsSummary, RecordsTable } from "@/components/records/records-table";
 import { ReconciliationDialog } from "@/components/records/reconciliation-dialog";
+import { isNamedPlatformKey } from "@/lib/named-platform";
+import { loadNamedPlatforms } from "@/server/platforms/read";
 import { parseDirectPlatformKey, rawAccountForPlatform, salesPlatform } from "@/lib/purchase-platform";
 import { formatBeijingDateTime } from "@/lib/format";
 import { readRecentReconciliations } from "@/server/records/reconciliation";
@@ -26,14 +28,17 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
   if (!user) redirect(loginHref(recordsHref(filters)));
 
   const db = await investmentRecordsD1();
-  const [{ rows, totals, names, managers, plans, directPlatforms }, batches] = await Promise.all([
+  const [{ rows, totals, names, managers, plans, directPlatforms }, batches, named] = await Promise.all([
     readInvestmentRecords(user.id, filters, db),
     readRecentReconciliations(user.id, db),
+    loadNamedPlatforms(user.id),
   ]);
   const selectedCompany = parseDirectPlatformKey(filters.account);
   const companyOptions = selectedCompany && !directPlatforms.some(({ value }) => value === selectedCompany)
     ? [...directPlatforms, { value: selectedCompany, label: salesPlatform("direct", selectedCompany).label }]
     : directPlatforms;
+  const namedSelected = isNamedPlatformKey(filters.account) ? filters.account : null;
+  const namedExists = namedSelected && named.some(({ key }) => key === namedSelected);
   const pageCount = Math.max(1, Math.ceil(totals.count / RECORDS_PAGE_SIZE));
   if (filters.page > pageCount) redirect(recordsHref({ ...filters, page: pageCount }));
 
@@ -47,7 +52,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
         </Button> : <Button type="button" variant="outline" size="sm" disabled><Download aria-hidden="true" />导出筛选结果</Button>}
         <ReconciliationDialog />
         <PendingSubscriptionForm names={names} plans={plans} managers={managers} triggerLabel="记录实际申购"
-          initialAccount={rawAccountForPlatform(filters.account) ?? undefined} initialSymbol={filters.fund} />
+          initialAccount={namedSelected ? namedExists ? namedSelected : undefined : rawAccountForPlatform(filters.account) ?? undefined} initialSymbol={filters.fund} />
       </div>}
     />
     <form action="/records" method="get" key={recordsHref({ ...filters, page: 1 })}
@@ -56,7 +61,11 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
       <label className="grid min-w-28 gap-1.5 text-xs text-muted-foreground">购买平台
         <select name="account" defaultValue={filters.account} className={selectClass}>
           <option value="">全部平台</option>
-          {PLATFORM_ORDER.map((value) => <option key={value} value={value}>{value === "gf_direct" ? "全部基金公司直销" : ACCOUNT_LABELS[value]}</option>)}
+          {PLATFORM_ORDER.map((value) => <option key={value} value={value}>{value === "gf_direct" ? "全部基金公司直销" : value === "other" ? "其他（未归类）" : ACCOUNT_LABELS[value]}</option>)}
+          {named.length ? <optgroup label="自定义代销平台">
+            {named.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
+          </optgroup> : null}
+          {namedSelected && !namedExists ? <option value={namedSelected}>未识别购买平台</option> : null}
           {companyOptions.length > 0 ? <optgroup label="基金公司直销">
             {companyOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
           </optgroup> : null}

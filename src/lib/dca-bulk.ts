@@ -2,7 +2,7 @@ import { DCA_ACCOUNT_LABELS, DCA_FREQUENCY_LABELS, WEEKDAY_LABELS } from "@/comp
 import { DCA_AGENCY_ACCOUNTS, DCA_DIRECT_ACCOUNTS, DCA_FREQUENCIES, validateDcaInput, type DcaAccount, type DcaFrequency, type DcaInput } from "./dca";
 import { previewDcaCreation, type DcaCreationMode } from "./dca-creation";
 import { readDelimitedText } from "./delimited-text";
-import { isNamedPlatformKey, normalizeNamedPlatformName, type NamedPlatform } from "./named-platform";
+import { findNamedPlatform, isNamedPlatformKey, type NamedPlatform } from "./named-platform";
 import { isISODate } from "./format";
 
 export const MAX_DCA_BULK_ROWS = 100;
@@ -61,8 +61,7 @@ export function dcaBulkAccount(value: string): DcaAccount | undefined {
 export function dcaBulkDestination(value: string, platforms: readonly NamedPlatform[] = []) {
   const account = dcaBulkAccount(value);
   if (account) return { account, platformKey: undefined, platformName: undefined };
-  const canonical = normalizeNamedPlatformName(value);
-  const platform = platforms.find(({ key, name }) => key === value || normalizeNamedPlatformName(name) === canonical);
+  const platform = findNamedPlatform(value, platforms);
   return platform ? { account: "other" as const, platformKey: platform.key, platformName: platform.name } : null;
 }
 

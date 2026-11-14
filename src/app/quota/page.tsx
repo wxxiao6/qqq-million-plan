@@ -15,6 +15,8 @@ import {
 } from "@/components/ui/table";
 import { groupFundsByManager, sortOtcFundGroups, type FundSort, type SalesChannel } from "@/lib/nasdaq-fund-sort";
 import { currentQuotaRows, documentedQuotaPool, quotaEvidenceUrl, quotaRule } from "@/lib/nasdaq-quota-summary";
+import { namedPlatformNames } from "@/lib/named-platform";
+import { loadNamedPlatforms } from "@/server/platforms/read";
 import { assessQuotaImpacts, nextQuotaInstallments, quotaImpactKey, type QuotaAssessment, type QuotaImpact, type QuotaRuleIndex } from "@/lib/quota-impact";
 import { readQuotaImpactRules } from "@/server/funds/quota-impact";
 import { loadOverviewDca } from "@/server/overview/read";
@@ -234,12 +236,13 @@ export default async function QuotaPage({
     q: typeof params.q === "string" ? params.q.trim().slice(0, 100) : "",
   };
   const db = await database;
-  const [personal, rules, dca] = await Promise.all([
+  const [personal, rules, dca, named] = await Promise.all([
     user ? readPersonalQuota(db, user.id, allFunds, today) : {},
     readQuotaImpactRules(db, allFunds, today),
     user ? loadOverviewDca() : null,
+    user ? loadNamedPlatforms(user.id) : [],
   ]);
-  const installments = dca ? nextQuotaInstallments(dca.plans, dca.records, today, dca.managers) : [];
+  const installments = dca ? nextQuotaInstallments(dca.plans, dca.records, today, dca.managers, namedPlatformNames(named)) : [];
   const { impacts, assessments } = assessQuotaImpacts({ today, rules, installments });
   const quotaLabels = { scheduled: "今日额度待更新", collecting: "今日额度采集中", collected: "采集完成，等待上传", uploaded: "今日额度已更新", partial: "今日额度部分更新", failed: "今日额度采集失败", missing: "尚未收到今日额度" };
   const funds = currentQuotaRows(allFunds, today);

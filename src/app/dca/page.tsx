@@ -9,6 +9,8 @@ import { loginHref } from "@/lib/auth-navigation";
 import { dcaFilterHref, readDcaFilters, resolveDcaAddPrefill } from "@/lib/dca-navigation";
 import { isDcaShareSelectable } from "@/lib/dca";
 import { beijingTodayISO } from "@/lib/format";
+import { isNamedPlatformKey, namedPlatformNames } from "@/lib/named-platform";
+import { loadNamedPlatforms } from "@/server/platforms/read";
 import { nextQuotaInstallments } from "@/lib/quota-impact";
 import { quotaRule } from "@/lib/nasdaq-quota-summary";
 import { salesDetails } from "@/lib/sales-channel-filter";
@@ -43,8 +45,8 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
     const planIds = new Set(board.plans.map((plan) => plan.id));
     return { board, records: listDcaExecutionHistory().filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
   })();
-  const [{ board, records, managers }, monthlyBudget] = await Promise.all([data, budget]);
-  const installments = nextQuotaInstallments(board.plans, records, today, managers);
+  const [{ board, records, managers }, monthlyBudget, named] = await Promise.all([data, budget, loadNamedPlatforms(owner.id)]);
+  const installments = nextQuotaInstallments(board.plans, records, today, managers, namedPlatformNames(named));
   const funds = params.add === "1" || installments.length ? await listNasdaqFundsForRuntime() : [];
   const rules = installments.length ? await readQuotaImpactRules(await database, funds, today) : {};
   const prefill = resolveDcaAddPrefill(params, board.candidates, (candidate, channel) => {
@@ -54,7 +56,7 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
     return rule.state === "open" || (rule.state === "limited" && (rule.limit ?? 0) > 0);
   });
   const filters = readDcaFilters(params);
-  if (filters.channel !== "direct" && filters.detail !== "all" && !salesDetails(board.plans, managers, filters.channel).includes(filters.detail)) filters.detail = "all";
+  if (filters.channel !== "direct" && !isNamedPlatformKey(filters.detail) && filters.detail !== "all" && !salesDetails(board.plans, managers, filters.channel).includes(filters.detail)) filters.detail = "all";
 
   return <>
     <PageHeader title="我的定投" lead="查看今天和接下来一周的安排，按平台整理投入。"

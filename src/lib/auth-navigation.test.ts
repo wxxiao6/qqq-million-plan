@@ -29,6 +29,17 @@ describe("login navigation", () => {
     }
   });
 
+  it("preserves a stable named platform in each login round trip", () => {
+    const key = "named:2fdbf36a-bc1a-42f6-8025-d9b3115ef383";
+    const account = new URLSearchParams({ account: key });
+    const plan = new URLSearchParams({ planChannel: "agency", platform: key });
+    for (const url of [`/holdings?${account}`, `/records?${account}`, `/dca?${plan}`]) {
+      const next = new URL(loginHref(url), "http://localhost").searchParams.get("next");
+      expect(resolveLoginDestination(next ?? undefined).href).toBe(url);
+    }
+    expect(resolveLoginDestination("/records?account=named%3Ainvalid").href).toBe("/records");
+  });
+
   it.each(["/dca?record=1&record=2", "/dca?record=0", "/dca?record=9007199254740992", "/dca?record=%2F%2Fevil.example", "/dca?next=//example.com"])("discards invalid or unknown parameters in %s", (next) => {
     expect(resolveLoginDestination(next).href).toBe("/dca");
   });

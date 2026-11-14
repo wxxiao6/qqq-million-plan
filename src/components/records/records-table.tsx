@@ -70,7 +70,8 @@ export function RecordsTable({ rows }: { rows: InvestmentRecord[] }) {
       <tbody className="divide-y divide-border/70">
         {rows.map((record) => {
           const closed = record.status === "failed" || record.status === "cancelled";
-          const platform = purchasePlatform(record, { [record.symbol]: record.manager });
+          const platform = purchasePlatform(record, { [record.symbol]: record.manager },
+            record.platformKey && record.platformName ? { [record.platformKey]: record.platformName } : {});
           const holding = new URLSearchParams({ fund: record.symbol, account: platform.key });
           return <tr key={record.id} className="align-top hover:bg-muted/25">
             <td className="whitespace-nowrap px-4 py-3">

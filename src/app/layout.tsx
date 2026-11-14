@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import type { ReactNode } from "react";
 import { IBM_Plex_Mono, IBM_Plex_Sans, Newsreader } from "next/font/google";
+import { NamedPlatformsProvider } from "@/components/platforms/platform-provider";
+import { loadNamedPlatforms } from "@/server/platforms/read";
 import { AppNav } from "@/components/app-nav";
 import { getCurrentUser } from "@/server/auth/context";
 import { UiProviders } from "@/components/ui-providers";
@@ -52,6 +54,7 @@ export default async function RootLayout({
   children,
 }: Readonly<{ children: ReactNode }>) {
   const user = await getCurrentUser();
+  const platforms = user ? await loadNamedPlatforms(user.id) : [];
   return (
     <html
       lang="zh-CN"
@@ -60,10 +63,12 @@ export default async function RootLayout({
     >
       <body className="min-h-full bg-background text-foreground" suppressHydrationWarning>
         <UiProviders>
+          <NamedPlatformsProvider key={user?.id ?? "guest"} initialPlatforms={platforms}>
           <AppNav user={user ? { email: user.email } : null} />
           <main className="app-main mx-auto w-full max-w-7xl px-5 py-9 sm:px-8 lg:px-10 lg:py-14">
             {children}
           </main>
+          </NamedPlatformsProvider>
         </UiProviders>
       </body>
     </html>

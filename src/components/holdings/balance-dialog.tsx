@@ -5,7 +5,10 @@ import { useRouter } from "next/navigation";
 import { Scale } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
 import { FormError } from "@/components/form-error";
-import { PLATFORM_LABELS, PLATFORM_ORDER, type AccountKey } from "@/components/labels";
+import { PurchasePlatformField } from "@/components/platforms/platform-field";
+import { useNamedPlatforms } from "@/components/platforms/platform-provider";
+import { effectivePlatformKey, isNamedPlatformKey } from "@/lib/named-platform";
+import { purchasePlatform, rawAccountForPlatform } from "@/lib/purchase-platform";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -22,16 +25,18 @@ function balanceText(balance: { shares: number; cost: number }, visible: boolean
   return visible ? `${shareFormat.format(balance.shares)} 份 · ${formatMoney(balance.cost)}` : "•••• 份 · ¥••••";
 }
 
-export function HoldingBalanceDialog({ funds, baselines, initialAccount, initialFund, today }: {
+export function HoldingBalanceDialog({ funds, managers = {}, baselines, initialAccount, initialFund, today }: {
   funds: Record<string, string>; baselines: HoldingBalanceBaseline[];
-  initialAccount: AccountKey | "all"; initialFund: string; today: string;
+  managers?: Record<string, string>; initialAccount: string; initialFund: string; today: string;
 }) {
   const id = useId();
   const router = useRouter();
   const showAmounts = useAmountVisibility();
+  const { names: platformNames } = useNamedPlatforms();
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState<HoldingBalanceInput>({
-    account: initialAccount === "all" ? "" : initialAccount, symbol: initialFund, asOf: today, shares: "", cost: "",
+    account: rawAccountForPlatform(initialAccount) ?? "", platformKey: isNamedPlatformKey(initialAccount) ? initialAccount : undefined,
+    symbol: initialFund, asOf: today, shares: "", cost: "",
   });
   const [preview, setPreview] = useState<HoldingBalancePreview | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,14 +90,13 @@ export function HoldingBalanceDialog({ funds, baselines, initialAccount, initial
         <DialogDescription>把某个平台上已确认的总份额和总成本记为基准。选择覆盖到哪一天，当日也包含在内。</DialogDescription>
       </DialogHeader>
       <form className="space-y-4" onSubmit={submit}>
-        {preview ? <BalancePreview preview={preview} visible={showAmounts} /> : <fieldset disabled={busy} className="grid grid-cols-2 gap-4">
-          <div className="space-y-2">
-            <Label htmlFor={`${id}-account`}>购买平台</Label>
-            <select id={`${id}-account`} className="h-9 w-full rounded-md border border-input bg-background px-3 text-sm" required value={draft.account} onChange={(event) => change("account", event.target.value)}>
-              <option value="" disabled>选择购买平台</option>
-              {PLATFORM_ORDER.map((account) => <option key={account} value={account}>{PLATFORM_LABELS[account]}</option>)}
-            </select>
-          </div>
+        {preview ? <BalancePreview preview={preview} visible={showAmounts} platform={purchasePlatform(preview.input, managers, platformNames).label} /> : <fieldset disabled={busy} className="grid grid-cols-2 gap-4">
+          <PurchasePlatformField id={`${id}-account`} includeDirect emptyLabel="选择购买平台" disabled={busy}
+            value={effectivePlatformKey(draft.account, draft.platformKey)} onChange={(value) => {
+              setDraft((old) => ({ ...old, account: rawAccountForPlatform(value) ?? "", platformKey: isNamedPlatformKey(value) ? value : undefined }));
+              setPreview(null);
+              setError(null);
+            }} />
           <div className="space-y-2">
             <Label htmlFor={`${id}-symbol`}>基金份额代码</Label>
             <Input id={`${id}-symbol`} list={`${id}-funds`} inputMode="numeric" maxLength={6} placeholder="六位代码" required value={draft.symbol} onChange={(event) => change("symbol", event.target.value)} />
@@ -122,7 +126,7 @@ export function HoldingBalanceDialog({ funds, baselines, initialAccount, initial
         <summary className="cursor-pointer font-medium">校准历史 · {baselines.length} 次</summary>
         <ul className="mt-3 divide-y divide-border">
           {baselines.map((baseline) => <li key={baseline.id} className="flex flex-wrap justify-between gap-x-4 gap-y-1 py-2">
-            <span>{PLATFORM_LABELS[baseline.account]} · {funds[baseline.symbol] ?? baseline.symbol} · {baseline.symbol}</span>
+            <span>{purchasePlatform(baseline, managers, platformNames).label} · {funds[baseline.symbol] ?? baseline.symbol} · {baseline.symbol}</span>
             <span className="text-muted-foreground">覆盖至 {baseline.asOf} · {balanceText(baseline, showAmounts)} · 保存于 {savedAtFormat.format(new Date(baseline.createdAt))}</span>
           </li>)}
         </ul>
@@ -131,11 +135,11 @@ export function HoldingBalanceDialog({ funds, baselines, initialAccount, initial
   </Dialog>;
 }
 
-function BalancePreview({ preview, visible }: { preview: HoldingBalancePreview; visible: boolean }) {
+function BalancePreview({ preview, visible, platform }: { preview: HoldingBalancePreview; visible: boolean; platform: string }) {
   const { input, fundName, before, after, covered, later, undated, pending, baseline } = preview;
   return <section aria-label="持仓校准预览" className="space-y-3">
     <div className="rounded-xl border border-copper/25 bg-copper/5 p-4">
-      <p className="font-medium">{PLATFORM_LABELS[input.account as AccountKey]} · {fundName} · {input.symbol}</p>
+      <p className="font-medium">{platform} · {fundName} · {input.symbol}</p>
       <p className="mt-1 text-sm text-muted-foreground">覆盖至 {input.asOf}{baseline ? ` · 原基准覆盖至 ${baseline.asOf}` : ""}</p>
       <p className="mt-1 text-sm text-muted-foreground">录入的平台总量 {balanceText({ shares: Number(input.shares), cost: Number(input.cost) }, visible)}</p>
       <dl className="mt-3 grid grid-cols-2 gap-3 text-sm">

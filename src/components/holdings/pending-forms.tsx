@@ -3,7 +3,9 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, Info, Loader2, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { ACCOUNT_LABELS } from "@/components/labels";
+import { PurchasePlatformField } from "@/components/platforms/platform-field";
+import { useNamedPlatforms } from "@/components/platforms/platform-provider";
+import { effectivePlatformKey, isNamedPlatformKey } from "@/lib/named-platform";
 import { purchasePlatform } from "@/lib/purchase-platform";
 import { FormError } from "@/components/form-error";
 import { FilterSelect } from "@/components/filter-select";
@@ -17,14 +19,14 @@ import type { DcaPlanView } from "@/lib/dca";
 import { addPendingSubscription, finishPendingSubscription } from "@/server/ledger/actions";
 import type { Account, CutoffPeriod } from "@/server/ledger";
 
-type SubscriptionPlan = Pick<DcaPlanView, "id" | "symbol" | "account" | "status" | "frequencyLabel" | "amount">;
+type SubscriptionPlan = Pick<DcaPlanView, "id" | "symbol" | "account" | "platformKey" | "status" | "frequencyLabel" | "amount">;
 
 export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLabel = "补录待确认申购", initialAccount = "alipay", initialSymbol = "" }: {
   names: Record<string, string>;
   plans: readonly SubscriptionPlan[];
   managers?: Record<string, string>;
   triggerLabel?: string;
-  initialAccount?: Account;
+  initialAccount?: string;
   initialSymbol?: string;
 }) {
   const router = useRouter();
@@ -33,26 +35,30 @@ export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLa
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [symbol, setSymbol] = useState("");
-  const [account, setAccount] = useState<Account>("alipay");
+  const [destination, setDestination] = useState("alipay");
   const [planId, setPlanId] = useState("");
   const [executionOn, setExecutionOn] = useState(beijingTodayISO);
   const [cutoff, setCutoff] = useState<CutoffPeriod | "">("");
   const [cash, setCash] = useState("");
   const [fee, setFee] = useState("0");
-  const availablePlans = plans.filter((plan) => plan.symbol === symbol && plan.account === account && plan.status !== "ended");
+  const { names: platformNames } = useNamedPlatforms();
+  const platformKey = isNamedPlatformKey(destination) ? destination : undefined;
+  const account = (platformKey ? "other" : destination) as Account;
+  const availablePlans = plans.filter((plan) => plan.symbol === symbol &&
+    effectivePlatformKey(plan.account, plan.platformKey) === destination && plan.status !== "ended");
   const cashNumber = Number(cash);
   const feeNumber = Number(fee || 0);
   const validCash = cash.trim() !== "" && Number.isFinite(cashNumber) && cashNumber >= 0.01;
   const validFee = Number.isFinite(feeNumber) && feeNumber >= 0 && (!validCash || feeNumber < cashNumber);
   const missing = !symbol ? "请从搜索结果中选择基金" : !isISODate(executionOn) ? "请填写实际申购日期" : !cutoff ? "请选择 15:00 前或后" : !validCash ? "请输入不小于 0.01 元的扣款金额" : !validFee ? "手续费须为非负数，且小于扣款金额" : null;
-  const platform = purchasePlatform({ symbol, account }, managers).label;
+  const platform = purchasePlatform({ symbol, account, platformKey }, managers, platformNames).label;
 
   return <Dialog open={open} onOpenChange={(next) => {
     if (busy) return;
     setOpen(next);
     if (next) {
       setSymbol(Object.hasOwn(names, initialSymbol) ? initialSymbol : "");
-      setAccount(initialAccount); setPlanId(""); setExecutionOn(beijingTodayISO());
+      setDestination(initialAccount); setPlanId(""); setExecutionOn(beijingTodayISO());
       setCutoff(""); setCash(""); setFee("0"); setError(null);
     }
   }}>
@@ -66,7 +72,7 @@ export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLa
         const data = new FormData(event.currentTarget);
         try {
           const result = await addPendingSubscription({
-            symbol, account, executionOn: String(data.get("executionOn") ?? ""), cutoffPeriod: cutoff as CutoffPeriod,
+            symbol, account, platformKey, executionOn: String(data.get("executionOn") ?? ""), cutoffPeriod: cutoff as CutoffPeriod,
             cashDebited: cashNumber, feeAmount: feeNumber,
             dcaPlanId: planId ? Number(planId) : null,
             note: String(data.get("note") || ""),
@@ -89,16 +95,15 @@ export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLa
               <div role="group" aria-label="购买渠道" className="grid grid-cols-2 gap-2">
                 {([["agency", "第三方平台"], ["direct", "基金公司直购"]] as const).map(([value, label]) => {
                   const selected = value === "direct" ? account === "gf_direct" : account !== "gf_direct";
-                  return <button key={value} type="button" aria-pressed={selected} onClick={() => { setAccount(value === "direct" ? "gf_direct" : "alipay"); setPlanId(""); setError(null); }}
+                  return <button key={value} type="button" aria-pressed={selected} onClick={() => { setDestination(value === "direct" ? "gf_direct" : "alipay"); setPlanId(""); setError(null); }}
                     className={`flex min-h-11 min-w-0 items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors ${selected ? "border-copper bg-copper/5 font-medium text-copper" : "border-border hover:bg-muted/40"}`}>
                     {label}{selected ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : null}
                   </button>;
                 })}
               </div>
               {account === "gf_direct" ? <p className="rounded-xl bg-muted/50 px-3 py-2.5 text-xs text-muted-foreground">{symbol ? `购买账户：${platform}` : "选择基金后，自动匹配所属基金公司。"}</p> :
-                <FilterSelect<Account> label="购买平台" value={account} onValueChange={(value) => { setAccount(value); setPlanId(""); setError(null); }}
-                  className="grid-cols-[auto_minmax(0,1fr)] items-center gap-3" triggerClassName="data-[size=default]:h-11 rounded-xl"
-                  options={(["alipay", "cmb", "jd", "other"] as const).map((value) => ({ value, label: ACCOUNT_LABELS[value] }))} />}
+                <PurchasePlatformField value={destination} disabled={busy}
+                  onChange={(value) => { setDestination(value); setPlanId(""); setError(null); }} />}
             </section>
             <section className="space-y-3 border-t border-border pt-4" aria-labelledby={`${formId}-amount-title`}>
               <PendingSectionTitle id={`${formId}-amount-title`} number="02" title="申购时间与扣款" />

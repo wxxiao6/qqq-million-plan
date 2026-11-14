@@ -4,7 +4,6 @@ import { fundDatabase } from "../funds/database";
 import { attachFundNavStatement, readPersonalFund } from "../funds/personal";
 import { requireUser } from "@/server/auth/context";
 import { revalidatePath } from "next/cache";
-import { roundMoney } from "@/lib/decimal";
 import { resolveHoldingNumbers } from "@/lib/holding-input";
 import { isISODate, todayISO } from "@/lib/format";
 import { getDb } from "../db";
@@ -228,48 +227,11 @@ function parseCsv(text: string): string[][] {
     .filter((row) => row.some((cell) => cell.length > 0));
 }
 
-export async function importPositionsCsv(csv: string): Promise<ActionResult> {
-  await requireUser();
-  if (process.env.CLOUDFLARE_RUNTIME === "1") {
-    const result = await importPositionsCsvD1(await cloudDatabase(), csv);
-    if (result.ok) invalidateViews();
-    return result;
-  }
-  const rows = parseCsv(csv);
-  if (rows.length === 0) return { ok: false, error: "CSV 为空" };
-  const start = /account|账户/i.test(rows[0][0] ?? "") ? 1 : 0;
-  const db = getDb();
-  const now = new Date().toISOString();
-  const insert = db.prepare(
-    `INSERT INTO positions (
-       account, exposure, symbol, shares, cost, status, note, recorded_on, updated_at
-     ) VALUES (?, 'nasdaq', ?, ?, ?, ?, NULL, ?, ?)`,
-  );
-  try {
-    const run = db.transaction(() => {
-      for (const row of rows.slice(start)) {
-        const [account, symbol, sharesRaw, costRaw, statusRaw] = row;
-        if (!ACCOUNTS.includes(account as Account)) {
-          throw new Error(`账户不合法：${account}`);
-        }
-        if (!symbol) throw new Error("基金代码不能为空");
-        const shares = Number(sharesRaw);
-        const cost = Number(costRaw);
-        const status = (statusRaw || "settled") as PositionStatus;
-        if (!Number.isFinite(shares) || shares <= 0) throw new Error("份额不合法");
-        if (!Number.isFinite(cost) || cost < 0) throw new Error("成本不合法");
-        if (!STATUSES.includes(status)) throw new Error("状态不合法");
-        const duplicateMessage = duplicateNasdaqHoldingMessage(db, account, symbol);
-        if (duplicateMessage) throw new Error(`${symbol}：${duplicateMessage}`);
-        insert.run(account, symbol, shares, roundMoney(cost), status, todayISO(), now);
-      }
-    });
-    run.immediate();
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "导入失败" };
-  }
-  touch();
-  return { ok: true };
+export async function importPositionsCsv(csv: string, defaultPlatform = ""): Promise<ActionResult> {
+  const user = await requireUser();
+  const result = await importPositionsCsvD1(await fundDatabase(), csv, user.id, defaultPlatform);
+  if (result.ok) invalidateViews();
+  return result;
 }
 
 export async function importNavCsv(csv: string): Promise<ActionResult> {

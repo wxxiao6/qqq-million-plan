@@ -3,6 +3,8 @@
 import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { FileUp, ListPlus } from "lucide-react";
+import { PurchasePlatformField } from "@/components/platforms/platform-field";
+import { useNamedPlatforms } from "@/components/platforms/platform-provider";
 import { dcaAccountLabel } from "@/components/labels";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
@@ -11,7 +13,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { sumMoney } from "@/lib/decimal";
 import {
-  DCA_BULK_ACCOUNTS, DCA_BULK_CHUNK, DCA_BULK_TEMPLATE, MAX_DCA_BULK_ROWS, MAX_DCA_BULK_TEXT,
+  DCA_BULK_CHUNK, DCA_BULK_TEMPLATE, MAX_DCA_BULK_ROWS, MAX_DCA_BULK_TEXT,
   type DcaBulkOutcome, type DcaBulkRow,
 } from "@/lib/dca-bulk";
 import { notifySaved } from "@/lib/notify";
@@ -26,6 +28,7 @@ const example = `购买平台,基金代码,每期金额,频率,周期日,起始�
 
 export function BulkPlanDialog() {
   const router = useRouter();
+  const { names: platformNames } = useNamedPlatforms();
   const upload = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
   const [defaultAccount, setDefaultAccount] = useState("");
@@ -46,7 +49,7 @@ export function BulkPlanDialog() {
   const backfills = targets.filter((row) => row.requiresConfirmation);
   const byPlatform = new Map<string, number>();
   for (const row of targets) byPlatform.set(row.account, (byPlatform.get(row.account) ?? 0) + 1);
-  const selectedPlatforms = [...byPlatform].map(([account, count]) => `${dcaAccountLabel(account)} ${count} 项`).join(" · ");
+  const selectedPlatforms = [...byPlatform].map(([account, count]) => `${platformNames[account] ?? dcaAccountLabel(account)} ${count} 项`).join(" · ");
   const resultRows = Object.values(outcomes);
   const created = resultRows.filter((result) => result.state === "created").length;
   const failed = resultRows.filter((result) => result.state === "failed").length;
@@ -156,11 +159,8 @@ export function BulkPlanDialog() {
       <div className="min-h-0 overflow-auto px-6 py-5" aria-busy={busy}>
         {!preview ? <div className="space-y-4">
           <div className="flex flex-wrap items-end justify-between gap-3">
-            <div className="grid gap-2"><Label htmlFor="bulk-dca-account">默认购买平台（选填）</Label>
-              <select id="bulk-dca-account" className="h-10 rounded-xl border border-input bg-card px-3 text-sm" value={defaultAccount} disabled={busy} onChange={(event) => setDefaultAccount(event.target.value)}>
-                <option value="">按表格逐项指定</option>{DCA_BULK_ACCOUNTS.map((account) => <option value={account} key={account}>{dcaAccountLabel(account)}</option>)}
-              </select>
-            </div>
+            <PurchasePlatformField id="bulk-dca-account" label="默认购买平台（选填）" includeDirect includeLegacyOther={false}
+              emptyLabel="按表格逐项指定" value={defaultAccount} onChange={setDefaultAccount} disabled={busy} />
             <div className="flex items-center gap-2">
               <a className="px-2 text-sm text-copper underline underline-offset-4" download="定投计划模板.csv" href={`data:text/csv;charset=utf-8,${encodeURIComponent(`\uFEFF${DCA_BULK_TEMPLATE}\r\n`)}`}>下载模板</a>
               <input ref={upload} type="file" accept=".csv,.tsv,text/csv,text/tab-separated-values" className="hidden" aria-label="上传定投计划文件" onChange={(event) => chooseFile(event.target.files?.[0])} />
@@ -172,7 +172,7 @@ export function BulkPlanDialog() {
           </div>
           {filename ? <p className="text-xs text-muted-foreground">已读取 {filename}，可在上方检查或修改。</p> : null}
           <div className="space-y-1 rounded-xl bg-muted/50 p-3.5 text-xs leading-relaxed text-muted-foreground">
-            <p>支持 UTF-8 CSV 或直接粘贴电子表格，每批最多 {MAX_DCA_BULK_ROWS} 项。平台列为空时使用默认平台，基金代码请保留前导零。</p>
+            <p>支持 UTF-8 CSV 或直接粘贴电子表格，每批最多 {MAX_DCA_BULK_ROWS} 项。平台列可填写已保存的平台名称，留空时使用默认平台。基金代码请保留前导零。</p>
             <p>频率可填每日、每周、每两周或每月。每周与每两周的周期日填 1–7（周一为 1），每月填 1–28。</p>
             <p>日期格式为 YYYY-MM-DD。过去的起始日期请在补录方式列填写「补录已有」，预览会列出将生成的记账。</p>
             <p>受理时段留空按 15:00 前处理。手续费类型可填费率或固定金额，费率列的 0.1 表示 0.1%。</p>
@@ -210,7 +210,7 @@ function BulkPlanRow({ row, outcome, checked, selectable, onToggle }: {
   const statusLabel = { created: "已添加", skipped: "已跳过", failed: "未成功", ready: "可添加", invalid: "需修改" }[status];
   return <tr className="border-b border-border/60 align-top last:border-0">
     <td className="whitespace-nowrap px-2 py-3 font-mono text-xs">{selectable ? <input type="checkbox" aria-label={`选中第 ${row.line} 行`} checked={checked} onChange={onToggle} className="mr-2 size-3.5 accent-[var(--copper)]" /> : null}{row.line}</td>
-    <td className="min-w-40 px-2 py-3"><p className="font-medium">{row.label ?? (row.symbol || "基金未填写")}</p><p className="mt-1 text-xs text-muted-foreground">{row.symbol || "—"} · {row.account ? dcaAccountLabel(row.account) : "平台未填写"}</p></td>
+    <td className="min-w-40 px-2 py-3"><p className="font-medium">{row.label ?? (row.symbol || "基金未填写")}</p><p className="mt-1 text-xs text-muted-foreground">{row.symbol || "—"} · {row.platformName ?? (row.account ? dcaAccountLabel(row.account) : "平台未填写")}</p></td>
     <td className="whitespace-nowrap px-2 py-3">{row.amount == null ? "—" : <DcaAmount value={row.amount} />}{row.frequency ? <p className="mt-1 text-xs text-muted-foreground">{row.frequency}</p> : null}</td>
     <td className="whitespace-nowrap px-2 py-3 font-mono text-xs">{row.firstDate ?? "—"}{row.nextDate && row.nextDate !== row.firstDate ? <p className="mt-1 text-muted-foreground">{row.nextDate}</p> : null}</td>
     <td className="whitespace-nowrap px-2 py-3 text-xs">{row.receipt ? <>{row.receipt.count} 笔 · <DcaAmount value={row.receipt.total} />{row.requiresConfirmation ? <p className="mt-1 text-muted-foreground">历史 {row.historicalCount} 笔</p> : null}</> : "—"}</td>

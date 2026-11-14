@@ -4,6 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import { ArrowUpRight } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
+import { useNamedPlatforms } from "@/components/platforms/platform-provider";
 import { purchasePlatform } from "@/lib/purchase-platform";
 import { Money } from "@/components/money";
 import { Button } from "@/components/ui/button";
@@ -21,6 +22,7 @@ export function PendingHoldingsDialog({ positions, names, managers, trigger }: {
   const [source, setSource] = useState("all");
   const [month, setMonth] = useState("all");
   const showNumbers = useAmountVisibility();
+  const { names: platformNames } = useNamedPlatforms();
   const amount = (value: number) => showNumbers ? <Money value={value} /> : <span aria-label="金额已隐藏">••••</span>;
   const pending = positions.filter((position) => position.status === "pending");
   const months = [...new Set(pending.map((position) => (position.executionOn ?? position.recordedOn)?.slice(0, 7)).filter((value): value is string => Boolean(value)))].sort().reverse();
@@ -46,7 +48,7 @@ export function PendingHoldingsDialog({ positions, names, managers, trigger }: {
       <div className="min-h-0 overflow-y-auto px-5 sm:px-6">
         {visible.length ? <div className="divide-y divide-border">{visible.map((position) => <article key={position.id} className="py-4">
           <div className="flex items-start justify-between gap-3">
-            <div className="min-w-0"><p className="text-sm font-medium leading-snug">{names[position.symbol] ?? position.symbol}</p><p className="mt-1 text-xs text-muted-foreground">{position.symbol} · {purchasePlatform(position, managers).label}</p></div>
+            <div className="min-w-0"><p className="text-sm font-medium leading-snug">{names[position.symbol] ?? position.symbol}</p><p className="mt-1 text-xs text-muted-foreground">{position.symbol} · {purchasePlatform(position, managers, platformNames).label}</p></div>
             <span className="shrink-0 text-sm font-semibold">{amount(position.cashDebited)}</span>
           </div>
           <p className="mt-2 text-xs text-muted-foreground">{position.executionOn ?? position.recordedOn ?? "日期待补充"} · {position.dcaPlanId != null ? "定投申购" : "手动申购"}{position.expectedConfirmOn ? ` · 预计确认 ${position.expectedConfirmOn}` : ""}</p>

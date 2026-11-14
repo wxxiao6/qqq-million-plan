@@ -89,6 +89,7 @@ export function nextQuotaInstallments(
   records: { planId: number; status: string; executionOn: string | null; recordedOn: string | null }[],
   today: string,
   managers: Record<string, string> = {},
+  platformNames: Record<string, string> = {},
 ) {
   const booked = new Map<number, string[]>();
   for (const record of records) {
@@ -100,7 +101,7 @@ export function nextQuotaInstallments(
   }
   return plans.flatMap((plan) => {
     const next = nextDcaInstallment(plan, today, booked.get(plan.id));
-    return next ? [quotaInstallment(plan, next, purchasePlatform(plan, managers))] : [];
+    return next ? [quotaInstallment(plan, next, purchasePlatform(plan, managers, platformNames))] : [];
   });
 }
 

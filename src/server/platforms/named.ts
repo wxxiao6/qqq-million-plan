@@ -4,7 +4,7 @@ import type { ReconcileD1 } from "../ledger/reconcile-d1";
 
 const reserved = new Set([
   ...Object.keys(ACCOUNT_LABELS), ...Object.values(ACCOUNT_LABELS),
-  "其他平台", "其他账户", "未归类", "招商银行", "京东金融", "基金公司直销", "全部平台",
+  "其他平台", "其他账户", "其他（未归类）", "未归类", "招商银行", "京东金融", "基金公司直销", "全部平台",
 ].map(normalizeNamedPlatformName));
 
 export async function listNamedPlatforms(db: ReconcileD1, userId: string): Promise<NamedPlatform[]> {

@@ -12,6 +12,7 @@ export type InvestmentRecord = {
   id: number;
   account: Account;
   platformKey?: string | null;
+  platformName?: string | null;
   symbol: string;
   name: string;
   manager: string | null;
@@ -90,10 +91,11 @@ function recordQuery(userId: string, filters: RecordFilters, directFunds: Direct
   }
   if (filters.status) { terms.push(`(${STATE})=?`); values.push(filters.status); }
 
-  const from = `FROM positions p LEFT JOIN funds f ON f.code=p.symbol WHERE ${terms.join(" AND ")}`;
+  const from = `FROM positions p LEFT JOIN funds f ON f.code=p.symbol
+    LEFT JOIN purchase_platforms n ON n.key=p.platform_key AND n.user_id=p.user_id WHERE ${terms.join(" AND ")}`;
   return {
     values,
-    list: `SELECT p.id,p.account,p.platform_key AS platformKey,p.symbol,COALESCE(f.name,p.symbol) AS name,f.manager,
+    list: `SELECT p.id,p.account,p.platform_key AS platformKey,n.name AS platformName,p.symbol,COALESCE(f.name,p.symbol) AS name,f.manager,
       p.dca_plan_id AS planId,p.execution_on AS executionOn,p.recorded_on AS recordedOn,
       p.cutoff_period AS cutoffPeriod,p.t_date AS tDate,p.confirmed_on AS confirmedOn,
       ${DEBIT} AS cashDebited,COALESCE(p.fee_amount,0) AS feeAmount,p.shares,p.status,

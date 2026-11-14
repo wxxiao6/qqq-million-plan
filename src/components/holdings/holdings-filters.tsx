@@ -3,6 +3,8 @@
 import { useEffect, useId, useRef } from "react";
 import { Search, X } from "lucide-react";
 import { FilterSelect } from "@/components/filter-select";
+import { useNamedPlatforms } from "@/components/platforms/platform-provider";
+import { isNamedPlatformKey } from "@/lib/named-platform";
 import { accountLabel, PLATFORM_ORDER } from "@/components/labels";
 import { directPlatformOptions, parseDirectPlatformKey, salesPlatform, type PurchasePlatformRow } from "@/lib/purchase-platform";
 import type { HoldingSortOrder } from "@/lib/holdings-dashboard";
@@ -11,7 +13,7 @@ import { HOLDING_FUND_SCOPES, type HoldingFundScope } from "@/lib/fund-category"
 const platforms = [
   { value: "all", label: "全部平台" },
   { value: "agency", label: "全部代销" },
-  ...PLATFORM_ORDER.map((value) => ({ value, label: value === "gf_direct" ? "全部基金公司直销" : accountLabel(value) })),
+  ...PLATFORM_ORDER.map((value) => ({ value, label: value === "gf_direct" ? "全部基金公司直销" : value === "other" ? "其他（未归类）" : accountLabel(value) })),
 ];
 const sorts = [{ value: "gain", label: "持有收益排序" }, { value: "gainRate", label: "持有收益率排序" }, { value: "value", label: "持仓市值排序" }, { value: "dayGain", label: "单日收益排序" }, { value: "navDate", label: "净值日期排序" }] as const;
 
@@ -29,6 +31,11 @@ export function HoldingsFilters({ rows, managers, query, scope, platform, sort, 
 }) {
   const search = useRef<HTMLInputElement>(null);
   const hintId = useId();
+  const { platforms: named } = useNamedPlatforms();
+  const destinations = named.map(({ key, name }) => ({ value: key, label: name }));
+  if (isNamedPlatformKey(platform) && !destinations.some(({ value }) => value === platform)) {
+    destinations.push({ value: platform, label: "未识别购买平台" });
+  }
   const companies = directPlatformOptions(rows, managers);
   if (parseDirectPlatformKey(platform) && !companies.some(({ value }) => value === platform)) {
     companies.push({ value: platform, label: salesPlatform("direct", platform).label });
@@ -70,7 +77,7 @@ export function HoldingsFilters({ rows, managers, query, scope, platform, sort, 
 
     <div className="mt-4 grid min-w-0 grid-cols-2 items-end gap-3 sm:grid-cols-3">
       <FilterSelect label="范围" ariaLabel="持仓范围" value={scope} onValueChange={onScopeChange} options={HOLDING_FUND_SCOPES} triggerClassName="data-[size=default]:h-11" />
-      <FilterSelect label="购买平台" value={platform} onValueChange={onPlatformChange} options={[...platforms, ...companies]} triggerClassName="data-[size=default]:h-11" />
+      <FilterSelect label="购买平台" value={platform} onValueChange={onPlatformChange} options={[...platforms, ...destinations, ...companies]} triggerClassName="data-[size=default]:h-11" />
       <FilterSelect<HoldingSortOrder> label="排序" value={sort} onValueChange={onSortChange} options={sorts} className="col-span-2 sm:col-span-1" triggerClassName="data-[size=default]:h-11" />
     </div>
   </div>;

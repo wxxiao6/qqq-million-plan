@@ -1,3 +1,4 @@
+import { effectivePlatformKey } from "./named-platform";
 import { parseDirectPlatformKey, purchaseChannel, purchasePlatform, type PurchasePlatformRow } from "./purchase-platform";
 import { decimal, roundMoney, sumDecimal, sumMoney } from "./decimal";
 import type { PositionDetail } from "@/server/ledger";
@@ -27,7 +28,7 @@ export function filterHoldingPositions(positions: PositionDetail[], names: Recor
   const normalized = query.trim().toLocaleLowerCase();
   const exactCode = /^\d{6}$/.test(normalized);
   return positions.filter((position) =>
-    (account === "all" || position.account === account) &&
+    (account === "all" || effectivePlatformKey(position.account, position.platformKey) === account) &&
     (!normalized || (exactCode ? position.symbol === normalized :
       `${position.symbol} ${names[position.symbol] ?? ""}`.toLocaleLowerCase().includes(normalized))),
   );
@@ -39,7 +40,7 @@ export function filterHoldingPurchaseScope<T extends PurchasePlatformRow>(rows: 
   if (account === "agency") return rows.filter((row) => purchaseChannel(row) === "agency");
   const directPlatform = parseDirectPlatformKey(account);
   if (directPlatform) return rows.filter((row) => purchasePlatform(row, managers).key === directPlatform);
-  return rows.filter((row) => row.account === account);
+  return rows.filter((row) => effectivePlatformKey(row.account, row.platformKey) === account);
 }
 
 type HoldingSourceCounts = { estimatedCount: number; confirmedCount: number; recordedCount: number; baselineCount: number };
@@ -105,6 +106,8 @@ export function sortHoldingGroups(groups: HoldingGroup[], sort: HoldingSortOrder
 }
 
 export type HoldingChannelGroup = {
+  key: string;
+  platformKey?: string | null;
   account: PositionDetail["account"];
   positions: PositionDetail[];
   settledPositions: PositionDetail[];
@@ -124,14 +127,16 @@ export type HoldingChannelGroup = {
 
 /** 展开基金时按销售渠道汇总实际持有；在途记录保留在对应渠道下。 */
 export function groupHoldingChannels(positions: PositionDetail[]): HoldingChannelGroup[] {
-  const byAccount = new Map<PositionDetail["account"], PositionDetail[]>();
+  const byAccount = new Map<string, PositionDetail[]>();
   for (const position of positions) {
-    const rows = byAccount.get(position.account) ?? [];
+    const key = effectivePlatformKey(position.account, position.platformKey);
+    const rows = byAccount.get(key) ?? [];
     rows.push(position);
-    byAccount.set(position.account, rows);
+    byAccount.set(key, rows);
   }
 
-  return [...byAccount].map(([account, rows]) => {
+  return [...byAccount].map(([key, rows]) => {
+    const { account, platformKey } = rows[0];
     const settledPositions = rows.filter((row) => row.status === "settled");
     const pendingPositions = rows.filter((row) => row.status === "pending");
     const valued = settledPositions.filter((row) => row.marketValue != null);
@@ -146,7 +151,9 @@ export function groupHoldingChannels(positions: PositionDetail[]): HoldingChanne
     const holdingPnl = marketValue != null ? roundMoney(decimal(marketValue).minus(sumMoney(valued.map((row) => row.cost)))) : null;
     const unvaluedCount = settledPositions.length - valued.length;
     return {
+      key,
       account,
+      platformKey,
       positions: rows,
       settledPositions,
       pendingPositions,

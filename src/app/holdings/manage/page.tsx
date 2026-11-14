@@ -3,7 +3,7 @@ import { HoldingBalanceDialog } from "@/components/holdings/balance-dialog";
 import { HoldingsDataDialog, PositionForm } from "@/components/holdings/holdings-forms";
 import { HoldingsExplorer } from "@/components/holdings/holdings-explorer";
 import { PendingSubscriptionForm } from "@/components/holdings/pending-forms";
-import { purchaseAccountFilter, rawAccountForPlatform } from "@/lib/purchase-platform";
+import { purchaseAccountFilter } from "@/lib/purchase-platform";
 import { PageHeader } from "@/components/region";
 import { loginHref } from "@/lib/auth-navigation";
 import { beijingTodayISO } from "@/lib/format";
@@ -39,8 +39,8 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
         <HoldingsDataDialog kind="nav" defaultSymbol={initialFund || undefined} />
         <HoldingsDataDialog kind="positions" />
         <PendingSubscriptionForm names={pendingNames} plans={plans} managers={managers} />
-        <HoldingBalanceDialog key={`${initialFund}:${initialAccount}`} initialFund={initialFund} initialAccount={rawAccountForPlatform(initialAccount) ?? "all"} today={beijingTodayISO()} funds={pendingNames} baselines={baselines} />
-        <PositionForm calibratedPositions={baselines} fundOptions={names} fundManagers={managers} existingPositions={positions.filter((position) => !position.balanceAsOf).map(({ id, account, symbol, status, dcaPlanId }) => ({ id, account, symbol, status, dcaPlanId }))} />
+        <HoldingBalanceDialog key={`${initialFund}:${initialAccount}`} initialFund={initialFund} initialAccount={initialAccount} today={beijingTodayISO()} funds={pendingNames} managers={managers} baselines={baselines} />
+        <PositionForm calibratedPositions={baselines} fundOptions={names} fundManagers={managers} existingPositions={positions.filter((position) => !position.balanceAsOf).map(({ id, account, platformKey, symbol, status, dcaPlanId }) => ({ id, account, platformKey, symbol, status, dcaPlanId }))} />
       </div>}
     />
     <HoldingsExplorer key={`${initialFund}:${initialAccount}`} positions={positions} names={names} managers={managers}

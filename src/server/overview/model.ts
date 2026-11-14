@@ -14,6 +14,7 @@ export function buildInvestmentOverview(
   records: DcaSummaryRecord[],
   managers: Record<string, string>,
   today: string,
+  platformNames: Record<string, string> = {},
 ) {
   const { positions, names, qdiiFunds, fundCategories } = holdings;
   const groups = groupNasdaqHoldings(positions, names, qdiiFunds, fundCategories);
@@ -24,7 +25,7 @@ export function buildInvestmentOverview(
   const holdingRows = new Map<string, typeof holdingPositions>();
   const destinations = new Map<string, ReturnType<typeof purchasePlatform>>();
   for (const position of holdingPositions) {
-    const platform = purchasePlatform(position, platformManagers);
+    const platform = purchasePlatform(position, platformManagers, platformNames);
     destinations.set(platform.key, platform);
     const rows = holdingRows.get(platform.key) ?? [];
     rows.push(position);
@@ -32,7 +33,7 @@ export function buildInvestmentOverview(
   }
   const planGroups = new Map<string, typeof dca.platforms[number]>();
   for (const planGroup of dca.platforms) {
-    const platform = salesPlatform(planGroup.channel, planGroup.detail);
+    const platform = salesPlatform(planGroup.channel, planGroup.detail, platformNames);
     destinations.set(platform.key, platform);
     planGroups.set(platform.key, planGroup);
   }

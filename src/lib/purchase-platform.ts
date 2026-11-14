@@ -1,9 +1,10 @@
 import { accountLabel, PLATFORM_ORDER, type AccountKey } from "@/components/labels";
+import { effectivePlatformKey, isNamedPlatformKey, type NamedPlatformKey } from "./named-platform";
 
 export type PurchaseChannel = "direct" | "agency";
-export type PurchasePlatformRow = { symbol: string; account: string | null; channelKind?: PurchaseChannel };
+export type PurchasePlatformRow = { symbol: string; account: string | null; platformKey?: string | null; channelKind?: PurchaseChannel };
 export type DirectPlatformKey = `direct:${string}`;
-export type PurchaseAccountFilter = AccountKey | DirectPlatformKey;
+export type PurchaseAccountFilter = AccountKey | DirectPlatformKey | NamedPlatformKey;
 export const UNKNOWN_SALES_DETAIL = "__unknown__";
 export const UNKNOWN_DIRECT_PLATFORM: DirectPlatformKey = "direct:__unknown__";
 
@@ -33,11 +34,11 @@ export function parseDirectPlatformKey(value: string): DirectPlatformKey | null 
 
 export function purchaseAccountFilter(value: unknown): PurchaseAccountFilter | null {
   if (typeof value !== "string") return null;
-  return PLATFORM_ORDER.find((account) => account === value) ?? parseDirectPlatformKey(value);
+  return PLATFORM_ORDER.find((account) => account === value) ?? (isNamedPlatformKey(value) ? value : parseDirectPlatformKey(value));
 }
 
 export function rawAccountForPlatform(value: string): AccountKey | null {
-  return PLATFORM_ORDER.find((account) => account === value) ?? (parseDirectPlatformKey(value) ? "gf_direct" : null);
+  return PLATFORM_ORDER.find((account) => account === value) ?? (isNamedPlatformKey(value) ? "other" : parseDirectPlatformKey(value) ? "gf_direct" : null);
 }
 
 export function purchaseChannel(row: PurchasePlatformRow): PurchaseChannel {
@@ -48,7 +49,7 @@ export function normalizeDirectPlatformDetail(detail: string): DirectPlatformKey
   return parseDirectPlatformKey(detail) ?? directPlatformKey(detail);
 }
 
-export function salesPlatform(channel: PurchaseChannel, detail: string) {
+export function salesPlatform(channel: PurchaseChannel, detail: string, platformNames: Record<string, string> = {}) {
   if (channel === "direct") {
     const key = normalizeDirectPlatformDetail(detail);
     return { channel, detail: key, key, label: key === UNKNOWN_DIRECT_PLATFORM ? "未识别基金公司" : key.slice(PREFIX.length) };
@@ -56,13 +57,14 @@ export function salesPlatform(channel: PurchaseChannel, detail: string) {
   if (detail === "gf_direct" || detail === UNKNOWN_SALES_DETAIL) {
     return { channel, detail, key: `agency:${detail}`, label: "平台待核实" };
   }
-  return { channel, detail, key: detail, label: accountLabel(detail) };
+  const label = isNamedPlatformKey(detail) ? platformNames[detail] ?? "未识别购买平台" : detail === "other" ? "其他（未归类）" : accountLabel(detail);
+  return { channel, detail, key: detail, label };
 }
 
-export function purchasePlatform(row: PurchasePlatformRow, managers: Record<string, string | null | undefined>) {
+export function purchasePlatform(row: PurchasePlatformRow, managers: Record<string, string | null | undefined>, platformNames?: Record<string, string>) {
   const channel = purchaseChannel(row);
-  const detail = channel === "direct" ? directPlatformKey(managers[row.symbol]) : row.account || UNKNOWN_SALES_DETAIL;
-  return salesPlatform(channel, detail);
+  const detail = channel === "direct" ? directPlatformKey(managers[row.symbol]) : effectivePlatformKey(row.account, row.platformKey) || UNKNOWN_SALES_DETAIL;
+  return salesPlatform(channel, detail, platformNames);
 }
 
 export function directPlatformOptions(rows: PurchasePlatformRow[], managers: Record<string, string | null | undefined>) {

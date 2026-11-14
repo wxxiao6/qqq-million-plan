@@ -19,6 +19,7 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, Di
 import { filterDcaBySalesChannel, plannedDcaEntries, summarizeDcaPlans } from "@/lib/dca-dashboard";
 import { dcaFilterHref, type DcaFilters } from "@/lib/dca-navigation";
 import { SalesChannelFilters } from "@/components/sales-channel-filter";
+import { useNamedPlatforms } from "@/components/platforms/platform-provider";
 import { purchasePlatform, salesPlatform } from "@/lib/purchase-platform";
 import { nextDcaInstallment, pendingDcaRevision } from "@/lib/dca-schedule";
 import { dcaChannelWarningLabel, dcaFrequencyLabel, type DcaPlanView, type DcaShareCandidate } from "@/lib/dca";
@@ -50,6 +51,7 @@ function ScheduleMetric({ label, value, detail, accent = false, href }: {
 
 export function DcaDashboard({ plans, candidates, emptyUniverse, records, managers, syncErrors, today, requestedRecordId, budget, filters }: Props) {
   const router = useRouter();
+  const { names: platformNames } = useNamedPlatforms();
   const { status, channel, detail, scope, query } = filters;
   const href = (change: Partial<DcaFilters>) => dcaFilterHref({ ...filters, ...change });
   const update = (change: Partial<DcaFilters>) => router.push(href(change), { scroll: false });
@@ -67,7 +69,7 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
       (scope === "all" || (scope === "today" ? planned?.todayPeriods : planned?.weekPeriods)) &&
       `${plan.name ?? ""} ${plan.symbol}`.toLowerCase().includes(term);
   }).sort((a, b) => (a.nextDebitDate ?? "9999").localeCompare(b.nextDebitDate ?? "9999") || a.id - b.id);
-  const scopeLabel = channel === "all" ? "全部平台" : detail === "all" ? channelLabel(channel) : salesPlatform(channel, detail).label;
+  const scopeLabel = channel === "all" ? "全部平台" : detail === "all" ? channelLabel(channel) : salesPlatform(channel, detail, platformNames).label;
   const rowRecords = (plan: DcaPlanView) => accountRecords.filter((record) => record.planId === plan.id);
 
 
@@ -112,7 +114,7 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
           href={href({ channel: item.channel, detail: item.detail })}
           aria-current={channel === item.channel && detail === item.detail ? "true" : undefined}
           className="rounded-xl border border-border bg-card px-4 py-3 hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-ring aria-[current=true]:border-primary">
-          <p className="flex items-center justify-between gap-2 text-sm font-medium">{salesPlatform(item.channel, item.detail).label}
+          <p className="flex items-center justify-between gap-2 text-sm font-medium">{salesPlatform(item.channel, item.detail, platformNames).label}
             <span className="text-xs text-muted-foreground">{item.count} 项计划</span></p>
           <p className="mt-2 text-xs text-muted-foreground">本月预计 <DcaAmount value={item.monthProjected} /> · 今日待记账 <DcaAmount value={item.todayPlanned} /></p>
         </Link>)}
@@ -157,7 +159,7 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
           const next = nextDcaInstallment(plan);
           return <tr key={plan.id} className="border-b border-border/70 last:border-b-0">
           <td className="max-w-64 px-2 py-4"><p className="font-medium leading-relaxed">{plan.name ?? plan.symbol}</p>
-            <p className="mt-1 text-xs text-muted-foreground"><span className="font-mono">{plan.symbol}</span> · {purchasePlatform(plan, managers).label}</p></td>
+            <p className="mt-1 text-xs text-muted-foreground"><span className="font-mono">{plan.symbol}</span> · {purchasePlatform(plan, managers, platformNames).label}</p></td>
           <td className="px-2 py-4"><DcaAmount value={plan.amount} /><p className="mt-1 text-xs text-muted-foreground">{plan.frequencyLabel}</p>{adjustment ? <p className="mt-1 text-xs text-copper">{adjustment.effectiveOn} 起 <DcaAmount value={adjustment.amount} /></p> : null}</td>
           <td className="px-2 py-4"><DcaAmount value={summary.perPlan.get(plan.id)?.monthProjected} /></td>
           <td className="px-2 py-4"><p className="font-mono text-xs">{plan.status === "active" ? next?.date ?? "—" : dcaStatusLabel(plan.status)}</p>{next && next.amount !== plan.amount ? <p className="mt-1 text-xs text-muted-foreground"><DcaAmount value={next.amount} /></p> : null}
@@ -187,12 +189,13 @@ function ExecutionSummary({ plan, records, managers }: { plan: DcaPlanView; reco
 
 
 function PlanDetail({ plan, candidates, emptyUniverse, records, today, managers }: { plan: DcaPlanView; candidates: DcaShareCandidate[]; emptyUniverse: boolean; records: DcaFeeDetail[]; today: string; managers: Record<string, string> }) {
+  const { names: platformNames } = useNamedPlatforms();
   const adjustment = pendingDcaRevision(plan.schedule, today);
   const historicalAdjustments = plan.schedule?.revisions.filter((revision) => revision.effectiveOn <= today) ?? [];
   return <Dialog><DialogTrigger asChild><Button variant="ghost" size="sm" className="text-copper">详情 →</Button></DialogTrigger>
     <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden p-0 sm:max-w-2xl"><DialogHeader className="border-b border-border px-6 py-5 text-left"><p className="text-xs font-semibold tracking-[.16em] text-copper">定投计划</p><DialogTitle className="pr-6 text-xl">{plan.name ?? plan.symbol}</DialogTitle><p className="font-mono text-xs text-muted-foreground">{plan.symbol} · {plan.shareClass} 类 · {dcaStatusLabel(plan.status)}</p></DialogHeader>
       <div className="space-y-6 overflow-y-auto px-6 py-5"><div className="grid grid-cols-2 gap-5 sm:grid-cols-4"><DetailMetric label="每期投入" value={<DcaAmount value={plan.amount} />} /><DetailMetric label="投入频率" value={plan.frequencyLabel} /><DetailMetric label="下次计划日" value={plan.status === "active" ? plan.nextDebitDate ?? "—" : "—"} /><DetailMetric label="累计记账金额" value={<DcaAmount value={records.filter((record) => record.status === "pending" || record.status === "settled").reduce((sum, record) => sum + record.cashDebited, 0)} />} /></div>
-        <div className="rounded-xl bg-muted/50 px-4 py-3 text-xs leading-6 text-muted-foreground"><p>渠道 / 基金公司或平台：{channelLabel(plan.channelKind)} / {purchasePlatform(plan, managers).label}　 ·　起始日：{plan.startDate}</p><p>手续费：{plan.feeKind === "rate" ? `${plan.feeValue}%` : plan.feeKind === "fixed" ? <>每次 <DcaAmount value={plan.feeValue} /></> : "未设置"}{plan.note ? `　 ·　备注：${plan.note}` : ""}</p>{plan.status === "active" && dcaChannelWarningLabel(plan.channelWarning) ? <p className="text-loss">{dcaChannelWarningLabel(plan.channelWarning)}</p> : null}{plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate < today ? <p className="text-copper">该期自动记账尚未完成，请检查页面提示。</p> : null}</div>
+        <div className="rounded-xl bg-muted/50 px-4 py-3 text-xs leading-6 text-muted-foreground"><p>渠道 / 基金公司或平台：{channelLabel(plan.channelKind)} / {purchasePlatform(plan, managers, platformNames).label}　 ·　起始日：{plan.startDate}</p><p>手续费：{plan.feeKind === "rate" ? `${plan.feeValue}%` : plan.feeKind === "fixed" ? <>每次 <DcaAmount value={plan.feeValue} /></> : "未设置"}{plan.note ? `　 ·　备注：${plan.note}` : ""}</p>{plan.status === "active" && dcaChannelWarningLabel(plan.channelWarning) ? <p className="text-loss">{dcaChannelWarningLabel(plan.channelWarning)}</p> : null}{plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate < today ? <p className="text-copper">该期自动记账尚未完成，请检查页面提示。</p> : null}</div>
         {adjustment ? <div className="rounded-xl border border-copper/25 bg-copper/5 px-4 py-3 text-sm"><p className="font-medium">待生效调整</p><p className="mt-1 text-xs text-muted-foreground">{adjustment.effectiveOn} 起 · <DcaAmount value={adjustment.amount} /> / 期 · {dcaFrequencyLabel(adjustment.frequency, adjustment.weekday, adjustment.monthDay)}</p></div> : null}
         {historicalAdjustments.length ? <details className="text-xs text-muted-foreground"><summary className="cursor-pointer font-medium">已生效的调整（{historicalAdjustments.length}）</summary><ul className="mt-2 space-y-1">{[...historicalAdjustments].reverse().map((revision) => <li key={revision.effectiveOn}>{revision.effectiveOn} 起 · <DcaAmount value={revision.amount} /> / 期 · {dcaFrequencyLabel(revision.frequency, revision.weekday, revision.monthDay)}</li>)}</ul></details> : null}
         <div><div className="mb-3 flex items-center justify-between"><h3 className="text-sm font-semibold">记账记录</h3><RecordsDialog managers={managers} records={records} plans={[plan]} trigger={<button type="button" className="text-xs text-copper underline underline-offset-4">查看全部 {records.length} 笔 →</button>} /></div><RecordList managers={managers} records={records.slice(0, 5)} plans={[plan]} compact /></div>
@@ -204,9 +207,10 @@ function PlanDetail({ plan, candidates, emptyUniverse, records, today, managers 
 function DetailMetric({ label, value }: { label: string; value: React.ReactNode }) { return <div><p className="text-xs text-muted-foreground">{label}</p><p className="mt-2 text-sm font-semibold">{value}</p></div>; }
 
 function RecordList({ records, plans, managers, compact = false }: { records: DcaFeeDetail[]; plans: DcaPlanView[]; managers: Record<string, string>; compact?: boolean }) {
+  const { names: platformNames } = useNamedPlatforms();
   const names = new Map(plans.map((plan) => [plan.id, plan.name ?? plan.symbol]));
   if (!records.length) return <p className="rounded-xl bg-muted/40 px-4 py-5 text-sm text-muted-foreground">暂无记账记录。计划到期后会自动生成记账记录。</p>;
-  return <div className="divide-y divide-border/70">{records.map((record) => <div key={record.positionId} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm font-medium">{compact ? (record.executionOn ?? record.recordedOn ?? "日期未知") : (names.get(record.planId) ?? record.symbol)}</p><p className="mt-1 text-xs text-muted-foreground">{record.autoGenerated ? "自动估算 · " : "手动记录 · "}{compact ? "" : `${record.executionOn ?? record.recordedOn ?? "日期未知"} · ${purchasePlatform(record, managers).label} · `}申购 <DcaAmount value={record.subscriptionAmount} /> · 手续费 <DcaAmount value={record.feeAmount} /></p></div><div className="text-right"><DcaAmount value={record.cashDebited} className="text-sm" /><p className="mt-1 text-xs text-muted-foreground">{record.status === "failed" || record.status === "cancelled" ? "原申请 · " : ""}{record.status === "settled" ? record.autoGenerated ? "自动来源" : "份额已核对" : record.status === "pending" ? "待确认" : record.status === "failed" ? "申购失败" : "已撤单"}{record.tDate ? ` · T日 ${record.tDate}` : ""}</p>{record.status === "pending" || record.status === "settled" ? <div className="mt-2 flex flex-wrap justify-end gap-2"><CorrectRecord record={record} />{record.status === "pending" ? <ResolvePendingForm id={record.positionId} executionOn={record.executionOn} cutoffPeriod={record.cutoffPeriod} /> : null}</div> : null}</div></div>)}</div>;
+  return <div className="divide-y divide-border/70">{records.map((record) => <div key={record.positionId} className="flex flex-wrap items-center justify-between gap-3 py-3"><div><p className="text-sm font-medium">{compact ? (record.executionOn ?? record.recordedOn ?? "日期未知") : (names.get(record.planId) ?? record.symbol)}</p><p className="mt-1 text-xs text-muted-foreground">{record.autoGenerated ? "自动估算 · " : "手动记录 · "}{compact ? "" : `${record.executionOn ?? record.recordedOn ?? "日期未知"} · ${purchasePlatform(record, managers, platformNames).label} · `}申购 <DcaAmount value={record.subscriptionAmount} /> · 手续费 <DcaAmount value={record.feeAmount} /></p></div><div className="text-right"><DcaAmount value={record.cashDebited} className="text-sm" /><p className="mt-1 text-xs text-muted-foreground">{record.status === "failed" || record.status === "cancelled" ? "原申请 · " : ""}{record.status === "settled" ? record.autoGenerated ? "自动来源" : "份额已核对" : record.status === "pending" ? "待确认" : record.status === "failed" ? "申购失败" : "已撤单"}{record.tDate ? ` · T日 ${record.tDate}` : ""}</p>{record.status === "pending" || record.status === "settled" ? <div className="mt-2 flex flex-wrap justify-end gap-2"><CorrectRecord record={record} />{record.status === "pending" ? <ResolvePendingForm id={record.positionId} executionOn={record.executionOn} cutoffPeriod={record.cutoffPeriod} /> : null}</div> : null}</div></div>)}</div>;
 }
 
 type RecordStatus = "all" | "pending" | "settled" | "failed" | "cancelled";

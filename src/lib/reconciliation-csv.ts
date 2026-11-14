@@ -1,7 +1,7 @@
 import { ACCOUNT_LABELS, PLATFORM_ORDER, type AccountKey } from "@/components/labels";
 import { decimal } from "@/lib/decimal";
 import { isISODate } from "@/lib/format";
-import { isNamedPlatformKey } from "./named-platform";
+import { findNamedPlatform, isNamedPlatformKey, type NamedPlatform } from "./named-platform";
 import { readDelimitedText } from "./delimited-text";
 
 export const MAX_RECONCILIATION_ROWS = 250;
@@ -87,13 +87,13 @@ function cents(input: string): number | null {
   return amount.lte(999999999999) ? amount.toNumber() : null;
 }
 
-export function normalizeStatementRow(draft: DraftStatementRow, today: string): StatementRow | string {
+export function normalizeStatementRow(draft: DraftStatementRow, today: string, platforms: readonly NamedPlatform[] = []): StatementRow | string {
   if (!draft || !draft.cells || RECONCILIATION_FIELDS.some((field) => typeof draft.cells[field] !== "string" || draft.cells[field].length > 160)) {
     return "字段不完整或超过允许长度";
   }
   if (draft.columnCountMismatch) return "列数与表头不一致";
   const cells = Object.fromEntries(RECONCILIATION_FIELDS.map((field) => [field, draft.cells[field].trim()])) as DraftStatementRow["cells"];
-  const platformKey = isNamedPlatformKey(cells.account) ? cells.account : undefined;
+  const platformKey = isNamedPlatformKey(cells.account) ? cells.account : findNamedPlatform(cells.account, platforms)?.key;
   const account = platformKey ? "other" : PLATFORM_ORDER.find((key) => key === cells.account || ACCOUNT_LABELS[key] === cells.account
     || (key === "gf_direct" && cells.account === "基金公司直销")
     || (key === "cmb" && cells.account === "招商银行"));

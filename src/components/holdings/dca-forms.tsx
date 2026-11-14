@@ -9,7 +9,6 @@ import { QuotaImpactDetails, QuotaInsufficient, QuotaRuleBasis } from "@/compone
 import { FormError } from "@/components/form-error";
 import {
   channelLabel,
-  DCA_ACCOUNT_LABELS,
   DCA_FEE_KIND_LABELS,
   DCA_FREQUENCY_LABELS,
   WEEKDAY_LABELS,
@@ -35,7 +34,6 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 import {
-  accountsForChannel,
   candidatesForChannel,
   DCA_EDIT_ACCOUNT_UNRESOLVED,
   DCA_FREQUENCIES,
@@ -46,7 +44,7 @@ import {
   calculateDcaFee,
   defaultDcaAccount,
   isLegalDcaAccount,
-  type DcaAccount,
+  resolveDcaDestination,
   type DcaChannelKind,
   type DcaFeeKind,
   type DcaExecutionStatus,
@@ -55,6 +53,9 @@ import {
   type DcaShareCandidate,
 } from "@/lib/dca";
 import { dcaTermsOn, nextDcaScheduleInstallment, pendingDcaRevision, revisedDcaTerms } from "@/lib/dca-schedule";
+import { PurchasePlatformField } from "@/components/platforms/platform-field";
+import { useNamedPlatforms } from "@/components/platforms/platform-provider";
+import { effectivePlatformKey, isNamedPlatformKey } from "@/lib/named-platform";
 import { purchasePlatform } from "@/lib/purchase-platform";
 import { quotaEditAssessment } from "@/lib/quota-impact";
 import { beijingTodayISO, isISODate, shiftISO, todayISO } from "@/lib/format";
@@ -80,7 +81,7 @@ const DCA_PLAN_DRAFT_KEY = "dca-plan-form-draft:v1";
 
 type DcaPlanDraft = {
   channelKind: DcaChannelKind;
-  account: DcaAccount;
+  account: string;
   frequency: DcaFrequency;
   weekday: string;
   monthDay: string;
@@ -162,7 +163,7 @@ export function DcaPlanForm({
   const formId = initial?.id ?? "new";
   const [channelKind, setChannelKind] = useState<DcaChannelKind>(prefill?.channel ?? "agency");
   const [share, setShare] = useState(prefill?.key ?? "");
-  const [account, setAccount] = useState<DcaAccount>(prefill?.account ?? defaultDcaAccount("agency"));
+  const [account, setAccount] = useState<string>(prefill?.account ?? defaultDcaAccount("agency"));
   const [frequency, setFrequency] = useState<DcaFrequency>(
     terms?.frequency ?? "weekly",
   );
@@ -210,9 +211,14 @@ export function DcaPlanForm({
   }, [options, fundSearch]);
 
   const selected = candidates.find((row) => row.key === (initial ? shareKey(initial.symbol, initial.shareClass) : share));
-  const identity = initial ?? (selected && { symbol: selected.symbol, shareClass: selected.shareClass, channelKind, account });
-  const editAccountError = initial && !isLegalDcaAccount(initial.channelKind, initial.account) ? DCA_EDIT_ACCOUNT_UNRESOLVED : null;
-  const purchasePlatformName = initial ? purchasePlatform(initial, managers).label : null;
+  const { names: platformNames } = useNamedPlatforms();
+  const platformKey = isNamedPlatformKey(account) ? account : null;
+  const identity = initial ?? (selected && { symbol: selected.symbol, shareClass: selected.shareClass, channelKind,
+    account: platformKey ? "other" : account, platformKey });
+  const editAccountError = initial && !(initial.platformKey
+    ? resolveDcaDestination(initial.channelKind, initial.account, initial.platformKey).ok
+    : isLegalDcaAccount(initial.channelKind, initial.account)) ? DCA_EDIT_ACCOUNT_UNRESOLVED : null;
+  const purchasePlatformName = initial ? purchasePlatform(initial, managers, platformNames).label : null;
   const cellStatus =
     identity?.channelKind === "direct"
       ? (selected?.directStatus ?? null)
@@ -220,7 +226,6 @@ export function DcaPlanForm({
   const selectedLimit = identity?.channelKind === "direct" ? selected?.directDailyLimit : selected?.agencyDailyLimit;
   const warning = selected ? dcaChannelWarning(cellStatus) : null;
   const warningText = dcaChannelWarningLabel(warning);
-  const channelAccounts = accountsForChannel(channelKind);
   const preview = previewDcaCreation({ frequency, startDate, weekday: Number(weekday), monthDay: Number(monthDay), amount: amount === "" ? NaN : Number(amount) }, initial ? startDate : today);
   const validEffective = isISODate(effectiveOn) && effectiveOn >= minimumEffective;
   const parsedFee = feeKind === "none" || feeValue === "" ? null : Number(feeValue);
@@ -238,7 +243,7 @@ export function DcaPlanForm({
   const previewConfirmed = confirmedPreview === previewKey;
   const creationError = initial ? null : validateDcaCreation({ frequency, startDate, weekday: Number(weekday), monthDay: Number(monthDay), amount: Number(amount), creationMode, confirmedBackfill: preview.ok ? { count: preview.count, total: preview.total, through: today } : undefined }, today);
   const duplicate = identity && existingPlans.find((plan) =>
-    plan.id !== initial?.id && plan.status !== "ended" && plan.symbol === identity.symbol && plan.account === identity.account,
+    plan.id !== initial?.id && plan.status !== "ended" && plan.symbol === identity.symbol && effectivePlatformKey(plan.account, plan.platformKey) === effectivePlatformKey(identity.account, identity.platformKey),
   );
   const invalid = !identity || Boolean(editAccountError) || Boolean(initial && !firstAdjusted) || !preview.ok || Boolean(creationError) || Boolean(duplicate) || (!initial && creationMode === "history" && preview.ok && preview.count > 0 && !previewConfirmed);
 
@@ -247,7 +252,10 @@ export function DcaPlanForm({
     const channel = isDcaChannelKind(draft?.channelKind) ? draft.channelKind : "agency";
     setChannelKind(channel);
     setShare("");
-    setAccount(draft?.account && isLegalDcaAccount(channel, draft.account) ? draft.account : defaultDcaAccount(channel));
+    const draftAccount = draft?.account;
+    const validDraftAccount = draftAccount && (isLegalDcaAccount(channel, draftAccount) ||
+      (channel === "agency" && isNamedPlatformKey(draftAccount) && Object.hasOwn(platformNames, draftAccount)));
+    setAccount(validDraftAccount ? draftAccount : defaultDcaAccount(channel));
     setFrequency(terms?.frequency ?? (isDcaFrequency(draft?.frequency) ? draft.frequency : "weekly"));
     setWeekday(terms ? String(terms.weekday ?? 3) : typeof draft?.weekday === "string" ? draft.weekday : "3");
     setMonthDay(terms ? String(terms.monthDay ?? 8) : typeof draft?.monthDay === "string" ? draft.monthDay : "8");
@@ -311,6 +319,7 @@ export function DcaPlanForm({
         shareClass: identity.shareClass,
         channelKind: identity.channelKind,
         account: identity.account,
+        platformKey: identity.platformKey,
         amount: Number(amount),
         feeKind: feeKind === "none" ? null : feeKind,
         feeValue: parsedFee,
@@ -399,7 +408,8 @@ export function DcaPlanForm({
               <div className="grid grid-cols-2 gap-2" role="group" aria-label="购买渠道">
                 {([["agency", "第三方平台", "支付宝、银行等"], ["direct", "基金公司直购", "基金公司 App / 官网"]] as const).map(([value, label, hint]) => <button key={value} type="button" aria-pressed={channelKind === value} onClick={() => onChannelChange(value)} className={`relative min-w-0 rounded-xl border px-3 py-3 text-left focus-visible:outline-2 focus-visible:outline-ring ${channelKind === value ? "border-copper bg-copper/5" : "border-border hover:bg-muted/40"}`}><span className="block pr-4 text-sm font-medium">{label}</span><span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{hint}</span>{channelKind === value ? <Check className="absolute right-3 top-3.5 size-3.5 text-copper" aria-hidden="true" /> : null}</button>)}
               </div>
-              {channelKind === "agency" ? <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3"><Label htmlFor={`dca-platform-${formId}`}>购买平台</Label><Select value={account} onValueChange={(value) => setAccount(value as DcaAccount)}><SelectTrigger id={`dca-platform-${formId}`} className="h-11 w-full"><SelectValue /></SelectTrigger><SelectContent>{channelAccounts.map((value) => <SelectItem key={value} value={value}>{DCA_ACCOUNT_LABELS[value]}</SelectItem>)}</SelectContent></Select></div> : <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">{selected ? purchasePlatform({ symbol: selected.symbol, account: "gf_direct" }, managers).label : "选择基金后，自动匹配所属基金公司。"}</p>}
+              {channelKind === "agency" ? <PurchasePlatformField id={`dca-platform-${formId}`} value={account} onChange={setAccount}
+                includeLegacyOther={false} disabled={pending} /> : <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">{selected ? purchasePlatform({ symbol: selected.symbol, account: "gf_direct" }, managers).label : "选择基金后，自动匹配所属基金公司。"}</p>}
               <div className="grid gap-2">
                 <Label htmlFor={`dca-fund-${formId}`}>基金名称或代码</Label>
                 {selected && !fundOpen ? <div className="flex items-start gap-3 rounded-xl border border-copper/25 bg-copper/5 p-3.5"><Check className="mt-0.5 size-4 shrink-0 text-copper" aria-hidden="true" /><div className="min-w-0 flex-1"><p className="text-sm font-medium leading-relaxed">{selected.name}</p><p className="mt-1 font-mono text-xs text-muted-foreground">{selected.symbol} · {selected.shareClass} 类</p></div><button type="button" className="text-xs text-copper underline underline-offset-4" onClick={() => { setFundSearch(""); setFundOpen(true); setFundActiveIndex(0); requestAnimationFrame(() => fundInput.current?.focus()); }}>更换</button></div> : <div className="relative" onBlur={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setFundOpen(false); }}>
@@ -473,6 +483,7 @@ export function DcaPlanForm({
 
 export function DcaExecutionForm({ plan, triggerLabel = "记录扣款" }: { plan: DcaPlanView; triggerLabel?: string }) {
   const router = useRouter();
+  const { names: platformNames } = useNamedPlatforms();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -510,7 +521,7 @@ export function DcaExecutionForm({ plan, triggerLabel = "记录扣款" }: { plan
           notifySaved("扣款已记录为待确认申购");
         } finally { setPending(false); }
       }}>
-        <DialogHeader className="text-left"><DialogTitle>记录实际扣款</DialogTitle><p className="text-sm text-muted-foreground">{plan.name ?? plan.symbol}（{plan.symbol}）· {plan.channelKind === "direct" ? "直销" : "代销"} · {plan.account ? DCA_ACCOUNT_LABELS[plan.account as DcaAccount] : "—"}</p></DialogHeader>
+        <DialogHeader className="text-left"><DialogTitle>记录实际扣款</DialogTitle><p className="text-sm text-muted-foreground">{plan.name ?? plan.symbol}（{plan.symbol}）· {plan.channelKind === "direct" ? "直销" : "代销"} · {purchasePlatform(plan, {}, platformNames).label}</p></DialogHeader>
         <FormError error={error} />
         <div className="grid gap-2"><Label htmlFor={`dca-execution-date-${plan.id}`}>实际申购日期</Label><Input id={`dca-execution-date-${plan.id}`} type="date" value={executionDate} onChange={(event) => setExecutionDate(event.target.value)} required /></div>
         <div className="grid gap-2"><Label>申请受理时间</Label><Select value={executionStatus} onValueChange={(value) => setExecutionStatus(value as DcaExecutionStatus)}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="bought_before_cutoff">15:00 前</SelectItem><SelectItem value="bought_after_cutoff">15:00 后</SelectItem></SelectContent></Select></div>

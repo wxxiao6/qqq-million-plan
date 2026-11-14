@@ -11,6 +11,12 @@ import { savePositionD1 } from "../ledger/positions-d1";
 import { confirmHoldingBalance, previewHoldingBalance } from "../holdings/balance";
 import { applyReconciliation, previewReconciliation } from "../records/reconciliation";
 import { commitDcaBulk, previewDcaBulk } from "../dca/bulk";
+import { readInvestmentRecords, readInvestmentRecordsForExport } from "../records/read";
+import { investmentRecordsCsv } from "../records/csv";
+import { importPositionsCsvD1 } from "../ledger/import-d1";
+import { listPositionDetails } from "../ledger";
+import { filterHoldingPurchaseScope, groupHoldingChannels } from "@/lib/holdings-dashboard";
+import { parseRecordFilters } from "@/lib/record-filters";
 import { listNamedPlatforms, registerNamedPlatform, resolveNamedPlatform } from "./named";
 
 const ledger = isolatedLedger();
@@ -65,7 +71,7 @@ describe("具名购买平台存储", () => {
       { account: "other", platform_key: a, user_id: owner, cash_debited: 100 },
       { account: "other", platform_key: b, user_id: owner, cash_debited: 20 },
     ]);
-    const drafts = [a, b].map((account, index) => ({
+    const drafts = [a, "示例银行　Ｂ"].map((account, index) => ({
       file: index + 1, line: 2, cells: { account, symbol: basePlan.symbol, executionOn: later,
         cash: index ? "20.00" : "98.00", fee: "0", shares: index ? "2" : "10", tDate: later,
         confirmedOn: later, cutoff: "before_15", reference: "bank-reference-01" },
@@ -103,6 +109,36 @@ describe("具名购买平台存储", () => {
     expect(ledger.db.prepare("SELECT COALESCE(platform_key,account) AS key,shares FROM portfolio_valuation_positions WHERE status='settled' ORDER BY shares DESC,id").all()).toEqual([
       { key: a, shares: 30 }, { key: b, shares: 10 }, { key: "other", shares: 10 },
     ]);
+  });
+
+  it("命名平台 CSV 与历史其他账户独立导入、筛选和导出", async () => {
+    const { db, a, b } = await banks();
+    const source = [
+      "购买平台,symbol,shares,cost,status",
+      '"示例银行　Ａ",019547,10,50,settled',
+      ",019547,20,80,settled",
+      "other,019547,30,110,settled",
+    ].join("\n");
+    expect(await importPositionsCsvD1(db, source, owner, b)).toEqual({ ok: true });
+    expect(await importPositionsCsvD1(db, "示例银行 A,019547,1,1,settled", owner)).toMatchObject({ ok: false });
+    expect(await importPositionsCsvD1(db, `jd,016452,1,1,settled\n${a},016452,1,1,settled`, otherUser)).toMatchObject({ ok: false });
+    expect(ledger.db.prepare("SELECT COUNT(*) FROM positions WHERE symbol='016452'").pluck().get()).toBe(0);
+    const positions = listPositionDetails(owner);
+    expect(groupHoldingChannels(positions).map(({ key, cost }) => [key, cost])).toEqual([[a, 50], [b, 80], ["other", 110]]);
+    expect(filterHoldingPurchaseScope(positions, {}, "other").map((row) => row.cost)).toEqual([110]);
+    expect(filterHoldingPurchaseScope(positions, {}, a).map((row) => row.cost)).toEqual([50]);
+
+    const pending = { account: "other" as const, symbol: "019547", executionOn: today, cutoffPeriod: "before_15" as const, cashDebited: 15, feeAmount: 0 };
+    for (const platformKey of [a, b, null]) {
+      expect(await createPendingSubscriptionD1(db, { ...pending, platformKey }, owner)).toMatchObject({ ok: true });
+    }
+    for (const [key, name] of [[a, "示例银行 A"], [b, "示例银行 B"], ["other", "其他（未归类）"]]) {
+      const filters = parseRecordFilters({ account: key });
+      const rows = await readInvestmentRecordsForExport(owner, filters, db);
+      expect((await readInvestmentRecords(owner, filters, db)).totals).toMatchObject({ count: 1, pendingCents: 1500 });
+      expect(rows).toHaveLength(1);
+      expect(investmentRecordsCsv(rows)).toContain(name);
+    }
   });
 
   it("批量模板识别同一所有者的平台名称及稳定键", async () => {

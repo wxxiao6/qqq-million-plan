@@ -6,7 +6,10 @@ import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, Calculator, Check, ChevronDown, Loader2, Pencil, Trash2, Upload } from "lucide-react";
 import { FormError } from "@/components/form-error";
-import { ACCOUNT_LABELS, type AccountKey, type PositionStatus } from "@/components/labels";
+import type { AccountKey, PositionStatus } from "@/components/labels";
+import { PurchasePlatformField } from "@/components/platforms/platform-field";
+import { useNamedPlatforms } from "@/components/platforms/platform-provider";
+import { effectivePlatformKey, isNamedPlatformKey } from "@/lib/named-platform";
 import { purchasePlatform } from "@/lib/purchase-platform";
 import { Button } from "@/components/ui/button";
 import {
@@ -60,11 +63,12 @@ export function PositionForm({
   exposure?: Exposure;
   fundOptions?: Record<string, string>;
   fundManagers?: Record<string, string>;
-  calibratedPositions?: Pick<Position, "account" | "symbol">[];
-  existingPositions?: Pick<Position, "id" | "account" | "symbol" | "status" | "dcaPlanId">[];
+  calibratedPositions?: Pick<Position, "account" | "platformKey" | "symbol">[];
+  existingPositions?: Pick<Position, "id" | "account" | "platformKey" | "symbol" | "status" | "dcaPlanId">[];
   initial?: {
     id: number;
     account: string;
+    platformKey?: string | null;
     symbol: string;
     shares: number | null;
     cost: number;
@@ -83,7 +87,9 @@ export function PositionForm({
   const [showNote, setShowNote] = useState(Boolean(initial?.note));
   const revealHolding = useRef<string | null>(null);
   const [channel, setChannel] = useState<"agency" | "direct">(initial?.account === "gf_direct" ? "direct" : "agency");
-  const [account, setAccount] = useState(initial?.account === "gf_direct" ? "alipay" : initial?.account ?? "alipay");
+  const initialDestination = initial?.account === "gf_direct" ? "alipay" : effectivePlatformKey(initial?.account ?? "alipay", initial?.platformKey);
+  const [account, setAccount] = useState(initialDestination);
+  const { names: platformNames } = useNamedPlatforms();
   const status = initial?.status ?? "settled";
   const [draft, setDraft] = useState(() => createHoldingDraft(initial));
   const { amounts } = draft;
@@ -95,14 +101,16 @@ export function PositionForm({
   const [selectedFund, setSelectedFund] = useState<PersonalFund | null>(null);
   const [lookupBusy, setLookupBusy] = useState(false);
   const [selectedSymbol, setSelectedSymbol] = useState(initial?.symbol ?? "");
-  const selectedAccount = channel === "direct" ? "gf_direct" : account;
-  const isCalibrated = !initial && calibratedPositions.some((position) => position.account === selectedAccount && position.symbol === selectedSymbol);
-  const duplicateRows = selectedSymbol ? existingPositions.filter((position) => position.id !== initial?.id && position.symbol === selectedSymbol && position.account === selectedAccount && (position.status === "settled" || position.status === "pending")) : [];
+  const destination = channel === "direct" ? "gf_direct" : account;
+  const platformKey = isNamedPlatformKey(destination) ? destination : undefined;
+  const selectedAccount = (platformKey ? "other" : destination) as AccountKey;
+  const isCalibrated = !initial && calibratedPositions.some((position) => effectivePlatformKey(position.account, position.platformKey) === destination && position.symbol === selectedSymbol);
+  const duplicateRows = selectedSymbol ? existingPositions.filter((position) => position.id !== initial?.id && position.symbol === selectedSymbol && effectivePlatformKey(position.account, position.platformKey) === destination && (position.status === "settled" || position.status === "pending")) : [];
   const manualRows = duplicateRows.filter((position) => position.dcaPlanId == null);
   const duplicate = manualRows.find((position) => position.status === "settled") ?? manualRows[0];
   const dcaRows = duplicateRows.filter((position) => position.dcaPlanId != null);
-  const platformName = purchasePlatform({ symbol: selectedSymbol, account: selectedAccount },
-    { [selectedSymbol]: selectedFund?.manager ?? fundManagers?.[selectedSymbol] }).label;
+  const platformName = purchasePlatform({ symbol: selectedSymbol, account: selectedAccount, platformKey },
+    { [selectedSymbol]: selectedFund?.manager ?? fundManagers?.[selectedSymbol] }, platformNames).label;
   const formId = `position-${initial?.id ?? "new"}`;
 
   function changeEntryMode(mode: EntryMode) {
@@ -126,7 +134,7 @@ export function PositionForm({
     try {
       const result = await savePosition({
         id: initial?.id,
-        account: (channel === "direct" ? "gf_direct" : account) as AccountKey,
+        account: selectedAccount, platformKey,
         exposure: initial?.exposure ?? exposure,
         symbol,
         ...numericAmounts,
@@ -156,7 +164,7 @@ export function PositionForm({
         setSelectedSymbol(initial?.symbol ?? "");
         setSelectedFund(null); setLookupBusy(false);
         setChannel(initial?.account === "gf_direct" ? "direct" : "agency");
-        setAccount(initial?.account === "gf_direct" ? "alipay" : initial?.account ?? "alipay");
+        setAccount(initialDestination);
         setError(null);
         setEntryMode(initialEntryMode);
         setShowNote(Boolean(initial?.note));
@@ -196,20 +204,15 @@ export function PositionForm({
             <EntrySectionTitle id={`${formId}-platform-title`} number="02" title="在哪里购买" />
             <div role="group" aria-label="购买渠道" className="grid grid-cols-2 gap-2">
               {([["agency", "第三方平台", "支付宝、银行等"], ["direct", "基金公司直购", "基金公司 App / 官网"]] as const).map(([value, label, hint]) =>
-                <button key={value} type="button" disabled={pending} aria-pressed={channel === value} onClick={() => { setChannel(value); setError(null); }}
+                <button key={value} type="button" disabled={pending || Boolean(initial?.platformKey)} aria-pressed={channel === value} onClick={() => { setChannel(value); setError(null); }}
                   className={`relative min-w-0 rounded-xl border px-3 py-3 text-left transition-colors focus-visible:outline-2 focus-visible:outline-ring ${channel === value ? "border-copper bg-copper/5" : "border-border hover:bg-muted/40"}`}>
                   <span className="block pr-4 text-sm font-medium">{label}</span>
                   <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{hint}</span>
                   {channel === value ? <Check className="absolute right-3 top-3.5 size-3.5 text-copper" aria-hidden="true" /> : null}
                 </button>)}
             </div>
-            {channel === "agency" ? <div className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3">
-              <Label htmlFor={`${formId}-platform`}>购买平台</Label>
-              <Select value={account} onValueChange={(value) => { setAccount(value); setError(null); }} disabled={pending}>
-                <SelectTrigger id={`${formId}-platform`} className="h-11 w-full"><SelectValue /></SelectTrigger>
-                <SelectContent>{(["alipay", "cmb", "jd", "other"] as const).map((value) => <SelectItem key={value} value={value}>{ACCOUNT_LABELS[value]}</SelectItem>)}</SelectContent>
-              </Select>
-            </div> : <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">{selectedSymbol ? platformName : "选择基金后，自动匹配所属基金公司。"}</p>}
+            {channel === "agency" && !initial?.platformKey ? <PurchasePlatformField id={`${formId}-platform`} value={account}
+              onChange={(value) => { setAccount(value); setError(null); }} allowNamed={!initial} disabled={pending} /> : <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">{selectedSymbol ? platformName : "选择基金后，自动匹配所属基金公司。"}</p>}
             {isCalibrated ? <p role="status" className="rounded-xl border border-copper/25 bg-copper/5 px-3 py-3 text-sm">该平台已有持仓基准。请通过「校准当前总持仓」更新总量，单笔买入请记入投资流水。</p> : null}
             {duplicate && !isCalibrated ? <div role="status" className="rounded-xl border border-copper/25 bg-copper/5 px-3 py-3 text-sm leading-relaxed">
               <p className="font-medium">{platformName}已有这只基金的{duplicate.status === "pending" ? "待确认申购" : "持仓"}</p>
@@ -453,6 +456,7 @@ export function CsvImport({
   onSaved?: () => void;
 }) {
   const router = useRouter();
+  const [defaultPlatform, setDefaultPlatform] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -464,7 +468,7 @@ export function CsvImport({
     setError(null);
     try {
       const result =
-        kind === "positions" ? await importPositionsCsv(csv) : await importNavCsv(csv);
+        kind === "positions" ? await importPositionsCsv(csv, defaultPlatform) : await importNavCsv(csv);
       if (!result.ok) {
         setError(result.error);
         return;
@@ -483,6 +487,11 @@ export function CsvImport({
   return (
     <form onSubmit={onSubmit} className="grid gap-2" aria-busy={pending}>
       <FormError error={error} />
+      {kind === "positions" ? <>
+        <PurchasePlatformField includeDirect label="默认购买平台（选填）" emptyLabel="按表格逐行识别"
+          value={defaultPlatform} onChange={setDefaultPlatform} disabled={pending} />
+        <p className="text-xs text-muted-foreground">平台列可以填写已保存的名称或原账户代码。留空的行使用默认平台。</p>
+      </> : null}
       <Label htmlFor={`csv-${kind}`}>
         {kind === "positions"
           ? "持仓 CSV（account,symbol,shares,cost,status）"

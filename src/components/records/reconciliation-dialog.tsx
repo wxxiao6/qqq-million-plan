@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { FileUp, Trash2 } from "lucide-react";
-import { ACCOUNT_LABELS, PLATFORM_ORDER, type AccountKey } from "@/components/labels";
+import { PurchasePlatformField } from "@/components/platforms/platform-field";
+import { useNamedPlatforms } from "@/components/platforms/platform-provider";
+import { ACCOUNT_LABELS } from "@/components/labels";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
@@ -23,7 +25,7 @@ type FileDraft = {
   name: string;
   headers: string[];
   rows: string[][];
-  account: AccountKey | "";
+  account: string;
   mapping: ColumnMapping;
 };
 type Preview = Extract<Awaited<ReturnType<typeof previewPlatformReconciliation>>, { ok: true }>;
@@ -168,7 +170,7 @@ export function ReconciliationDialog() {
                 if (selected.length) void addFiles(selected);
               }} />
           </label>
-          <p className="text-xs text-muted-foreground">支持 UTF-8 编码。每批最多 {MAX_RECONCILIATION_FILES} 份、{MAX_RECONCILIATION_ROWS} 行。单平台文件可以直接选购买平台，平台流水号可选。</p>
+          <p className="text-xs text-muted-foreground">支持 UTF-8 编码。每批最多 {MAX_RECONCILIATION_FILES} 份、{MAX_RECONCILIATION_ROWS} 行。单平台文件可以直接选择购买平台。含多平台的文件可映射已保存的平台名称列。</p>
           <details className="space-y-2 rounded-lg border border-border px-3 py-2">
             <summary className="cursor-pointer text-sm">粘贴 CSV</summary>
             <Textarea aria-label="CSV 内容" rows={3} maxLength={500000} value={paste} disabled={busy}
@@ -184,13 +186,10 @@ export function ReconciliationDialog() {
               }}><Trash2 aria-hidden="true" /></Button>
             </div>
             <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              <label className="grid min-w-0 gap-1 text-xs text-muted-foreground">文件购买平台
-                <select className={selectClass} value={file.account}
-                  onChange={(event) => updateFile(file.id, { account: event.target.value as AccountKey | "" })}>
-                  <option value="">使用文件中的平台列</option>
-                  {PLATFORM_ORDER.map((account) => <option key={account} value={account}>{ACCOUNT_LABELS[account]}</option>)}
-                </select>
-              </label>
+              <div className="sm:col-span-2">
+                <PurchasePlatformField label="文件购买平台" includeDirect emptyLabel="使用文件中的平台列"
+                  value={file.account} onChange={(account) => updateFile(file.id, { account })} disabled={busy} />
+              </div>
               {RECONCILIATION_FIELDS.filter((field) => field !== "account" || !file.account).map((field: ReconciliationColumn) =>
                 <label key={field} className="grid min-w-0 gap-1 text-xs text-muted-foreground">
                   {RECONCILIATION_COLUMNS[field][0]}{field === "reference" ? "（可选）" : ""}
@@ -228,6 +227,7 @@ export function ReconciliationDialog() {
 
 function ReconciliationPreview({ preview }: { preview: Preview }) {
   const { counts } = preview;
+  const { names: platformNames } = useNamedPlatforms();
   return <section className="space-y-3" aria-label="本批核对预览">
     <h3 className="font-medium">核对预览 · {counts.total} 行</h3>
     <p className="text-sm text-muted-foreground" role="status">
@@ -243,7 +243,7 @@ function ReconciliationPreview({ preview }: { preview: Preview }) {
         <tbody className="divide-y divide-border">
           {preview.rows.map((row, index) => <tr key={index} className="align-top">
             <td className="px-3 py-2">第 {row.file} 份 / {row.line}</td>
-            <td className="px-3 py-2">{row.input ? `${ACCOUNT_LABELS[row.input.account]} · ${row.input.symbol}` : "—"}</td>
+            <td className="px-3 py-2">{row.input ? `${row.input.platformKey ? platformNames[row.input.platformKey] ?? "未识别购买平台" : ACCOUNT_LABELS[row.input.account]} · ${row.input.symbol}` : "—"}</td>
             <td className="px-3 py-2">{row.input ? <>{row.input.executionOn}<br />T 日 {row.input.tDate}</> : "—"}</td>
             <td className="px-3 py-2">{row.input ? <>
               {formatMoney(row.input.cashCents / 100)} / {formatMoney(row.input.feeCents / 100)} / {row.input.shares} 份
