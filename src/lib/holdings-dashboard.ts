@@ -9,7 +9,7 @@ export function holdingFundCategory(position: Pick<PositionDetail, "symbol" | "e
   return categories[position.symbol] ?? classifyHoldingFund(names[position.symbol] ?? "", null, position.exposure === "nasdaq");
 }
 
-export function filterHoldingFundScope(positions: PositionDetail[], names: Record<string, string>, scope: HoldingFundScope, categories: Record<string, HoldingFundCategory> = {}): PositionDetail[] {
+export function filterHoldingFundScope<T extends Pick<PositionDetail, "symbol" | "exposure">>(positions: T[], names: Record<string, string>, scope: HoldingFundScope, categories: Record<string, HoldingFundCategory> = {}): T[] {
   return positions.filter((position) => scope === "all" || holdingFundCategory(position, names, categories) === scope);
 }
 
@@ -24,7 +24,7 @@ export function fundIncomeDate(navDate: string | null, isQdii: boolean): string 
 }
 
 /** Apply the same fund and account filters to both the list and the overview. */
-export function filterHoldingPositions(positions: PositionDetail[], names: Record<string, string>, query: string, account: string): PositionDetail[] {
+export function filterHoldingPositions<T extends { symbol: string; account: string; platformKey?: string | null }>(positions: T[], names: Record<string, string>, query: string, account: string): T[] {
   const normalized = query.trim().toLocaleLowerCase();
   const exactCode = /^\d{6}$/.test(normalized);
   return positions.filter((position) =>

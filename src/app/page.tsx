@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
+import { HoldingReturnTrend } from "@/components/holdings/return-trend";
 import { HoldingsDataDialog } from "@/components/holdings/holdings-forms";
 import { OverviewAttention } from "@/components/overview/overview-attention";
 import { OverviewGoal } from "@/components/overview/overview-goal";
@@ -11,19 +12,23 @@ import { OverviewStart } from "@/components/overview/overview-start";
 import { PageHeader } from "@/components/region";
 import { Button } from "@/components/ui/button";
 import { loginHref } from "@/lib/auth-navigation";
+import { beijingTodayISO } from "@/lib/format";
 import { getCurrentUser } from "@/server/auth/context";
 import { fundDatabase } from "@/server/funds/database";
 import { readPortfolioGoal } from "@/server/overview/portfolio-goal";
 import { loadInvestmentOverview } from "@/server/overview/read";
+import { loadHoldingReturnHistory } from "@/server/returns/read";
 
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const owner = await getCurrentUser();
   if (!owner) redirect(loginHref("/"));
-  const [{ today, portfolio, dca, platforms, empty, quotaImpacts }, goal] = await Promise.all([
-    loadInvestmentOverview(),
+  const valuationDay = beijingTodayISO();
+  const [{ today, portfolio, dca, platforms, empty, quotaImpacts }, goal, history] = await Promise.all([
+    loadInvestmentOverview(valuationDay),
     fundDatabase().then((db) => readPortfolioGoal(db, owner.id)),
+    loadHoldingReturnHistory(owner.id, valuationDay),
   ]);
   return <>
     <PageHeader title="每一笔投入，都在向前" lead="在一处看清各购买平台的持仓收益和定投节奏。"
@@ -38,6 +43,7 @@ export default async function HomePage() {
           marketValue={portfolio.marketValue} unvaluedCount={portfolio.unvaluedCount} />} />
         <OverviewRhythm dca={dca} />
       </div>
+      <HoldingReturnTrend history={history} />
       {empty ? <OverviewStart /> : <OverviewPlatforms platforms={platforms} />}
       <OverviewAttention portfolio={portfolio} quotaImpacts={quotaImpacts} />
     </div>
