@@ -2,11 +2,11 @@ import Link from "next/link";
 import { ArrowRight, Radar, Wallet } from "lucide-react";
 
 export function OverviewStart() {
-  return <section aria-labelledby="overview-start" className="rounded-3xl border border-border bg-card px-6 py-6 lg:px-7">
-    <h2 id="overview-start" className="text-xl font-semibold tracking-tight">开始你的跨平台投资账本</h2>
-    <p className="mt-1.5 text-sm text-muted-foreground">可先汇总已经买入的基金，也可以从今天可投的基金开始。</p>
-    <div className="mt-4 grid gap-3 lg:grid-cols-2">
-      <Link href="/holdings" className="group flex items-center gap-3 rounded-2xl border border-border px-4 py-3 hover:border-copper/60">
+  return <section aria-labelledby="overview-start" className="flex min-w-0 flex-col rounded-2xl border border-border bg-card px-5 py-5 shadow-sm lg:px-6">
+    <h2 id="overview-start" className="text-base font-semibold">开始记录</h2>
+    <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">把已有持仓或计划加入账本，这里会汇总各平台的进度。</p>
+    <div className="mt-4 grid gap-2">
+      <Link href="/holdings" className="group flex items-center gap-3 rounded-xl border border-border px-3 py-3 hover:border-primary/50 hover:bg-secondary/40">
         <Wallet className="size-5 shrink-0 text-copper" aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium">录入已有持仓</span>
@@ -14,7 +14,7 @@ export function OverviewStart() {
         </span>
         <ArrowRight className="size-4 shrink-0 text-muted-foreground group-hover:text-copper" aria-hidden />
       </Link>
-      <Link href="/quota" className="group flex items-center gap-3 rounded-2xl border border-border px-4 py-3 hover:border-copper/60">
+      <Link href="/quota" className="group flex items-center gap-3 rounded-xl border border-border px-3 py-3 hover:border-primary/50 hover:bg-secondary/40">
         <Radar className="size-5 shrink-0 text-copper" aria-hidden />
         <span className="min-w-0 flex-1">
           <span className="block text-sm font-medium">从额度雷达开始</span>

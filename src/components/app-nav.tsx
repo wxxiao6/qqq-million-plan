@@ -35,22 +35,22 @@ export function AppNav({ user }: { user: { email: string } | null }) {
   const pathname = usePathname();
 
   return (
-    <header className="app-shell sticky top-0 z-20 border-b border-border/80 bg-background/95 backdrop-blur-xl">
-      <div className="mx-auto grid min-h-16 max-w-7xl grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 px-5 sm:px-8 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] lg:min-h-[4.75rem] lg:px-10">
+    <header className="app-shell sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur-xl">
+      <div className="mx-auto flex min-h-[5.25rem] max-w-[1360px] items-center gap-8 px-6 sm:px-9">
         <Link href="/" className="brand w-fit min-w-0 no-underline">
-          <span className="brand-mark" aria-hidden="true" />
-          <span>百万纳指计划</span>
+          <span className="brand-mark" aria-hidden="true">N<span className="brand-mark-arrow">↗</span></span>
+          <span className="brand-copy"><span>百万纳指计划</span><small>让长期投入更从容</small></span>
         </Link>
-        <nav aria-label="投资导航" className="col-span-2 row-start-2 flex items-stretch gap-2 overflow-x-auto md:col-span-1 md:row-start-1 md:self-stretch md:gap-4">
+        <nav aria-label="投资导航" className="flex min-w-0 flex-1 items-stretch gap-3 overflow-x-auto self-stretch md:gap-5">
           {INVESTMENT_NAV.map(({ href, label }) => {
             const current = pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
             return <Link key={href} href={href} aria-current={current ? "page" : undefined}
-              className={cn("relative inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-2 text-sm outline-offset-[-3px] transition-colors", current ? "font-semibold text-foreground after:absolute after:inset-x-2 after:bottom-0 after:h-0.5 after:rounded-full after:bg-copper" : "text-muted-foreground hover:text-foreground")}>
+              className={cn("relative inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-1 text-sm outline-offset-[-3px] transition-colors", current ? "font-semibold text-primary after:absolute after:inset-x-1 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary" : "text-muted-foreground hover:text-foreground")}>
               {label}
             </Link>;
           })}
         </nav>
-        <div className="col-start-2 row-start-1 flex items-center justify-end gap-1.5 md:col-start-3 lg:gap-2">
+        <div className="ml-auto flex shrink-0 items-center justify-end gap-1.5 lg:gap-2">
           {user ? <>
             <AmountVisibilityButton />
             <AccountMenu email={user.email} />

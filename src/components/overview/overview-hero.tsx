@@ -6,7 +6,7 @@ import { OverviewReturns } from "./overview-returns";
 import { OverviewMoney } from "./overview-values";
 
 export function OverviewHero({ portfolio, goal }: { portfolio: PortfolioSummary; goal?: ReactNode }) {
-  return <section aria-labelledby="overview-market-value" className="min-w-0 rounded-3xl border border-copper/25 bg-card p-6 shadow-sm lg:p-7">
+  return <section aria-labelledby="overview-market-value" className="min-w-0 rounded-2xl border border-border bg-card p-6 shadow-sm lg:p-7">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <div className="flex flex-wrap items-center gap-2">
         <h2 id="overview-market-value" className="text-base font-semibold">{portfolio.unvaluedCount ? "投资市值 · 已估值部分" : "我的投资市值"}</h2>

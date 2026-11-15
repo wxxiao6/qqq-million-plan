@@ -5,7 +5,7 @@ import type { InvestmentOverview } from "@/server/overview/model";
 import { OverviewMoney } from "./overview-values";
 
 export function OverviewRhythm({ dca }: { dca: InvestmentOverview["dca"] }) {
-  return <section aria-labelledby="overview-rhythm" className="min-w-0 rounded-3xl border border-border bg-card p-6 shadow-sm lg:p-7">
+  return <section aria-labelledby="overview-rhythm" className="min-w-0 rounded-2xl border border-border bg-gradient-to-br from-card via-card to-secondary/70 p-6 shadow-sm lg:p-7">
     <div className="flex items-center gap-2.5">
       <span className="rounded-xl bg-secondary p-2.5"><CalendarDays className="size-5 text-copper" aria-hidden /></span>
       <h2 id="overview-rhythm" className="font-semibold">今天的投入安排</h2>

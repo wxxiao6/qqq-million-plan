@@ -47,7 +47,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   viewportFit: "cover",
-  themeColor: "#f7f3ec",
+  themeColor: "#f5f6f8",
 };
 
 export default async function RootLayout({
@@ -65,7 +65,7 @@ export default async function RootLayout({
         <UiProviders>
           <NamedPlatformsProvider key={user?.id ?? "guest"} initialPlatforms={platforms}>
           <AppNav user={user ? { email: user.email } : null} />
-          <main className="app-main mx-auto w-full max-w-7xl px-5 py-9 sm:px-8 lg:px-10 lg:py-14">
+          <main className="app-main mx-auto w-full max-w-[1288px] px-5 py-7 sm:px-9 lg:py-8">
             {children}
           </main>
           </NamedPlatformsProvider>

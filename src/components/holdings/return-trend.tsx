@@ -79,7 +79,7 @@ export function HoldingReturnTrend({ history, filtered = false }: { history: Hol
   const summary = useMemo(() => summarizeHoldingReturnHistory(history.dates, history.series), [history]);
   const latest = summary.points.at(-1);
   const hasChart = summary.points.some(({ daily }) => daily != null);
-  return <section aria-labelledby={title} className="space-y-4 rounded-2xl border border-border bg-card px-5 py-5 shadow-[0_5px_18px_rgba(70,52,36,.035)]">
+  return <section aria-labelledby={title} className="min-w-0 space-y-4 rounded-2xl border border-border bg-card px-5 py-5 shadow-[0_5px_18px_rgba(24,46,87,.035)]">
     <header className="flex items-start justify-between gap-4">
       <div>
         <h2 id={title} className="flex items-center gap-2 text-lg font-semibold tracking-tight"><TrendingUp className="size-4 text-copper" aria-hidden />近期收益趋势</h2>

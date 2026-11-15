@@ -37,14 +37,16 @@ export default async function HomePage() {
         <HoldingsDataDialog kind="positions" />
         <Button asChild size="sm"><Link href="/dca"><Plus aria-hidden />前往新增定投</Link></Button>
       </div>} />
-    <div className="space-y-6">
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
+    <div className="space-y-5">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]">
         <OverviewHero portfolio={portfolio} goal={<OverviewGoal goal={goal}
           marketValue={portfolio.marketValue} unvaluedCount={portfolio.unvaluedCount} />} />
         <OverviewRhythm dca={dca} />
       </div>
-      <HoldingReturnTrend history={history} />
-      {empty ? <OverviewStart /> : <OverviewPlatforms platforms={platforms} />}
+      <div className="grid items-stretch gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]">
+        <HoldingReturnTrend history={history} />
+        {empty ? <OverviewStart /> : <OverviewPlatforms platforms={platforms} />}
+      </div>
       <OverviewAttention portfolio={portfolio} quotaImpacts={quotaImpacts} />
     </div>
   </>;
