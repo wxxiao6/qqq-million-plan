@@ -24,7 +24,7 @@ const holdings = (...positions: PositionDetail[]) => ({
 });
 
 describe("投资总览", () => {
-  it("按购买平台合并不同基金，单列在途现金并保留缺失估值", () => {
+  it("汇总跨平台持仓和定投，单列在途现金并保留缺失估值", () => {
     const positions = holdings(
       row(1),
       row(2, { symbol: "019547", status: "pending", shares: null, marketValue: null, cashDebited: 30 }),
@@ -40,25 +40,19 @@ describe("投资总览", () => {
       todayPlanned: 30, todayRecorded: 13, todayPeriods: 2, todayPlatformCount: 2,
       monthProjected: summarizeDcaPlans(plans, records, {}, date).monthProjected,
     });
-    expect(overview.platforms).toMatchObject([
-      { account: "alipay", holdingsHref: "/holdings?account=alipay", dcaHref: null, holdings: { unvaluedCount: 1 } },
-      { account: "cmb", holdingsHref: null, dcaHref: "/dca?planChannel=agency&platform=cmb", holdings: { marketValue: null } },
-      { account: "jd", holdingsHref: "/holdings?account=jd", dcaHref: "/dca?planChannel=agency&platform=jd",
-        planCount: 2, todayPeriods: 1, holdings: { marketValue: 120, pendingCount: 1 } },
-    ]);
   });
 
   it("空账本和只有定投的账本分别识别", () => {
     expect(buildInvestmentOverview(holdings(row(1, { status: "failed" })), [], [], {}, date)).toMatchObject({
-      empty: true, platforms: [], portfolio: { marketValue: null, pendingCount: 0 },
+      empty: true, portfolio: { marketValue: null, pendingCount: 0 },
     });
     expect(buildInvestmentOverview(holdings(), [plan(1)], [], {}, date)).toMatchObject({
       empty: false, portfolio: { marketValue: null, holdingPnl: null },
-      dca: { todayPlanned: 10, todayRecorded: 0 }, platforms: [{ holdingsHref: null, dcaHref: expect.any(String) }],
+      dca: { todayPlanned: 10, todayRecorded: 0, todayPlatformCount: 1 },
     });
   });
 
-  it("基金公司直销按两家管理人的合计分别导航，缺失管理人仍可查询", () => {
+  it("今日定投平台数按归一后的基金公司分别统计", () => {
     const direct = { account: "gf_direct", channelKind: "direct" } as const;
     const managers = { "016452": "南方基金", "016453": "南方基金管理股份有限公司", "019547": "广发基金", "019548": "广发基金管理有限公司" };
     const fundCodes = Object.keys(managers);
@@ -66,20 +60,7 @@ describe("投资总览", () => {
       ...fundCodes.map((symbol, index) => plan(index + 1, { ...direct, symbol })),
       plan(5, { account: "gf_direct" }),
     ];
-    const positions = holdings(...[...fundCodes, "999993"].map((symbol, index) =>
-      row(index + 1, { account: "gf_direct", symbol })));
-    const { platforms } = buildInvestmentOverview(positions, plans, [], managers, date);
-    const byAccount = Object.fromEntries(platforms.map((item) => [item.account, item]));
-    for (const company of ["南方基金", "广发基金"]) {
-      const key = `direct:${company}`;
-      const account = new URLSearchParams({ account: key });
-      expect(byAccount[key]).toMatchObject({
-        label: company, planCount: 2, holdings: { marketValue: 240, fundCount: 2 },
-        holdingsHref: `/holdings?${account}`, recordsHref: `/records?${account}`,
-        dcaHref: `/dca?${new URLSearchParams({ planChannel: "direct", platform: key })}`,
-      });
-    }
-    expect(byAccount["direct:__unknown__"]).toMatchObject({ label: "未识别基金公司", holdings: { marketValue: 120, fundCount: 1 } });
-    expect(byAccount["agency:gf_direct"]).toMatchObject({ label: "平台待核实", planCount: 1, holdingsHref: null, dcaHref: "/dca?planChannel=agency&platform=gf_direct" });
+    const { dca } = buildInvestmentOverview(holdings(), plans, [], managers, date);
+    expect(dca).toMatchObject({ todayPeriods: 5, todayPlatformCount: 3 });
   });
 });

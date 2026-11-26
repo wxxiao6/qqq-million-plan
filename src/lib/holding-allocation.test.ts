@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { PositionDetail } from "@/server/ledger";
 import { groupNasdaqHoldings } from "./holdings-dashboard";
-import { holdingAllocation } from "./holding-allocation";
+import { holdingAllocation, holdingPnlAllocation } from "./holding-allocation";
 
 function position(id: number, symbol: string, amount: number | null, extra: Partial<PositionDetail> = {}): PositionDetail {
   return { id, symbol, account: "alipay", exposure: "nasdaq", status: "settled", shares: 10, cost: 100,
@@ -59,5 +59,42 @@ describe("持仓市值占比", () => {
     const groups = groupNasdaqHoldings([position(1, "016452", 0), position(2, "019441", NaN), position(3, "008986", -10)], {});
     expect(holdingAllocation(groups, "fund", {})).toMatchObject({ total: 0, entries: [], slices: [], unvaluedCount: 2 });
     expect(holdingAllocation([], "fund", {})).toMatchObject({ total: 0, entries: [], pendingCount: 0 });
+  });
+});
+
+describe("持有盈亏占比", () => {
+  it("按基金净额分组，盈亏各用各的分母，即使组合盈亏正好抵消", () => {
+    const groups = groupNasdaqHoldings([
+      position(1, "016452", 180), position(2, "016452", 80, { account: "jd" }),
+      position(3, "019441", 140), position(4, "019442", 75), position(5, "019443", 25),
+      position(6, "019443", null), position(7, "019441", 500, { status: "pending" }),
+      position(8, "019444", 100),
+    ], {});
+    expect(holdingPnlAllocation(groups)).toMatchObject({
+      gains: { total: 100, entries: [{ key: "016452", amount: 60, share: 0.6 }, { key: "019441", amount: 40, share: 0.4 }] },
+      losses: { total: -100, entries: [{ key: "019443", amount: -75, share: 0.75 }, { key: "019442", amount: -25, share: 0.25 }] },
+      valuedFundCount: 5,
+      unvaluedCount: 1,
+    });
+  });
+
+  it("亏损环形图合并较小切片，保留完整亏损金额和可展开明细", () => {
+    const groups = groupNasdaqHoldings(Array.from({ length: 7 }, (_, index) =>
+      position(index + 1, String(100000 + index), 100 - (index + 1) * 10)), {});
+    const { losses } = holdingPnlAllocation(groups);
+    expect(losses.total).toBe(-280);
+    expect(losses.slices).toHaveLength(6);
+    expect(losses.slices.at(-1)).toMatchObject({ key: "__remaining__", amount: -30, share: 30 / 280 });
+    expect(losses.remaining.map(({ amount }) => amount)).toEqual([-20, -10]);
+    expect(losses.slices.reduce((sum, slice) => sum + slice.share, 0)).toBeCloseTo(1);
+  });
+
+  it("区分盈亏为零和没有可计算的盈亏", () => {
+    const breakeven = groupNasdaqHoldings([position(1, "016452", 100)], {});
+    expect(holdingPnlAllocation(breakeven)).toMatchObject({
+      gains: { total: 0, entries: [] }, losses: { total: 0, entries: [] }, valuedFundCount: 1,
+    });
+    const pendingOnly = groupNasdaqHoldings([position(1, "016452", 100, { status: "pending" })], {});
+    expect(holdingPnlAllocation(pendingOnly).valuedFundCount).toBe(0);
   });
 });

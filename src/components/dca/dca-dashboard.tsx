@@ -14,6 +14,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { DcaAmount } from "@/components/dca/dca-amount";
 import { DcaBudget } from "@/components/dca/dca-budget";
+import { DcaPlatformDistribution } from "@/components/dca/dca-platform-distribution";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
 import { filterDcaBySalesChannel, plannedDcaEntries, summarizeDcaPlans } from "@/lib/dca-dashboard";
@@ -88,7 +89,7 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
       <div className="grid gap-3 lg:grid-cols-3">
         <ScheduleMetric label="本月预计投入" value={summary.monthProjected} accent
           detail={<>已记账 <DcaAmount value={summary.monthRecorded} /> · 待记账 <DcaAmount value={summary.monthPlanned} /></>} />
-        <ScheduleMetric label="今日安排" value={summary.todayPlanned} href={href({ scope: "today", status: "all", query: "" }) + "#dca-plans"}
+        <ScheduleMetric label="当日定投金额" value={sumMoney([summary.todayRecorded, summary.todayPlanned])} href={href({ scope: "today", status: "all", query: "" }) + "#dca-plans"}
           detail={<>{summary.todayPeriods} 期待记账 · 已记账 <DcaAmount value={summary.todayRecorded} /></>} />
         <ScheduleMetric label="未来七天安排" value={summary.weekPlanned} href={href({ scope: "week", status: "all", query: "" }) + "#dca-plans"}
           detail={`自明日起共 ${summary.weekPeriods} 期，按当前计划估算`} />
@@ -103,23 +104,8 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
 
     <DcaBudget budget={budget} projected={global.monthProjected} />
 
-    {global.platforms.length > 0 ? <section aria-label="按平台查看定投" className="space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">购买平台</h2>
-        {channel !== "all" ? <Link href={href({ channel: "all", detail: "all" })} scroll={false}
-          className="text-xs text-primary underline underline-offset-4">查看全部平台</Link> : null}
-      </div>
-      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {global.platforms.map((item) => <Link key={`${item.channel}:${item.detail}`} scroll={false}
-          href={href({ channel: item.channel, detail: item.detail })}
-          aria-current={channel === item.channel && detail === item.detail ? "true" : undefined}
-          className="rounded-xl border border-border bg-card px-4 py-3 hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-ring aria-[current=true]:border-primary">
-          <p className="flex items-center justify-between gap-2 text-sm font-medium">{salesPlatform(item.channel, item.detail, platformNames).label}
-            <span className="text-xs text-muted-foreground">{item.count} 项计划</span></p>
-          <p className="mt-2 text-xs text-muted-foreground">本月预计 <DcaAmount value={item.monthProjected} /> · 今日待记账 <DcaAmount value={item.todayPlanned} /></p>
-        </Link>)}
-      </div>
-    </section> : null}
+    <DcaPlatformDistribution platforms={global.platforms} monthProjected={global.monthProjected}
+      filters={filters} platformNames={platformNames} />
 
     {syncErrors.length ? <section role="alert" className="section-band text-sm text-loss"><p className="font-semibold">部分计划自动记账未完成</p><p className="mt-2 text-xs">{syncErrors.join("；")}</p></section> : null}
 

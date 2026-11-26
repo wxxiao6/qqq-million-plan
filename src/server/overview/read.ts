@@ -33,5 +33,5 @@ export async function loadInvestmentOverview(today = beijingTodayISO()) {
     const rules = await readQuotaImpactRules(database, funds, today);
     quotaImpacts = assessQuotaImpacts({ today, rules, installments }).impacts;
   }
-  return { ...buildInvestmentOverview(holdings, plans, records, managers, today, platformNames), quotaImpacts };
+  return { ...buildInvestmentOverview(holdings, plans, records, managers, today), quotaImpacts };
 }
