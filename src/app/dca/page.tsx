@@ -8,6 +8,7 @@ import { PageHeader } from "@/components/region";
 import { loginHref } from "@/lib/auth-navigation";
 import { dcaFilterHref, readDcaFilters, resolveDcaAddPrefill } from "@/lib/dca-navigation";
 import { isDcaShareSelectable } from "@/lib/dca";
+import { quotaBookingStart, scheduledMarketClosure } from "@/lib/us-stock-session";
 import { beijingTodayISO } from "@/lib/format";
 import { isNamedPlatformKey, namedPlatformNames } from "@/lib/named-platform";
 import { loadNamedPlatforms } from "@/server/platforms/read";
@@ -46,12 +47,15 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
     return { board, records: listDcaExecutionHistory().filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
   })();
   const [{ board, records, managers }, monthlyBudget, named] = await Promise.all([data, budget, loadNamedPlatforms(owner.id)]);
+  const db = await database;
+  const marketClosed = scheduledMarketClosure(today) || (today >= quotaBookingStart &&
+    (await db.batch([db.prepare('SELECT 1 FROM app_kv WHERE key=?').bind('us-market-closed:'+today)]))[0].results.length > 0);
   const installments = nextQuotaInstallments(board.plans, records, today, managers, namedPlatformNames(named));
   const funds = params.add === "1" || installments.length ? await listNasdaqFundsForRuntime() : [];
   const rules = installments.length ? await readQuotaImpactRules(await database, funds, today) : {};
   const prefill = resolveDcaAddPrefill(params, board.candidates, (candidate, channel) => {
     const fund = funds.find((row) => row.code === candidate.symbol && row.shareClass === candidate.shareClass);
-    if (!fund || fund.venue !== "otc" || fund.currency !== "CNY" || !isDcaShareSelectable(candidate, channel)) return false;
+    if (marketClosed || !fund || fund.venue !== "otc" || fund.currency !== "CNY" || !isDcaShareSelectable(candidate, channel)) return false;
     const rule = quotaRule(fund, channel, today);
     return rule.state === "open" || (rule.state === "limited" && (rule.limit ?? 0) > 0);
   });
@@ -63,12 +67,13 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
       aside={<DcaPlanToolbar add={<DcaPlanForm key={prefill ? `${prefill.key}:${prefill.channel}:${prefill.account}` : "new"}
         candidates={board.candidates} emptyUniverse={board.emptyUniverse} managers={managers} existingPlans={board.plans}
         prefill={prefill ?? undefined} dismissHref={dcaFilterHref(filters)} triggerLabel="新增定投" prominent />} />} />
+    {marketClosed ? <p role="status" className="mb-4 text-sm">美股全天休市，今日全部纳指定投暂停。</p> : null}
     {params.add === "1" && !prefill ? <p role="status" className="mb-4 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
       这条雷达链接的基金、渠道或今日额度暂无法核实。请重新从额度雷达选择，或打开新增定投查看可用份额。
     </p> : null}
     <DcaQuotaProvider context={{ today, rules, installments }}>
       <DcaDashboard key={requestedRecordId ?? "overview"} requestedRecordId={requestedRecordId} plans={board.plans} candidates={board.candidates}
-      emptyUniverse={board.emptyUniverse} records={records} managers={managers} syncErrors={[]} today={today} budget={monthlyBudget} filters={filters} />
+      marketClosed={marketClosed} emptyUniverse={board.emptyUniverse} records={records} managers={managers} syncErrors={[]} today={today} budget={monthlyBudget} filters={filters} />
     </DcaQuotaProvider>
   </>;
 }

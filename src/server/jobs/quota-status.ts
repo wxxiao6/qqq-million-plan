@@ -1,9 +1,11 @@
+import { scheduledMarketClosure } from '@/lib/us-stock-session';
 import { beijingTodayISO } from "@/lib/format";
 import { beijingClock } from "@/lib/job-schedule";
 import type { ReconcileD1 } from "../ledger/reconcile-d1";
 
 export type QuotaDailyStatus = {
   date: string; expected: number; accepted: number; receivedAt: string | null;
+  marketClosed: boolean;
   state: "scheduled" | "collecting" | "collected" | "uploaded" | "partial" | "failed" | "missing";
 };
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -23,8 +25,16 @@ export async function recordQuotaCollection(db: ReconcileD1, raw: unknown, now =
       ON CONFLICT(run_id) DO NOTHING`).bind(input.runId, day, started.toISOString(), at)]);
   } else if (input.action === "finish" && (input.status === "collected" || input.status === "failed") &&
     typeof input.collectedCount === "number" && Number.isInteger(input.collectedCount) && input.collectedCount >= 0 && input.collectedCount <= 1000) {
+    const writes = [];
+    if (input.marketSession !== undefined) {
+      const session = input.marketSession as {date?: string; status?: string; sourceUrl?: string} | null;
+      if (input.status !== 'collected' || session?.date !== day || session.status !== 'closed' || typeof session.sourceUrl !== 'string' ||
+          !/^https:\/\/(?:[a-z0-9-]+\.)*(?:nasdaq\.com|nyse\.com|nasdaqtrader\.com)\//i.test(session.sourceUrl)) throw new Error('invalid_request');
+      writes.push(db.prepare(`INSERT INTO app_kv(key,value) SELECT ?,? FROM quota_collection_runs WHERE run_id=? AND biz_date=?
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value`).bind('us-market-closed:'+day,session.sourceUrl,input.runId,day));
+    }
     const [updated] = await db.batch([db.prepare(`UPDATE quota_collection_runs SET collection_status=?,collected_count=?,finished_at=?,updated_at=?
-      WHERE run_id=? RETURNING run_id`).bind(input.status, input.collectedCount, at, at, input.runId)]);
+      WHERE run_id=? AND biz_date=? RETURNING run_id`).bind(input.status, input.collectedCount, at, at, input.runId, day), ...writes]);
     if (!updated.results.length) throw new Error("unknown_run_id");
   } else throw new Error("invalid_request");
   return { ok: true, runId: input.runId };
@@ -32,7 +42,7 @@ export async function recordQuotaCollection(db: ReconcileD1, raw: unknown, now =
 
 export async function readQuotaDailyStatus(db: ReconcileD1, now = new Date()): Promise<QuotaDailyStatus> {
   const date = beijingTodayISO(now);
-  const [expectedRows, runs, receipts] = await db.batch([
+  const [expectedRows, runs, receipts, closures] = await db.batch([
     db.prepare("SELECT COALESCE(SUM(CASE WHEN venue='exchange' THEN 1 ELSE 2 END),0) AS count FROM nasdaq_funds").bind(),
     db.prepare("SELECT collection_status AS status FROM quota_collection_runs WHERE biz_date=? ORDER BY started_at DESC LIMIT 1").bind(date),
     // Count distinct current-catalog channels from genuine accepted uploads.
@@ -49,6 +59,7 @@ export async function readQuotaDailyStatus(db: ReconcileD1, now = new Date()): P
         AND ((f.venue='exchange' AND o.channel_kind='exchange') OR (f.venue='otc' AND o.channel_kind IN ('direct','agency')))
     ) SELECT (SELECT COUNT(*) FROM accepted) AS count,
       (SELECT MAX(created_at) FROM quota_ingestion_runs WHERE status='accepted') AS receivedAt`).bind(date),
+    db.prepare("SELECT 1 FROM app_kv WHERE key=?").bind("us-market-closed:"+date),
   ]);
   const expected = Number((expectedRows.results[0] as { count: number }).count);
   const receipt = receipts.results[0] as { count: number; receivedAt: string | null };
@@ -57,7 +68,7 @@ export async function readQuotaDailyStatus(db: ReconcileD1, now = new Date()): P
   const state = receipt.count >= expected && expected > 0 ? "uploaded" : receipt.count > 0 ? "partial" :
     run?.status === "failed" ? "failed" : run?.status === "collected" ? "collected" :
     run?.status === "collecting" && hour < 7 ? "collecting" : hour >= 7 ? "missing" : "scheduled";
-  return { date, expected, accepted: receipt.count, receivedAt: receipt.receivedAt, state };
+  return { date, expected, marketClosed: scheduledMarketClosure(date) || closures.results.length > 0, accepted: receipt.count, receivedAt: receipt.receivedAt, state };
 }
 
 /** Receipt-only audit. No collector, NAV fetch or quota update is invoked here. */
@@ -67,8 +78,8 @@ export async function checkQuotaReceipt(db: ReconcileD1, scheduledTime: Date) {
     requested_count,success_count,failure_count) VALUES('quota_receipt',?,?,?, ?,?,?, ?,?,?)
     ON CONFLICT(job_name,slot) DO UPDATE SET status=excluded.status,finished_at=excluded.finished_at,
     requested_count=excluded.requested_count,success_count=excluded.success_count,failure_count=excluded.failure_count`)
-    .bind(status.date, crypto.randomUUID(), status.date, status.state === "uploaded" ? "succeeded" : status.accepted ? "partial" : "failed",
-      scheduledTime.toISOString(), new Date().toISOString(), status.expected, status.accepted, Math.max(0,status.expected-status.accepted))]);
+    .bind(status.date, crypto.randomUUID(), status.date, status.marketClosed || status.state === "uploaded" ? "succeeded" : status.accepted ? "partial" : "failed",
+      scheduledTime.toISOString(), new Date().toISOString(), status.expected, status.accepted, status.marketClosed ? 0 : Math.max(0,status.expected-status.accepted))]);
   console.log(JSON.stringify({ job: "quota_receipt", ...status }));
   return status;
 }

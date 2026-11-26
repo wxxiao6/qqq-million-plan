@@ -97,11 +97,12 @@ function percent(value: number | null) {
   return value == null ? "—" : formatPercent(value, true);
 }
 
-function FundTable({ rows, channel, query, today, sourceRows, scopes, personal = {}, rules, impacts, assessments }: {
+function FundTable({ rows, channel, query, today, marketClosed, sourceRows, scopes, personal = {}, rules, impacts, assessments }: {
   rows: CatalogRow[];
   channel: Channel;
   query: QuotaQuery;
   today: string;
+  marketClosed: boolean;
   sourceRows: ReadonlyMap<string, CatalogRow>;
   scopes: ReadonlyMap<string, { channels: Set<SalesChannel>; funds: Set<string> }>;
   personal?: Record<string, PersonalQuota>;
@@ -170,7 +171,7 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
         <TableCell className="w-72 min-w-72 max-w-72">
           <a href={row.detailUrl} target="_blank" rel="noreferrer" title={row.name} aria-label={`${row.name}，打开基金详情`}
             className="block w-72 truncate whitespace-nowrap font-medium hover:underline">{middleEllipsis(row.name)}</a>
-          <span className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">{row.code} · {row.currency}
+          <span className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">{row.code} · {row.currency}{marketClosed ? " · 休市停投" : ""}
             {personalQuota?.ownPlanCount ? <span className="rounded border border-copper/20 bg-copper/5 px-1.5 py-0.5 font-sans text-[10px] text-copper">定投中</span> : null}
           </span>
         </TableCell>
@@ -192,7 +193,7 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
               {unknown ? <QuotaInsufficient assessment={unknown} /> : null}
             </div> : null}
           </EvidenceDialog> : null}
-          {row.currency === "CNY" && row.venue === "otc" &&
+          {!marketClosed && row.currency === "CNY" && row.venue === "otc" &&
             (rule?.state === "open" || (rule?.state === "limited" && (rule.limit ?? 0) > 0))
             ? <Link className="mt-1 block w-fit rounded text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                 href={dcaAddHref(row.code, channel, defaultDcaAccount(channel))}>新增定投</Link> : null}
@@ -275,7 +276,7 @@ export default async function QuotaPage({
   const cnyExchange = query.status === "all" ? byType.filter((fund) => fund.currency === "CNY" && fund.venue === "exchange" && matchesSearch(fund)) : [];
   const usd = byType.filter((fund) => fund.currency === "USD" && fund.venue === "otc");
   const visibleUsd = visibleRows(usd, query.usdChannel);
-  const table = { query, today, sourceRows, scopes, personal, rules, impacts, assessments };
+  const table = { query, today, marketClosed: quotaStatus.marketClosed, sourceRows, scopes, personal, rules, impacts, assessments };
 
   return <>
     <PageHeader
@@ -285,7 +286,7 @@ export default async function QuotaPage({
     />
     <div className="page-stack">
       <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-4 py-3 text-sm">
-        <div><span className="font-medium">{quotaLabels[quotaStatus.state]}</span><span className="ml-3 text-muted-foreground">已接收 {quotaStatus.accepted}/{quotaStatus.expected} 个基金渠道</span></div>
+        <div><span className="font-medium">{quotaStatus.marketClosed ? "美股全天休市，今日全部纳指定投暂停" : quotaLabels[quotaStatus.state]}</span><span className="ml-3 text-muted-foreground">已接收 {quotaStatus.accepted}/{quotaStatus.expected} 个基金渠道</span></div>
         <p className="text-xs text-muted-foreground">每日 06:00 采集 · 北京时间{quotaStatus.receivedAt ? ` · 最近接收 ${formatBeijingDateTime(quotaStatus.receivedAt) ?? "—"}` : ""}</p>
       </div>
       <div className="flex flex-wrap items-center justify-between gap-3">

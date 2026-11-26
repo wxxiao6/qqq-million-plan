@@ -34,6 +34,7 @@ type Props = {
   records: DcaFeeDetail[];
   managers: Record<string, string>;
   today: string;
+  marketClosed?: boolean;
   requestedRecordId?: number | null;
   budget: number | null;
   filters: DcaFilters;
@@ -50,7 +51,7 @@ function ScheduleMetric({ label, value, detail, accent = false, href }: {
   </div>;
 }
 
-export function DcaDashboard({ plans, candidates, emptyUniverse, records, managers, syncErrors, today, requestedRecordId, budget, filters }: Props) {
+export function DcaDashboard({ plans, candidates, emptyUniverse, records, managers, syncErrors, today, marketClosed, requestedRecordId, budget, filters }: Props) {
   const router = useRouter();
   const { names: platformNames } = useNamedPlatforms();
   const { status, channel, detail, scope, query } = filters;
@@ -58,9 +59,10 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
   const update = (change: Partial<DcaFilters>) => router.push(href(change), { scroll: false });
   const { plans: accountPlans, records: accountRecords } = useMemo(
     () => filterDcaBySalesChannel(plans, records, managers, channel, detail), [plans, records, managers, channel, detail]);
-  const global = useMemo(() => summarizeDcaPlans(plans, records, managers, today), [plans, records, managers, today]);
-  const summary = useMemo(() => channel === "all" ? global : summarizeDcaPlans(accountPlans, accountRecords, managers, today),
-    [channel, global, accountPlans, accountRecords, managers, today]);
+  const closedDay = marketClosed ? today : undefined;
+  const global = useMemo(() => summarizeDcaPlans(plans, records, managers, today, closedDay), [plans, records, managers, today, closedDay]);
+  const summary = useMemo(() => channel === "all" ? global : summarizeDcaPlans(accountPlans, accountRecords, managers, today, closedDay),
+    [channel, global, accountPlans, accountRecords, managers, today, closedDay]);
   const counts = { all: accountPlans.length, active: summary.activeCount, paused: accountPlans.filter((plan) => plan.status === "paused").length,
     ended: accountPlans.filter((plan) => plan.status === "ended").length };
   const term = query.toLowerCase();
@@ -84,7 +86,7 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
         <p className="text-sm text-muted-foreground">
           {scopeLabel} · <time dateTime={today}>{today}</time> · {summary.planCount} 项计划 / {summary.fundCount} 只基金 / {summary.platformCount} 个平台
         </p>
-        <div className="flex flex-wrap gap-2"><CalendarDialog plans={accountPlans} records={accountRecords} today={today} /><RecordsDialog managers={managers} records={accountRecords} plans={accountPlans} /></div>
+        <div className="flex flex-wrap gap-2"><CalendarDialog closedDay={closedDay} plans={accountPlans} records={accountRecords} today={today} /><RecordsDialog managers={managers} records={accountRecords} plans={accountPlans} /></div>
       </div>
       <div className="grid gap-3 lg:grid-cols-3">
         <ScheduleMetric label="本月预计投入" value={summary.monthProjected} accent
@@ -149,7 +151,7 @@ export function DcaDashboard({ plans, candidates, emptyUniverse, records, manage
           <td className="px-2 py-4"><DcaAmount value={plan.amount} /><p className="mt-1 text-xs text-muted-foreground">{plan.frequencyLabel}</p>{adjustment ? <p className="mt-1 text-xs text-copper">{adjustment.effectiveOn} 起 <DcaAmount value={adjustment.amount} /></p> : null}</td>
           <td className="px-2 py-4"><DcaAmount value={summary.perPlan.get(plan.id)?.monthProjected} /></td>
           <td className="px-2 py-4"><p className="font-mono text-xs">{plan.status === "active" ? next?.date ?? "—" : dcaStatusLabel(plan.status)}</p>{next && next.amount !== plan.amount ? <p className="mt-1 text-xs text-muted-foreground"><DcaAmount value={next.amount} /></p> : null}
-            {plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate <= today ? <p className="mt-1 text-xs text-loss">待自动记账</p> : null}
+            {!marketClosed && plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate <= today ? <p className="mt-1 text-xs text-loss">待自动记账</p> : null}
             {plan.status === "active" && dcaChannelWarningLabel(plan.channelWarning) ? <p className="mt-1 text-xs text-loss">{dcaChannelWarningLabel(plan.channelWarning)}</p> : null}</td>
           <td className="px-2 py-4"><ExecutionSummary managers={managers} plan={plan} records={rowRecords(plan)} /></td>
           <td className="max-w-60 px-2 py-4"><div className="flex flex-wrap items-center justify-end gap-1">
@@ -209,13 +211,13 @@ function RecordsDialog({ records, plans, managers, initialStatus = "all", trigge
   return <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) { setRecordStatus(initialStatus); setMonth("all"); } }}><DialogTrigger asChild>{trigger ?? <Button variant="outline" size="sm"><ClipboardList />记账记录</Button>}</DialogTrigger><DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl"><DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left sm:px-6"><DialogTitle>{initialStatus === "pending" ? "待确认记录" : "记账记录"}</DialogTitle><DialogDescription>自动生成的记录请对照平台核对，确认份额后计入已确认持仓。</DialogDescription></DialogHeader><div className="shrink-0 space-y-3 border-b border-border px-5 py-4 sm:px-6"><div className="grid grid-cols-2 gap-3"><label className="grid gap-1.5 text-xs text-muted-foreground">记录状态<select aria-label="记录状态筛选" value={recordStatus} onChange={(event) => setRecordStatus(event.target.value as RecordStatus)} className="h-10 min-w-0 rounded-lg border border-input bg-card px-3 text-sm text-foreground">{([["all", "全部状态"], ["pending", "待确认"], ["settled", "已确认"], ["failed", "申购失败"], ["cancelled", "已撤单"]] as const).map(([value, label]) => <option key={value} value={value}>{label}</option>)}</select></label><label className="grid gap-1.5 text-xs text-muted-foreground">申购月份<select aria-label="申购月份" value={month} onChange={(event) => setMonth(event.target.value)} className="h-10 min-w-0 rounded-lg border border-input bg-card px-3 text-sm text-foreground"><option value="all">全部月份</option>{months.map((value) => <option key={value} value={value}>{value}</option>)}</select></label></div><p className="text-xs text-muted-foreground">显示 {visible.length} 笔{recordStatus === "pending" || recordStatus === "settled" ? <> · 合计 <DcaAmount value={visible.reduce((sum, record) => sum + record.cashDebited, 0)} /></> : ""}</p></div><div className="min-h-0 overflow-y-auto px-5 py-2 sm:px-6">{visible.length ? <RecordList managers={managers} records={visible} plans={plans} /> : <p className="py-10 text-center text-sm text-muted-foreground">{recordStatus === "pending" ? "当前范围没有待确认记录。" : "没有符合条件的记录。"}</p>}</div></DialogContent></Dialog>;
 }
 
-function CalendarDialog({ plans, records, today }: { plans: DcaPlanView[]; records: DcaFeeDetail[]; today: string }) {
+function CalendarDialog({ plans, records, today, closedDay }: { closedDay?: string; plans: DcaPlanView[]; records: DcaFeeDetail[]; today: string }) {
   const [month, setMonth] = useState(today.slice(0, 7));
   const [selected, setSelected] = useState<string | null>(null);
   const [year, monthNumber] = month.split("-").map(Number);
   const days = new Date(year, monthNumber, 0).getDate();
   const offset = (new Date(year, monthNumber - 1, 1).getDay() + 6) % 7;
-  const planned = useMemo(() => plannedDcaEntries(plans, records, month), [plans, records, month]);
+  const planned = useMemo(() => plannedDcaEntries(plans, records, month, closedDay), [plans, records, month, closedDay]);
   const monthRecords = records.filter((record) => (record.executionOn ?? record.recordedOn)?.startsWith(month));
   const selectedPlans = planned.filter((entry) => entry.date === selected);
   const selectedRecords = monthRecords.filter((record) => (record.executionOn ?? record.recordedOn) === selected);

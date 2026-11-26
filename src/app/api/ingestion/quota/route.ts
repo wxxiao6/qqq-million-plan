@@ -1,3 +1,6 @@
+import { beijingTodayISO } from '@/lib/format';
+import { fundDatabase } from '@/server/funds/database';
+import { reconcileDueDcaPlansD1 } from '@/server/ledger/reconcile-d1';
 import { NextResponse } from "next/server";
 import { getDb } from "@/server/db";
 import { authorizeQuotaToken, ingestQuotaPayload, QuotaIngestionError } from "@/server/funds/quota-ingestion";
@@ -21,6 +24,11 @@ export async function POST(request: Request) {
         return ingestQuotaPayloadD1((env as unknown as { DB: QuotaD1 }).DB, body, key);
       })()
       : ingestQuotaPayload(getDb(), body, key);
+    const today = beijingTodayISO();
+    if (result.accepted && !result.rejected && beijingTodayISO(new Date((body as {observedAt: string}).observedAt)) === today) {
+      const errors = await reconcileDueDcaPlansD1(await fundDatabase(), today, true);
+      if (errors.length) return NextResponse.json({ok: false, ...result, error: 'dca_booking_failed', errors}, {status: 503});
+    }
     return NextResponse.json({ ok: true, ...result }, { status: result.reused ? 200 : 201 });
   } catch (error) {
     if (error instanceof QuotaIngestionError) return NextResponse.json({ error: error.code, message: error.message, details: error.details }, { status: error.code === "idempotency_conflict" ? 409 : 422 });

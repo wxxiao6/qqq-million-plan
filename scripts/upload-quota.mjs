@@ -81,7 +81,7 @@ export async function syncCollectionState(dir, { env = process.env, transport = 
   const token = await quotaToken(env);
   for (const action of state.status === "collecting" ? ["start"] : ["start", "finish"]) {
     const filename = path.join(dir, `.collection-${action}.json`);
-    await writeFile(filename, JSON.stringify({ action, runId: state.runId, startedAt: state.startedAt, status: state.status, collectedCount: state.collectedCount }), { mode: 0o600 });
+    await writeFile(filename, JSON.stringify({ action, runId: state.runId, startedAt: state.startedAt, status: state.status, collectedCount: state.collectedCount, marketSession: action === "finish" ? state.marketSession : undefined }), { mode: 0o600 });
     const receipt = await transport({ endpoint: endpoint.href, idempotencyKey: `${state.runId}:${action}` }, filename, token);
     if (receipt.httpStatus < 200 || receipt.httpStatus >= 300 || receipt.response?.ok !== true) throw new Error(`Collection status not accepted: HTTP ${receipt.httpStatus}`);
   }
