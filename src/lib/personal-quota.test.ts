@@ -59,7 +59,7 @@ describe("personal daily quota", () => {
   });
   it("keeps stale personal rules and potentially stale shared balances unknown", () => {
     const funds = [fund("A", { agencyLimitScope: "combined" }), fund("C", {
-      agencyLimitScope: "combined", agencyQuoteEffectiveOn: "2026-11-03", agencyTradeStatus: "paused",
+      agencyLimitScope: "combined", agencyQuoteEffectiveOn: "2026-11-03", agencyQuoteObservedAt: "2026-11-03T01:00:00Z", agencyTradeStatus: "paused",
     })];
     const result = estimate([plan()], [], funds);
     expect(result["A:agency"]).toMatchObject({ state: "unknown", remaining: null, scheduled: 20 });

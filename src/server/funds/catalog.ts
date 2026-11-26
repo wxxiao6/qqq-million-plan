@@ -316,7 +316,7 @@ export const CATALOG_ROWS_SQL = `
       FROM announced a JOIN quota_observations o ON o.id=(
         SELECT id FROM quota_observations
         WHERE code=a.code AND share_class=a.share_class AND channel_kind=a.channel_kind
-          AND effective_on=a.observed_day AND date(observed_at,'+8 hours')=a.observed_day
+          AND effective_on<=a.observed_day AND date(observed_at,'+8 hours')=a.observed_day
         ORDER BY julianday(observed_at) DESC,id DESC LIMIT 1
       )
     )

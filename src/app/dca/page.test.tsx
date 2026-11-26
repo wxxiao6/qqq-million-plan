@@ -91,7 +91,11 @@ it("opens only a current catalog share and channel; stale evidence leaves the fo
   const params = { add: "1", symbol: candidate.symbol, channel: "direct", account: "gf_direct" };
   for (const stale of [false, true]) {
     vi.mocked(getDcaBoard).mockReturnValueOnce({ ...data.board, candidates: [candidate] } as never);
-    vi.mocked(listNasdaqFundsForRuntime).mockResolvedValueOnce([{ ...data.fund, directQuoteEffectiveOn: stale ? "2026-11-02" : "2026-11-03" }] as never);
+    vi.mocked(listNasdaqFundsForRuntime).mockResolvedValueOnce([{
+      ...data.fund,
+      directQuoteEffectiveOn: "2026-11-02",
+      directQuoteObservedAt: stale ? "2026-11-02T01:00:00Z" : "2026-11-03T01:00:00Z",
+    }] as never);
     const markup = renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve(params) }));
     expect(vi.mocked(DcaPlanForm).mock.lastCall?.[0].prefill).toEqual(stale ? undefined : { key: "008971:C", channel: "direct", account: "gf_direct" });
     expect(markup.includes("额度暂无法核实")).toBe(stale);

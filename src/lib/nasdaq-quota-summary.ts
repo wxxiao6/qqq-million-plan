@@ -1,5 +1,5 @@
 import { sumMoney } from "./decimal";
-import { beijingDateISOFromInstant } from "./format";
+import { beijingDateISOFromInstant, isISODate } from "./format";
 import { defaultQuotaScope, type ChannelKind } from "./quota-math";
 
 export type QuotaSummaryRow = {
@@ -43,7 +43,9 @@ export function quotaRule(row: QuotaSummaryRow, channel: ChannelKind, today: str
   const observedAt = row[`${channel}QuoteObservedAt`];
   const effectiveOn = row[`${channel}QuoteEffectiveOn`];
   const source = quotaEvidenceUrl(row[`${channel}QuoteSourceUrl`]);
-  const current = Boolean(source && observedAt && effectiveOn === today && beijingDateISOFromInstant(observedAt) === today);
+  // effectiveOn is the rule's start date; observedAt confirms it still applies today.
+  const current = Boolean(source && observedAt && effectiveOn && isISODate(effectiveOn) &&
+    effectiveOn <= today && beijingDateISOFromInstant(observedAt) === today);
   let state: QuotaState = "unknown";
   let limit: number | null = null;
   if (availability !== "unavailable" && current) {
