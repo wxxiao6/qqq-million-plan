@@ -43,4 +43,6 @@ it('books only after the trading day result, once per affordable channel, and sk
   expect((await readQuotaDailyStatus(binding,now)).marketClosed).toBe(true);
   await send('2026-11-30','agency','open');
   expect(records()).toHaveLength(1);
+  expect(db.prepare('SELECT execution_on,planned_amount,daily_limit,outcome FROM dca_quota_reviews').all())
+    .toEqual([{execution_on:'2026-11-27',planned_amount:30,daily_limit:20,outcome:'pending'}]);
 });

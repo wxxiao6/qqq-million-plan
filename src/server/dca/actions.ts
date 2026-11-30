@@ -89,3 +89,11 @@ export async function correctDcaExecutionAction(input: Parameters<typeof correct
   await requireUser();
   return toAction(process.env.CLOUDFLARE_RUNTIME === "1" ? await correctDcaExecutionD1(await cloudDatabase(), input) : correctDcaExecution(input));
 }
+
+export async function resolveQuotaReviewAction(input: import('./quota-review').ReviewInput): Promise<ActionResult> {
+  const user = await requireUser();
+  const { resolveQuotaReview } = await import('./quota-review');
+  const result = await resolveQuotaReview(await fundDatabase(), user.id, input);
+  if (result.ok) touch();
+  return result;
+}

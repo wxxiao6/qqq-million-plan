@@ -24,7 +24,7 @@ export default async function HomePage() {
   const owner = await getCurrentUser();
   if (!owner) redirect(loginHref("/"));
   const valuationDay = beijingTodayISO();
-  const [{ today, portfolio, dca, empty, quotaImpacts }, goal, history] = await Promise.all([
+  const [{ today, portfolio, dca, empty, quotaImpacts, reviews }, goal, history] = await Promise.all([
     loadInvestmentOverview(valuationDay),
     fundDatabase().then((db) => readPortfolioGoal(db, owner.id)),
     loadHoldingReturnHistory(owner.id, valuationDay),
@@ -42,11 +42,11 @@ export default async function HomePage() {
           marketValue={portfolio.marketValue} unvaluedCount={portfolio.unvaluedCount} />} />
         <OverviewRhythm dca={dca} />
       </div>
+      <OverviewAttention portfolio={portfolio} quotaImpacts={quotaImpacts} reviews={reviews} />
       <div className={empty ? "grid items-stretch gap-5 lg:grid-cols-[minmax(0,1.8fr)_minmax(20rem,1fr)]" : undefined}>
         <HoldingReturnTrend history={history} />
         {empty ? <OverviewStart /> : null}
       </div>
-      <OverviewAttention portfolio={portfolio} quotaImpacts={quotaImpacts} />
     </div>
   </>;
 }

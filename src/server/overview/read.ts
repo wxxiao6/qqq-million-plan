@@ -1,3 +1,4 @@
+import { listQuotaReviews } from "@/server/dca/quota-review";
 import { requireUser } from "@/server/auth/context";
 import { namedPlatformNames } from "@/lib/named-platform";
 import { loadNamedPlatforms } from "@/server/platforms/read";
@@ -24,14 +25,15 @@ export async function loadOverviewDca() {
 /** Read the owner's dashboard inputs without running settlement or reconciliation. */
 export async function loadInvestmentOverview(today = beijingTodayISO()) {
   const user = await requireUser();
-  const [holdings, { plans, records, managers }, named] = await Promise.all([loadFundHoldings(user.id), loadOverviewDca(), loadNamedPlatforms(user.id)]);
+  const database = await fundDatabase();
+  const [holdings, { plans, records, managers }, named, reviews] = await Promise.all([loadFundHoldings(user.id), loadOverviewDca(), loadNamedPlatforms(user.id), listQuotaReviews(database,user.id,today)]);
   const platformNames = namedPlatformNames(named);
   const installments = nextQuotaInstallments(plans, records, today, managers, platformNames);
   let quotaImpacts: ReturnType<typeof assessQuotaImpacts>["impacts"] = [];
   if (installments.length) {
-    const [database, funds] = await Promise.all([fundDatabase(), listNasdaqFundsForRuntime()]);
+    const funds = await listNasdaqFundsForRuntime();
     const rules = await readQuotaImpactRules(database, funds, today);
     quotaImpacts = assessQuotaImpacts({ today, rules, installments }).impacts;
   }
-  return { ...buildInvestmentOverview(holdings, plans, records, managers, today), quotaImpacts };
+  return { ...buildInvestmentOverview(holdings, plans, records, managers, today), quotaImpacts, reviews };
 }

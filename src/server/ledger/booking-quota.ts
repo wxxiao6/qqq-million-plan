@@ -14,5 +14,11 @@ export function bookingDecision(date: string, today: string, amount: number, quo
   if (date < quotaBookingStart) return 'book';
   if (date < today || scheduledMarketClosure(date)) return 'skip';
   if (!quota) return 'wait';
+  if (quota.status === 'limited' && quota.daily_limit != null && amount > quota.daily_limit) return 'review';
   return quota.status === 'open' || (quota.status === 'limited' && quota.daily_limit != null && amount <= quota.daily_limit) ? 'book' : 'skip';
+}
+
+export function quotaReviewInsert(planIdSql = "?") {
+  return `INSERT INTO dca_quota_reviews(plan_id,execution_on,planned_amount,daily_limit)
+    VALUES (${planIdSql},?,?,?) ON CONFLICT(plan_id,execution_on) DO NOTHING`;
 }

@@ -5,7 +5,7 @@ import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import { dcaInstallments } from "@/lib/dca-schedule";
 import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
 
-import { bookingDecision, bookingQuotaQuery, type BookingQuota } from './booking-quota';
+import { bookingDecision, bookingQuotaQuery, quotaReviewInsert, type BookingQuota } from './booking-quota';
 
 export type D1Statement = { bind(...values: (string | number | null)[]): D1Statement };
 export type ReconcileD1 = { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<Array<{ results: unknown[] }>> };
@@ -50,6 +50,7 @@ export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number
   const installments = dcaInstallments(readDcaSchedule(plan), onlyToday && from < today ? today : from);
   const due: Array<{ date: string; amount: number; fee: number; cutoffPeriod: string }> = [];
   const quota: BookingQuota | undefined = original.quota_json ? JSON.parse(original.quota_json) : undefined;
+  const reviews: D1Statement[] = [];
   let next = installments.next().value!;
   while (reconcile && next.date <= today) {
     const fee = calculateDcaFee(next.amount, next.feeKind, next.feeValue);
@@ -58,6 +59,7 @@ export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number
         (next.cutoffPeriod !== "before_15" && next.cutoffPeriod !== "after_15")) throw new Error(`${plan.symbol} 定投计划数据不合法`);
     const decision = bookingDecision(next.date, today, next.amount, quota);
     if (decision === 'wait') break;
+    if (decision === 'review') reviews.push(prepare(quotaReviewInsert(), planId, next.date, next.amount, quota!.daily_limit));
     if (decision === 'book') due.push({ date: next.date, amount: next.amount, fee, cutoffPeriod: next.cutoffPeriod });
     if (due.length > 1000) throw new Error("待补记期数过多，请分批处理");
     next = installments.next().value!;
@@ -80,6 +82,7 @@ export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number
       planId, plan.symbol, plan.platform_key ?? plan.account));
     statements.push(prepare("UPDATE dca_plans SET status='active',ended_at=NULL,imported_through=?,updated_at=? WHERE id=?", plan.imported_through, now, planId));
   }
+  statements.push(...reviews);
   for (const { date: executionOn, amount, fee, cutoffPeriod } of due) {
     const cost = roundDcaMoney(decimal(amount).minus(fee).toNumber());
     statements.push(prepare(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,

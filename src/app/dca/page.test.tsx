@@ -22,6 +22,7 @@ vi.mock("@/server/auth/context", () => ({ getCurrentUser: vi.fn(async () => ({ i
 vi.mock("@/server/dca", () => ({ getDcaBoard: vi.fn(() => data.board), listDcaExecutionHistory: vi.fn(() => data.records) }));
 vi.mock("@/server/ledger", () => ({ listNasdaqHoldingManagers: vi.fn(() => data.managers) }));
 vi.mock("@/server/dca/budget", () => ({ readDcaBudget: vi.fn(async () => 1000) }));
+vi.mock("@/server/dca/quota-review", () => ({ listQuotaReviews: async () => [] }));
 vi.mock("@/server/funds/database", () => ({ fundDatabase: vi.fn(async () => data.db) }));
 vi.mock("@/server/platforms/read", () => ({ loadNamedPlatforms: vi.fn(async () => []) }));
 vi.mock("@/server/funds/quota-impact", () => ({ readQuotaImpactRules: vi.fn(async () => ({})) }));

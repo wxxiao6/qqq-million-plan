@@ -2,7 +2,7 @@ import { investedTotalDeltaSql } from "@/lib/sql-money";
 import { decimal, isMoneyAmount } from "@/lib/decimal";
 import { advanceDebitDate, calculateDcaFee, dcaPostNote, deriveNextDebitDate, normalizeDcaFee, resolveDcaDestination, roundDcaMoney, validateDcaInput,
   type DcaChannelKind, type DcaFrequency, type DcaInput } from "@/lib/dca";
-import { bookingDecision, bookingQuotaQuery, type BookingQuota } from "../ledger/booking-quota";
+import { bookingDecision, bookingQuotaQuery, quotaReviewInsert, type BookingQuota } from "../ledger/booking-quota";
 import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import { autoEstimateStatement, type ReconcileD1 } from "../ledger/reconcile-d1";
 import type { DcaWriteResult } from "./index";
@@ -44,9 +44,12 @@ export async function createDcaPlanD1(db: ReconcileD1, input: DcaInput, today = 
   let date = deriveNextDebitDate({ frequency, startDate: input.startDate, weekday, monthDay });
   if (date < today && history.results.length !== 3) return { ok: false, error: `${symbol} 纳指雷达净值数据异常：最近三个净值日不完整，请更新纳指雷达` };
   const due: string[] = [];
+  const quota = quotas.results[0] as BookingQuota | undefined;
+  let reviewDate: string | undefined;
   while (date <= today) {
-    const decision = bookingDecision(date, today, input.amount, quotas.results[0] as BookingQuota | undefined);
+    const decision = bookingDecision(date, today, input.amount, quota);
     if (decision === 'wait') break;
+    if (decision === 'review') reviewDate = date;
     if (decision === 'book') due.push(date);
     if (due.length > 1000) return { ok: false, error: "待补记期数过多，请分批处理" };
     date = advanceDebitDate({ frequency, lastDue: date, monthDay });
@@ -80,6 +83,7 @@ export async function createDcaPlanD1(db: ReconcileD1, input: DcaInput, today = 
     execution.status === "bought_before_cutoff" ? "before_15" : "after_15", platformKey, owner));
     statements.push(bind(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()},updated_at=? WHERE id=${planId}`, cost, now, ...key));
   }
+  if (reviewDate) statements.push(bind(quotaReviewInsert(planId), ...key, reviewDate, input.amount, quota!.daily_limit));
   for (const dueDate of due) {
     statements.push(bind(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin,auto_generated,platform_key,user_id)
       SELECT ?,'nasdaq',?,NULL,?,'pending',?,?,?,?,${planId},?,?,?,'dca',1,?,?

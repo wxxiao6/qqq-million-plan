@@ -1,3 +1,5 @@
+import { listQuotaReviews } from "@/server/dca/quota-review";
+import { QuotaReviews } from "@/components/dca/quota-reviews";
 import { DcaDashboard } from "@/components/dca/dca-dashboard";
 import { DcaQuotaProvider } from "@/components/quota/dca-quota-context";
 import { DcaPlanToolbar } from "@/components/dca/plan-toolbar";
@@ -46,7 +48,7 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
     const planIds = new Set(board.plans.map((plan) => plan.id));
     return { board, records: listDcaExecutionHistory().filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
   })();
-  const [{ board, records, managers }, monthlyBudget, named] = await Promise.all([data, budget, loadNamedPlatforms(owner.id)]);
+  const [{ board, records, managers }, monthlyBudget, named, reviews] = await Promise.all([data, budget, loadNamedPlatforms(owner.id),database.then(db=>listQuotaReviews(db,owner.id,today))]);
   const db = await database;
   const marketClosed = scheduledMarketClosure(today) || (today >= quotaBookingStart &&
     (await db.batch([db.prepare('SELECT 1 FROM app_kv WHERE key=?').bind('us-market-closed:'+today)]))[0].results.length > 0);
@@ -71,6 +73,7 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
     {params.add === "1" && !prefill ? <p role="status" className="mb-4 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
       这条雷达链接的基金、渠道或今日额度暂无法核实。请重新从额度雷达选择，或打开新增定投查看可用份额。
     </p> : null}
+    {reviews.length>0 && <section aria-label="限额核对" className="mb-4 space-y-2"><h2 className="font-semibold">限额核对</h2><QuotaReviews rows={reviews} /></section>}
     <DcaQuotaProvider context={{ today, rules, installments }}>
       <DcaDashboard key={requestedRecordId ?? "overview"} requestedRecordId={requestedRecordId} plans={board.plans} candidates={board.candidates}
       marketClosed={marketClosed} emptyUniverse={board.emptyUniverse} records={records} managers={managers} syncErrors={[]} today={today} budget={monthlyBudget} filters={filters} />

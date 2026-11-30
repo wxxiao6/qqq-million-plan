@@ -8,7 +8,7 @@ import type { Account, CutoffPeriod } from './index';
 import { dcaInstallments } from '@/lib/dca-schedule';
 import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from '../dca/revision-storage';
 
-import { bookingDecision, bookingQuotaQuery, type BookingQuota } from './booking-quota';
+import { bookingDecision, bookingQuotaQuery, quotaReviewInsert, type BookingQuota } from './booking-quota';
 import { quotaBookingStart } from '@/lib/us-stock-session';
 type Nav = { asOf: string; nav: number };
 
@@ -114,6 +114,7 @@ export function reconcileDueDcaPlan(planId: number, today = beijingTodayISO()): 
       if (++periods > 1000) throw new Error("待补记期数过多，请分批处理");
       const decision = bookingDecision(next.date,today,next.amount,quota);
       if (decision === 'wait') break;
+      if (decision === 'review') db.prepare(quotaReviewInsert()).run(planId,next.date,next.amount,quota!.daily_limit);
       if (decision === 'book' && !dates.has(next.date)) {
         const result = createPendingSubscription({ symbol: plan.symbol, account: plan.account,
           dcaPlanId: planId, executionOn: next.date, cutoffPeriod: next.cutoffPeriod ?? 'before_15',
