@@ -1,4 +1,6 @@
 import Link from "next/link";
+import { Suspense } from "react";
+import { MarketSummary } from "@/components/market/market-summary";
 import { redirect } from "next/navigation";
 import { Plus } from "lucide-react";
 import { HoldingReturnTrend } from "@/components/holdings/return-trend";
@@ -10,7 +12,6 @@ import { OverviewRhythm } from "@/components/overview/overview-rhythm";
 import { OverviewStart } from "@/components/overview/overview-start";
 import { PageHeader } from "@/components/region";
 import { Button } from "@/components/ui/button";
-import { loginHref } from "@/lib/auth-navigation";
 import { beijingTodayISO } from "@/lib/format";
 import { getCurrentUser } from "@/server/auth/context";
 import { fundDatabase } from "@/server/funds/database";
@@ -22,7 +23,7 @@ export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
   const owner = await getCurrentUser();
-  if (!owner) redirect(loginHref("/"));
+  if (!owner) redirect("/market");
   const valuationDay = beijingTodayISO();
   const [{ today, portfolio, dca, empty, quotaImpacts, reviews }, goal, history] = await Promise.all([
     loadInvestmentOverview(valuationDay),
@@ -31,7 +32,10 @@ export default async function HomePage() {
   ]);
   return <>
     <PageHeader title="每一笔投入，都在向前" lead="在一处看清各购买平台的持仓收益和定投节奏。"
-      meta={<>北京时间 <time dateTime={today}>{today}</time></>}
+      meta={<span className="inline-flex flex-wrap items-baseline gap-x-4 gap-y-1">
+        <span>北京时间 <time dateTime={today}>{today}</time></span>
+        <Suspense fallback={<Link href="/market">查看纳指行情 →</Link>}><MarketSummary /></Suspense>
+      </span>}
       aside={<div className="flex items-center gap-2">
         <HoldingsDataDialog kind="positions" />
         <Button asChild size="sm"><Link href="/dca"><Plus aria-hidden />前往新增定投</Link></Button>

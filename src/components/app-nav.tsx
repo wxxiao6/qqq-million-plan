@@ -44,7 +44,7 @@ export function AppNav({ user }: { user: { email: string } | null }) {
         <nav aria-label="投资导航" className="flex min-w-0 flex-1 items-stretch gap-3 overflow-x-auto self-stretch md:gap-5">
           {INVESTMENT_NAV.map(({ href, label }) => {
             const current = pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
-            return <Link key={href} href={href} aria-current={current ? "page" : undefined}
+            return <Link key={href} href={!user && href === "/" ? loginHref("/") : href} aria-current={current ? "page" : undefined}
               className={cn("relative inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-1 text-sm outline-offset-[-3px] transition-colors", current ? "font-semibold text-primary after:absolute after:inset-x-1 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary" : "text-muted-foreground hover:text-foreground")}>
               {label}
             </Link>;
@@ -56,7 +56,7 @@ export function AppNav({ user }: { user: { email: string } | null }) {
             <AccountMenu email={user.email} />
           </> : <>
             <span className="hidden items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground sm:inline-flex"><UserRound className="size-3.5" aria-hidden="true" />访客模式</span>
-            {pathname !== "/login" && <Suspense fallback={<SignInLink destination={pathname} />}><SignInCurrentPage pathname={pathname} /></Suspense>}
+            {pathname === "/market" ? <SignInLink destination="/" /> : pathname !== "/login" && <Suspense fallback={<SignInLink destination={pathname} />}><SignInCurrentPage pathname={pathname} /></Suspense>}
           </>}
           <div className="lg:hidden"><InstallAppButton /></div>
         </div>

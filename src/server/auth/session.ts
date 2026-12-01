@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import { hashToken, randomToken } from "./crypto";
-import { createSession, deleteSession, findSessionUser, type AuthDatabase } from "./store";
+import { createSession, deleteSession, findSessionUser, getAuthDatabase, type AuthDatabase } from "./store";
 
 export const SESSION_COOKIE = "qmp_session";
 const SESSION_DAYS = 30;
@@ -28,8 +28,8 @@ export async function endSession(db: AuthDatabase) {
   jar.delete(SESSION_COOKIE);
 }
 
-export async function currentUser(db: AuthDatabase) {
+export async function currentUser() {
   const token = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!token) return null;
-  return findSessionUser(db, await hashToken(token), new Date().toISOString());
+  return findSessionUser(await getAuthDatabase(), await hashToken(token), new Date().toISOString());
 }
