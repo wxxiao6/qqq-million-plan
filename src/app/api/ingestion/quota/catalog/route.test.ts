@@ -12,11 +12,18 @@ vi.stubEnv("QUOTA_SOURCE_HOSTS", "pdf.dfcfw.com,www.sse.com.cn");
 afterAll(() => { vi.unstubAllEnvs(); rmSync(directory, { recursive: true, force: true }); });
 
 const endpoint = "https://example.test/api/ingestion/quota/catalog";
+type Catalog = {
+  funds: Array<{ fundCode: string; theme: string; venue: string; currency: string; channels: string[] }>;
+  fundCount: number;
+  channelCount: number;
+  allowedSourceHosts: string[];
+};
+
 it("returns Nasdaq shares by default and every audited channel for the full collection", async () => {
-  const nasdaq = await (await GET(new Request(endpoint))).json();
-  const all = await (await GET(new Request(endpoint + "?scope=all"))).json();
+  const nasdaq = await (await GET(new Request(endpoint))).json() as Catalog;
+  const all = await (await GET(new Request(endpoint + "?scope=all"))).json() as Catalog;
   expect(nasdaq.fundCount).toBeGreaterThan(0);
-  expect(nasdaq.funds).toEqual(all.funds.filter((fund: { theme: string }) => fund.theme.startsWith("nasdaq_")));
+  expect(nasdaq.funds).toEqual(all.funds.filter((fund) => fund.theme.startsWith("nasdaq_")));
   expect(all.fundCount).toBeGreaterThan(nasdaq.fundCount);
   expect(all.fundCount).toBe(all.funds.length);
   expect(all.allowedSourceHosts).toEqual(["pdf.dfcfw.com", "www.sse.com.cn"]);
