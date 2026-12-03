@@ -220,6 +220,11 @@ export function summarizeNasdaqHoldings(groups: HoldingGroup[]) {
   const settledCount = groups.reduce((sum, group) => sum + group.settledCount, 0);
   const pendingCount = groups.reduce((sum, group) => sum + group.pendingCount, 0);
   const valued = groups.filter((group) => group.marketValue != null);
+  const fundsByNavDate = new Map<string, number>();
+  for (const { navAsOf } of valued) {
+    if (navAsOf) fundsByNavDate.set(navAsOf, (fundsByNavDate.get(navAsOf) ?? 0) + 1);
+  }
+  const navDates = [...fundsByNavDate.entries()].sort(([a], [b]) => a.localeCompare(b));
   const todayValued = groups.filter((group) => group.today != null);
   const incomeDate = todayValued.map((group) => group.incomeDate).filter((date): date is string => Boolean(date)).sort().at(-1) ?? null;
   const incomeGroups = todayValued.filter((group) => group.incomeDate === incomeDate);
@@ -244,6 +249,7 @@ export function summarizeNasdaqHoldings(groups: HoldingGroup[]) {
     estimatedCount: groups.reduce((sum, group) => sum + group.estimatedCount, 0),
     confirmedCount: groups.reduce((sum, group) => sum + group.confirmedCount, 0),
     recordedCount: groups.reduce((sum, group) => sum + group.recordedCount, 0),
-    navAsOf: valued.map((group) => group.navAsOf).filter((date): date is string => Boolean(date)).sort().at(0) ?? null,
+    navAsOf: navDates[0]?.[0] ?? null,
+    navDates,
   };
 }

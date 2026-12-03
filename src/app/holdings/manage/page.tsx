@@ -46,7 +46,7 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
         <PositionForm calibratedPositions={baselines} fundOptions={names} fundManagers={managers} existingPositions={positions.filter((position) => !position.balanceAsOf).map(({ id, account, platformKey, symbol, status, dcaPlanId }) => ({ id, account, platformKey, symbol, status, dcaPlanId }))} />
       </div>}
     />
-    <HoldingsExplorer key={`${initialFund}:${initialAccount}`} positions={positions} history={history} names={names} managers={managers}
+    <HoldingsExplorer key={`${initialFund}:${initialAccount}`} positions={positions} history={history} today={valuationDay} names={names} managers={managers}
       initialFund={initialFund} initialAccount={initialAccount} syncErrors={syncErrors} qdiiFunds={qdiiFunds} fundCategories={fundCategories} />
   </>;
 }

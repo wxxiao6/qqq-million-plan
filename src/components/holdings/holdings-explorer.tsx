@@ -7,6 +7,7 @@ import { useNamedPlatforms } from "@/components/platforms/platform-provider";
 import { purchasePlatform, type PurchasePlatformRow } from "@/lib/purchase-platform";
 import { Money, Qty } from "@/components/money";
 import { decimal } from "@/lib/decimal";
+import { shiftISO } from "@/lib/format";
 import { HOLDING_FUND_LABELS, type HoldingFundCategory, type HoldingFundScope } from "@/lib/fund-category";
 import type { AllocationDimension } from "@/lib/holding-allocation";
 import {
@@ -23,6 +24,20 @@ import { HoldingAnalysis } from "./holding-analysis";
 
 function incomeLabel(incomeDate: string | null): string {
   return incomeDate ? `${incomeDate} 收益` : "单日收益";
+}
+
+function calendarDateLabel(date: string, today: string): string {
+  const [year, month, day] = date.split("-");
+  const prefix = year === today.slice(0, 4) ? "" : `${year}年`;
+  return `${prefix}${Number(month)}月${Number(day)}日`;
+}
+
+function summaryIncomeLabel(date: string | null, today: string): string {
+  if (!date) return "单日收益";
+  const label = calendarDateLabel(date, today);
+  if (date === today) return `今日收益（${label}）`;
+  if (date === shiftISO(today, -1)) return `昨日收益（${label}）`;
+  return `${label}收益`;
 }
 
 function sourceDescription({ confirmedCount, recordedCount, estimatedCount, baselineCount }: Pick<HoldingGroup, "confirmedCount" | "recordedCount" | "estimatedCount" | "baselineCount">) {
@@ -53,9 +68,10 @@ function SummaryMetric({ label, children, detail, prominent }: { label: string; 
   </>;
 }
 
-export function HoldingsExplorer({ positions, history, names, managers, qdiiFunds, fundCategories = {}, syncErrors = {}, initialFund = "", initialAccount = "all" }: {
+export function HoldingsExplorer({ positions, history, today, names, managers, qdiiFunds, fundCategories = {}, syncErrors = {}, initialFund = "", initialAccount = "all" }: {
   positions: PositionDetail[];
   history: HoldingReturnHistory;
+  today: string;
   names: Record<string, string>;
   managers: Record<string, string>;
   qdiiFunds: Record<string, boolean>;
@@ -107,7 +123,9 @@ export function HoldingsExplorer({ positions, history, names, managers, qdiiFund
       <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border bg-card lg:grid-cols-4">
         <div className="min-w-0 border-r border-b border-border bg-copper/5 p-4 lg:border-b-0 sm:px-5">
           <SummaryMetric label={summary.unvaluedCount ? "持仓市值 · 已估值部分" : "持仓市值"} prominent
-            detail={summary.navAsOf ? `所用净值最早为 ${summary.navAsOf}` : "按账本最新可用净值计算"}>
+            detail={summary.navDates.length ? summary.navDates.map(([date, count]) => (
+              <span key={date} className="block">{count} 只按 <time dateTime={date}>{calendarDateLabel(date, today)}</time>净值</span>
+            )) : "暂无可估值的基金"}>
             <PrivateValue visible={showNumbers}><Money value={summary.marketValue} /></PrivateValue>
           </SummaryMetric>
         </div>
@@ -119,8 +137,8 @@ export function HoldingsExplorer({ positions, history, names, managers, qdiiFund
           </SummaryMetric>
         </div>
         <div className="min-w-0 border-r border-border p-4 sm:px-5">
-          <SummaryMetric label="当日收益" detail={summary.incomeDate ? <>
-            <time dateTime={summary.incomeDate}>{summary.incomeDate}</time> · {summary.incomeFundCount}/{settledFundCount} 只基金
+          <SummaryMetric label={summaryIncomeLabel(summary.incomeDate, today)} detail={summary.incomeDate ? <>
+            已计入 {summary.incomeFundCount}/{settledFundCount} 只基金
             {summary.incomeFundCount < settledFundCount ? "（部分）" : ""}
           </> : "暂无可计算的单日收益"}>
             <PrivateValue visible={showNumbers}><Money value={summary.today} signed /></PrivateValue>
