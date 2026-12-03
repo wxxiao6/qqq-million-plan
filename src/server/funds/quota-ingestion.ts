@@ -45,13 +45,16 @@ function isIsoDateTime(value: unknown): value is string {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
 }
 
+export function quotaSourceHosts(): string[] {
+  return (process.env.QUOTA_SOURCE_HOSTS ?? "")
+    .split(",").map((host) => host.trim().toLowerCase()).filter(Boolean);
+}
+
 function sourceAllowed(sourceUrl: string): boolean {
   try {
     const url = new URL(sourceUrl);
     if (url.protocol !== "https:") return false;
-    const configured = (process.env.QUOTA_SOURCE_HOSTS ?? "")
-      .split(",").map((host) => host.trim().toLowerCase()).filter(Boolean);
-    return configured.length > 0 && configured.includes(url.hostname.toLowerCase());
+    return quotaSourceHosts().includes(url.hostname.toLowerCase());
   } catch {
     return false;
   }
