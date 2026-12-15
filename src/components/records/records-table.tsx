@@ -16,7 +16,7 @@ type Totals = Awaited<ReturnType<typeof readInvestmentRecords>>["totals"];
 
 export function RecordsSummary({ totals }: { totals: Totals }) {
   const visible = useAmountVisibility();
-  return <dl className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
+  return <dl className="record-stats grid grid-cols-4 gap-4">
     <SummaryCell title="筛选记录">{totals.count} 笔</SummaryCell>
     <SummaryCell title="按计划估算扣款"><PrivateMoney visible={visible} value={totals.estimatedCents / 100} /></SummaryCell>
     <SummaryCell title="实际扣款待确认"><PrivateMoney visible={visible} value={totals.pendingCents / 100} /></SummaryCell>
@@ -25,7 +25,7 @@ export function RecordsSummary({ totals }: { totals: Totals }) {
 }
 
 function SummaryCell({ title, children }: { title: string; children: React.ReactNode }) {
-  return <Card className="gap-2 rounded-xl px-4 py-4">
+  return <Card className={`gap-2 rounded-xl px-4 py-4 ${title === "筛选记录" ? "dark-metric" : ""}`}>
     <dt className="text-xs text-muted-foreground">{title}</dt>
     <dd className="text-xl font-semibold">{children}</dd>
   </Card>;

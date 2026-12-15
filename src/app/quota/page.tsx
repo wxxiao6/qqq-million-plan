@@ -1,15 +1,25 @@
-import { formatBeijingDateTime, formatNav, formatPercent } from "@/lib/format";
+import { QuotaPlanReview } from "@/components/quota/plan-review";
+import { reviewPlans } from "@/lib/plan-review";
+import { readQuotaChanges } from "@/server/funds/quota-changes";
+import { QuotaMovements } from "@/components/quota/quota-movements";
+import { QuotaRefresh } from "@/components/quota/quota-refresh";
+import { CollectionStatus } from "@/components/quota/collection-status";
+import { PlanQuotaAlert } from "@/components/quota/plan-quota-alert";
+import { planQuotaWarnings } from "@/lib/plan-quota-warnings";
+import { formatBeijingDateTime, formatNav, formatPercent, fundNavDisplayDate } from "@/lib/format";
 import { fundDatabase } from "@/server/funds/database";
 import { readQuotaDailyStatus } from "@/server/jobs/quota-status";
 import { RefreshMarketButton } from "@/components/quota/refresh-market";
 import { QuotaImpactDetails, QuotaInsufficient, QuotaRuleBasis } from "@/components/quota/quota-impact-details";
 import { EvidenceDialog } from "@/components/quota/evidence-dialog";
 import { QuotaTotals } from "@/components/quota/quota-totals";
+import { PublicQuotaSnapshot } from "@/components/quota/public-quota-snapshot";
 import { FundTypeFilter, type FundTypeFilterValue } from "@/components/quota/fund-type-filter";
 import Link from "next/link";
 import { defaultDcaAccount } from "@/lib/dca";
 import { dcaAddHref } from "@/lib/dca-navigation";
 import { Band, PageHeader } from "@/components/region";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import {
   Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
 } from "@/components/ui/table";
@@ -60,7 +70,7 @@ function quotaHref(query: QuotaQuery, change: Partial<QuotaQuery> = {}) {
 }
 
 function ChannelTabs({ label, selected, href }: { label: string; selected: SalesChannel; href: (channel: SalesChannel) => string }) {
-  return <nav aria-label={label} className="mb-4 inline-flex rounded-full border border-border bg-muted/40 p-1">
+  return <nav aria-label={label} className="choice-strip mb-4">
     {(["agency", "direct"] as const).map((channel) => (
       <Link
         key={channel}
@@ -125,7 +135,7 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
     <TableHeader><TableRow>
       <TableHead>基金公司</TableHead>
       <TableHead>名称（代码）</TableHead>
-      <TableHead>基金类型</TableHead>
+
       {channel !== "exchange" ? <TableHead aria-sort={quotaSort ? sort === "quota" ? "descending" : "ascending" : "none"}>
         <Link href={quotaHref(query, { sort: sort === "quota" ? "quota_asc" : "quota" })} scroll={false}
           aria-label={`可投额度，${quotaSort ? `当前${sort === "quota" ? "降序" : "升序"}，` : ""}点击按${sort === "quota" ? "升序" : "降序"}排列`}
@@ -133,7 +143,7 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
           可投额度 <span aria-hidden="true">{sort === "quota" ? "↓" : sort === "quota_asc" ? "↑" : "↕"}</span>
         </Link>
       </TableHead> : null}
-      {showPersonalQuota ? <TableHead className="min-w-52">今日预计剩余</TableHead> : null}
+      {showPersonalQuota ? <TableHead className="min-w-36">今日预计剩余</TableHead> : null}
       <TableHead>单位净值</TableHead>
       <TableHead>日涨跌</TableHead>
       {channel === "exchange" ? <TableHead>年化跟踪误差</TableHead> : <TableHead aria-sort={trackingSort ? sort === "tracking_asc" ? "ascending" : "descending" : "none"}>
@@ -144,12 +154,16 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
         </Link>
       </TableHead>}
       <TableHead>购买手续费</TableHead>
-      <TableHead>净值日期</TableHead>
+      <TableHead>净值展示日</TableHead>
     </TableRow></TableHeader>
     {companyGroups.map((group, groupIndex) => <TableBody key={`${channel}-${group.rows[0].code}`}>
       {group.rows.map((row, rowIndex) => {
       const original = sourceRows.get(row.code) ?? row;
+      const navDisplayDate = row.navDate ? fundNavDisplayDate(row.navDate) : null;
       const rule = channel === "exchange" ? null : quotaRule(original, channel, today);
+      const showNoticeLimit = channel !== "exchange" && rule?.current && rule.state === "unknown" &&
+        original[`${channel}Status`] === "unverified" && original[`${channel}QuoteSourceType`] === "announcement_pdf" &&
+        original[`${channel}TradeStatus`] === "limited" && (original[`${channel}DailyLimit`] ?? 0) > 0;
       const checkedAt = rule?.observedAt ? formatBeijingDateTime(rule.observedAt) : null;
       const agencyEvidence = channel === "agency" ? quotaEvidenceUrl(row.agencySellers.find((seller) => seller.sourceUrl)?.sourceUrl) : null;
       const pool = channel === "exchange" ? null : documentedQuotaPool(original, channel);
@@ -164,23 +178,24 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
       const unknown = assessments.find(({ plan, rule }) => isPlanForRow(plan) && (!rule || rule.limit == null));
       return <TableRow key={`${channel}-${row.code}`} className={groupIndex > 0 && rowIndex === 0 ? "border-t border-t-border" : undefined}>
         {rowIndex === 0 ? <th scope="rowgroup" rowSpan={group.rows.length}
-          className="min-w-28 border-r border-border bg-muted/20 px-3 py-3 text-left align-top text-sm font-semibold whitespace-nowrap">
+          className="min-w-20 border-r border-border bg-muted/20 px-3 py-3 text-left align-top text-sm font-semibold whitespace-nowrap">
           {group.manager?.replace(/基金$/, "") ?? "待核验"}
         </th> : null}
-        <TableCell className="w-72 min-w-72 max-w-72">
+        <TableCell className="quota-fund">
           <a href={row.detailUrl} target="_blank" rel="noreferrer" title={row.name} aria-label={`${row.name}，打开基金详情`}
-            className="block w-72 truncate whitespace-nowrap font-medium hover:underline">{middleEllipsis(row.name)}</a>
-          <span className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">{row.code} · {row.currency}
+            className="block truncate whitespace-nowrap font-medium hover:underline">{middleEllipsis(row.name)}</a>
+          <span className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">{row.code} · {row.currency} · {THEME[row.theme]}
             {personalQuota?.ownPlanCount ? <span className="rounded border border-copper/20 bg-copper/5 px-1.5 py-0.5 font-sans text-[10px] text-copper">定投中</span> : null}
           </span>
         </TableCell>
-        <TableCell>{THEME[row.theme]}</TableCell>
+
         {channel !== "exchange" ? <TableCell>
-          <span>{amount(row, channel)}</span>
+          {showNoticeLimit ? <>
+            <span>公告限额 {amount(original, channel)}</span>
+            <span className="ml-2 text-xs text-muted-foreground">销售渠道待核实</span>
+          </> : <span className="trade-state" data-state={rule?.state}>{amount(row, channel)}</span>}
           {agencyEvidence ? <EvidenceDialog kind="sales" fundName={row.name} code={row.code} sourceUrl={agencyEvidence}
             sellers={row.agencySellers} /> : null}
-          {shared && ((shared.channels.size > 1) || (shared.funds.size > 1))
-            ? <span className="ml-2 rounded bg-muted px-1.5 py-0.5 text-xs text-muted-foreground">共用额度</span> : null}
           {rule?.source || future.length || affected.length || unknown ? <EvidenceDialog kind="notice" fundName={row.name} code={row.code} sourceUrl={rule?.source ?? null}
             quota={rule?.source ? { effectiveOn: rule.effectiveOn, checkedAt, scope } : undefined}>
             {future.length || affected.length || unknown ? <div className="space-y-3">
@@ -196,9 +211,6 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
             (rule?.state === "open" || (rule?.state === "limited" && (rule.limit ?? 0) > 0))
             ? <Link className="mt-1 block w-fit rounded text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                 href={dcaAddHref(row.code, channel, defaultDcaAccount(channel))}>新增定投</Link> : null}
-          {checkedAt ? <time dateTime={rule?.observedAt ?? undefined} className="mt-1 block text-xs text-muted-foreground">
-            {rule?.current ? "采集于" : "上次采集"} {checkedAt}
-          </time> : null}
         </TableCell> : null}
         {showPersonalQuota ? <TableCell>
           {personalQuota ? <PersonalQuotaEstimate value={personalQuota} /> : <span className="text-muted-foreground">—</span>}
@@ -209,18 +221,28 @@ function FundTable({ rows, channel, query, today, sourceRows, scopes, personal =
         </TableCell>
         <TableCell className="font-mono tabular-nums">{row.trackingErrorPct == null ? "—" : formatPercent(row.trackingErrorPct)}</TableCell>
         <TableCell className="font-mono tabular-nums">{fee(row, channel)}</TableCell>
-        <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">{row.navDate ?? "—"}</TableCell>
+        <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">
+          {navDisplayDate ? <time dateTime={navDisplayDate}>{navDisplayDate}</time> : "—"}
+        </TableCell>
       </TableRow>;
     })}</TableBody>)}
   </Table></div>;
 }
 
-export default async function QuotaPage({
-  searchParams,
-}: {
+export default async function QuotaPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
+  try {
+    return await liveQuotaPage(params);
+  } catch (error) {
+    if (process.env.CLOUDFLARE_RUNTIME !== "1" || !(error instanceof Error) ||
+        !/D1_ERROR:.*daily row read limit/i.test(error.message)) throw error;
+    return <PublicQuotaSnapshot search={typeof params.q === "string" ? params.q : undefined} />;
+  }
+}
+
+async function liveQuotaPage(params: Record<string, string | string[] | undefined>) {
   const database = fundDatabase();
   const [allFunds, quotaStatus, user] = await Promise.all([listNasdaqFundsForRuntime(), database.then((db) => readQuotaDailyStatus(db)), getCurrentUser()]);
   const today = quotaStatus.date;
@@ -244,8 +266,10 @@ export default async function QuotaPage({
   ]);
   const installments = dca ? nextQuotaInstallments(dca.plans, dca.records, today, dca.managers, namedPlatformNames(named)) : [];
   const { impacts, assessments } = assessQuotaImpacts({ today, rules, installments });
-  const quotaLabels = { scheduled: "今日额度待更新", collecting: "今日额度采集中", collected: "采集完成，等待上传", uploaded: "今日额度已更新", partial: "今日额度部分更新", failed: "今日额度采集失败", missing: "尚未收到今日额度" };
   const funds = currentQuotaRows(allFunds, today);
+  const warnings = dca ? planQuotaWarnings({ today, rules, installments }, dca.plans, dca.records) : [];
+  const changes = funds.some(row => row.venue === "otc" && (row.directTradeStatus || row.agencyTradeStatus))
+    ? await readQuotaChanges(db, allFunds.filter(fund => fund.venue === "otc"), today).catch(() => null) : [];
   const sourceRows = new Map(allFunds.map((fund) => [fund.code, fund]));
   const scopes = new Map<string, { channels: Set<SalesChannel>; funds: Set<string> }>();
   for (const fund of funds) {
@@ -283,29 +307,36 @@ export default async function QuotaPage({
       lead="查看今日可投额度、各渠道的适用范围和核验来源。"
       aside={<RefreshMarketButton />}
     />
-    <div className="page-stack">
-      <div role="status" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-muted/30 px-4 py-3 text-sm">
-        <div><span className="font-medium">{quotaLabels[quotaStatus.state]}</span><span className="ml-3 text-muted-foreground">已接收 {quotaStatus.accepted}/{quotaStatus.expected} 个基金渠道</span></div>
-        <p className="text-xs text-muted-foreground">每日 06:00 采集 · 北京时间{quotaStatus.receivedAt ? ` · 最近接收 ${formatBeijingDateTime(quotaStatus.receivedAt) ?? "—"}` : ""}</p>
-      </div>
-      <div className="flex flex-wrap items-center justify-between gap-3">
+    {user && <QuotaRefresh />}
+    <div className="page-stack quota-desk">
+      <PlanQuotaAlert warnings={warnings} />
+      <CollectionStatus status={quotaStatus} noCurrentRules={!funds.some(fund =>
+        fund.venue === "otc" && (fund.agencyTradeStatus || fund.directTradeStatus))} />
+      <QuotaPlanReview rows={reviewPlans(assessments, warnings)} />
+      <QuotaMovements changes={changes} rules={rules} today={today} names={new Map(allFunds.map(row => [row.code, row.name]))} />
+      <div id="quota-results" className="quota-filter flex scroll-mt-4 flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-4"><h2 className="text-lg font-semibold">基金查询</h2>
         <FundTypeFilter selected={type} channel={query.channel} usdChannel={query.usdChannel} sort={query.sort}
-          availableTypes={typeOptions} status={query.status} query={query.q} />
+          availableTypes={typeOptions} status={query.status} query={query.q} /></div>
         <form action="/quota" method="get" className="flex flex-wrap items-center gap-2">
           <input type="hidden" name="type" value={type} />
           <input type="hidden" name="channel" value={query.channel} />
           <input type="hidden" name="usdChannel" value={query.usdChannel} />
           <input type="hidden" name="sort" value={query.sort} />
-          <select aria-label="申购状态" name="status" key={query.status} defaultValue={query.status}
-            className="h-9 rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-2 focus-visible:outline-ring">
-            <option value="all">全部申购状态</option>
-            <option value="open">开放申购</option>
-            <option value="unknown">待核实</option>
-            <option value="paused">暂停申购</option>
-          </select>
+          <Select name="status" key={query.status} defaultValue={query.status}>
+            <SelectTrigger aria-label="申购状态" className="rounded-md px-2.5 font-medium">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent position="popper" align="start">
+              <SelectItem value="all">全部申购状态</SelectItem>
+              <SelectItem value="open">开放申购</SelectItem>
+              <SelectItem value="unknown">待核实</SelectItem>
+              <SelectItem value="paused">暂停申购</SelectItem>
+            </SelectContent>
+          </Select>
           <input aria-label="基金名称或代码" name="q" key={query.q} defaultValue={query.q} placeholder="基金名称或代码" maxLength={100}
             className="h-9 w-44 rounded-md border border-input bg-background px-3 text-sm focus-visible:outline-2 focus-visible:outline-ring" />
-          <button type="submit" className="h-9 rounded-md border border-border bg-card px-3 text-sm hover:bg-muted focus-visible:outline-2 focus-visible:outline-ring">筛选</button>
+          <button type="submit" className="h-9 rounded-md bg-primary px-5 text-sm text-white hover:bg-primary/90 focus-visible:outline-2 focus-visible:outline-ring">筛选</button>
           {query.status !== "all" || query.q ? <Link href={quotaHref(query, { status: "all", q: "" })}
             className="rounded px-2 text-sm text-muted-foreground underline hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring">清除</Link> : null}
         </form>

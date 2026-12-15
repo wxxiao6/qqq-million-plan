@@ -2,15 +2,15 @@ import { describe, expect, it } from "vitest";
 import { INVESTMENT_NAV, loginHref, resolveLoginDestination } from "./auth-navigation";
 
 describe("login navigation", () => {
-  it("preserves the five desktop destinations in navigation order and the old holdings link", () => {
-    expect(INVESTMENT_NAV.map(({ href }) => href)).toEqual(["/", "/holdings", "/dca", "/quota", "/records"]);
+  it("includes the market alongside overview and preserves the old holdings link", () => {
+    expect(INVESTMENT_NAV.map(({ href }) => href)).toEqual(["/", "/market", "/holdings", "/dca", "/quota", "/records"]);
     expect(loginHref("/")).toBe("/login?next=%2F");
     for (const item of INVESTMENT_NAV) expect(resolveLoginDestination(item.href)).toEqual(item);
     expect(loginHref("/holdings/manage")).toBe("/login?next=%2Fholdings%2Fmanage");
   });
 
   it.each([undefined, ["/dca", "/quota"], "https://example.com", "//example.com", "/\\example.com", "/%2fexample.com", "javascript:alert(1)", "/login", "__proto__", "/dca#foo", "/dca\n?record=42"])("falls back for invalid destination %j", (next) => {
-    expect(resolveLoginDestination(next).href).toBe("/holdings");
+    expect(resolveLoginDestination(next).href).toBe("/");
   });
 
   it("keeps a valid record and known public filters through a login round trip", () => {
@@ -43,4 +43,9 @@ describe("login navigation", () => {
   it.each(["/dca?record=1&record=2", "/dca?record=0", "/dca?record=9007199254740992", "/dca?record=%2F%2Fevil.example", "/dca?next=//example.com"])("discards invalid or unknown parameters in %s", (next) => {
     expect(resolveLoginDestination(next).href).toBe("/dca");
   });
+});
+
+it("preserves a public quota search through sign-in while rejecting duplicate status values", () => {
+  expect(resolveLoginDestination("/quota?type=all&q=016452&status=unknown").href).toBe("/quota?type=all&q=016452&status=unknown");
+  expect(resolveLoginDestination("/quota?status=open&status=paused&q=016452").href).toBe("/quota?q=016452");
 });

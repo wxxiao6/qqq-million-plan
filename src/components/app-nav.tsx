@@ -1,10 +1,10 @@
 "use client";
 
-import Link from "next/link";
+import Link, { useLinkStatus } from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { Suspense } from "react";
-import { Eye, EyeOff, LogIn, UserRound } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { Suspense, useState } from "react";
+import { Eye, EyeOff, LoaderCircle, LogIn, UserRound, LayoutDashboard, ChartCandlestick, ChartPie, CalendarRange, Radar, Files, PanelLeftClose, PanelLeftOpen } from "lucide-react";
+
 import { INVESTMENT_NAV, loginHref } from "@/lib/auth-navigation";
 import { AccountMenu } from "@/components/account-menu";
 import { setAmountVisibility, useAmountVisibility } from "@/components/amount-visibility";
@@ -31,36 +31,53 @@ function AmountVisibilityButton() {
   </button>;
 }
 
+function NavigationLabel({ label }: { label: string }) {
+  const { pending } = useLinkStatus();
+  return <span aria-busy={pending} className="inline-flex items-center gap-1.5">
+    {label}
+    {pending ? <>
+      <LoaderCircle aria-hidden="true" className="size-3.5 motion-safe:animate-spin" />
+      <span role="status" className="sr-only">正在打开{label}</span>
+    </> : null}
+  </span>;
+}
+
+const icons = [LayoutDashboard, ChartCandlestick, ChartPie, CalendarRange, Radar, Files];
+
 export function AppNav({ user }: { user: { email: string } | null }) {
   const pathname = usePathname();
-
-  return (
-    <header className="app-shell sticky top-0 z-20 border-b border-border bg-card/95 backdrop-blur-xl">
-      <div className="mx-auto flex min-h-[5.25rem] max-w-[1360px] items-center gap-8 px-6 sm:px-9">
-        <Link href="/" className="brand w-fit min-w-0 no-underline">
-          <span className="brand-mark" aria-hidden="true">N<span className="brand-mark-arrow">↗</span></span>
-          <span className="brand-copy"><span>百万纳指计划</span><small>让长期投入更从容</small></span>
-        </Link>
-        <nav aria-label="投资导航" className="flex min-w-0 flex-1 items-stretch gap-3 overflow-x-auto self-stretch md:gap-5">
-          {INVESTMENT_NAV.map(({ href, label }) => {
-            const current = pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
-            return <Link key={href} href={href} aria-current={current ? "page" : undefined}
-              className={cn("relative inline-flex min-h-11 shrink-0 items-center whitespace-nowrap px-1 text-sm outline-offset-[-3px] transition-colors", current ? "font-semibold text-primary after:absolute after:inset-x-1 after:bottom-0 after:h-[3px] after:rounded-full after:bg-primary" : "text-muted-foreground hover:text-foreground")}>
-              {label}
-            </Link>;
-          })}
-        </nav>
-        <div className="ml-auto flex shrink-0 items-center justify-end gap-1.5 lg:gap-2">
-          {user ? <>
-            <AmountVisibilityButton />
-            <AccountMenu email={user.email} />
-          </> : <>
-            <span className="hidden items-center gap-1.5 whitespace-nowrap text-xs text-muted-foreground sm:inline-flex"><UserRound className="size-3.5" aria-hidden="true" />访客模式</span>
-            {pathname !== "/login" && <Suspense fallback={<SignInLink destination={pathname} />}><SignInCurrentPage pathname={pathname} /></Suspense>}
-          </>}
-          <div className="lg:hidden"><InstallAppButton /></div>
-        </div>
+  const [compact, setCompact] = useState(false);
+  const Toggle = compact ? PanelLeftOpen : PanelLeftClose;
+  return <header className="app-shell" data-compact={compact}>
+    <Link href={user ? "/" : "/market"} className="brand" aria-label="百万纳指计划">
+      <svg aria-hidden="true" width="37" height="37" viewBox="0 0 40 40" fill="none">
+        <rect width="40" height="40" rx="12" fill="#60e4c4" />
+        <path d="M10 29V13l12 14V11h8m-6 0 6 6" stroke="#102f36" strokeWidth="3.5" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+      <span className="brand-copy"><span>百万纳指计划</span><small>NASDAQ PLAN</small></span>
+    </Link>
+    <nav aria-label="投资导航" id="investment-nav">
+      {INVESTMENT_NAV.map(({ href, label }, index) => {
+        const current = pathname === href || (href !== "/" && pathname.startsWith(`${href}/`));
+        const Icon = icons[index];
+        return <Link key={href} href={!user && href === "/" ? loginHref("/") : href} title={label} aria-label={label}
+          aria-current={current ? "page" : undefined}>
+          <Icon aria-hidden="true" size={19} strokeWidth={1.8} /><NavigationLabel label={label} />
+        </Link>;
+      })}
+    </nav>
+    <div className="rail-tools">
+      <button type="button" className="rail-toggle" onClick={() => setCompact(!compact)} aria-controls="investment-nav"
+        aria-expanded={!compact} title={compact ? "展开导航" : "收起导航"} aria-label={compact ? "展开导航" : "收起导航"}>
+        <Toggle aria-hidden size={18} /><span>收起导航</span>
+      </button>
+      <div className="rail-account">
+        {user ? <><AccountMenu email={user.email} /><AmountVisibilityButton /></> : <>
+          <span className="guest-label"><UserRound className="size-4" aria-hidden />访客模式</span>
+          {pathname === "/market" ? <SignInLink destination="/" /> : pathname !== "/login" && <Suspense fallback={<SignInLink destination={pathname} />}><SignInCurrentPage pathname={pathname} /></Suspense>}
+        </>}
+        <div className="lg:hidden"><InstallAppButton /></div>
       </div>
-    </header>
-  );
+    </div>
+  </header>;
 }

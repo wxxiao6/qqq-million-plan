@@ -1,30 +1,25 @@
 import Link from "next/link";
-import type { ReactNode } from "react";
 import { ArrowUpRight } from "lucide-react";
-import type { PortfolioSummary } from "@/server/overview/model";
+import { fundNavDisplayDate } from "@/lib/format";
+import type { InvestmentOverview } from "@/server/overview/model";
 import { OverviewReturns } from "./overview-returns";
 import { OverviewMoney } from "./overview-values";
 
-export function OverviewHero({ portfolio, goal }: { portfolio: PortfolioSummary; goal?: ReactNode }) {
-  return <section aria-labelledby="overview-market-value" className="min-w-0 rounded-2xl border border-border bg-card p-6 shadow-sm lg:p-7">
+export function OverviewHero(props: Pick<InvestmentOverview, "portfolio" | "contributions" | "settledFunds">) {
+  const { portfolio, settledFunds } = props;
+  const valuationDate = portfolio.navAsOf ? fundNavDisplayDate(portfolio.navAsOf) : null;
+  return <section aria-labelledby="overview-market-value" className="asset-hero min-w-0">
     <div className="flex flex-wrap items-center justify-between gap-2">
-      <div className="flex flex-wrap items-center gap-2">
-        <h2 id="overview-market-value" className="text-base font-semibold">{portfolio.unvaluedCount ? "投资市值 · 已估值部分" : "我的投资市值"}</h2>
-        {portfolio.estimatedCount > 0 ? <span className="rounded-full bg-limit-wash px-2 py-0.5 text-xs font-medium text-limit">含净值估算</span> : null}
-      </div>
-      <Link href="/holdings" className="inline-flex items-center gap-1 text-sm font-medium hover:text-copper">
-        收益与持仓 <ArrowUpRight className="size-4" aria-hidden />
-      </Link>
+      <h2 id="overview-market-value" className="text-base font-semibold">持仓市值{portfolio.unvaluedCount ? "（已估值部分）" : ""}</h2>
+      <Link href="/holdings" className="inline-flex items-center gap-1 text-sm text-primary hover:underline">收益与持仓<ArrowUpRight className="size-4" aria-hidden /></Link>
     </div>
-    <p className="my-4 text-[clamp(2.25rem,4.6vw,3.65rem)] font-semibold leading-none tracking-tight">
-      <OverviewMoney value={portfolio.marketValue} />
-    </p>
-    <p className="mb-5 text-xs leading-relaxed text-muted-foreground">
-      {portfolio.unvaluedCount > 0 ? `${portfolio.unvaluedCount} 笔持仓缺少可用净值或份额。` :
-        portfolio.settledCount ? `覆盖 ${portfolio.settledCount} 笔持仓。` : "录入已有持仓后，这里会显示投资市值。"}
-      {portfolio.navAsOf ? <> 所用净值最早为 <time dateTime={portfolio.navAsOf}>{portfolio.navAsOf}</time>。</> : null}
-    </p>
-    <OverviewReturns portfolio={portfolio} />
-    {goal}
+    <p className="overview-amount mt-1 text-[clamp(2.4rem,4vw,3.6rem)] font-semibold leading-[1.15] tracking-tight"><OverviewMoney value={portfolio.marketValue} /></p>
+    <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted-foreground">
+      <span>{settledFunds ? `${settledFunds} 只基金 · ${portfolio.settledCount} 笔持仓` : "录入持仓后查看市值和收益"}</span>
+      {valuationDate && <span>最早估值展示日 <time dateTime={valuationDate}>{valuationDate}</time></span>}
+      {portfolio.estimatedCount > 0 && <span className="text-limit">含 {portfolio.estimatedCount} 笔估算</span>}
+      {portfolio.unvaluedCount > 0 && <span className="text-limit">{portfolio.unvaluedCount} 笔缺少净值或份额</span>}
+    </div>
+    <OverviewReturns {...props} />
   </section>;
 }

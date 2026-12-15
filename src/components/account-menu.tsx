@@ -16,7 +16,7 @@ export function AccountMenu({ email }: { email: string }) {
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("logout failed");
-      router.replace("/quota");
+      router.replace("/market");
       router.refresh();
     } catch {
       toast.error("退出失败，请稍后重试");

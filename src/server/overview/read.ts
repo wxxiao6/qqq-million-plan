@@ -1,3 +1,4 @@
+import { planQuotaWarnings } from "@/lib/plan-quota-warnings";
 import { requireUser } from "@/server/auth/context";
 import { namedPlatformNames } from "@/lib/named-platform";
 import { loadNamedPlatforms } from "@/server/platforms/read";
@@ -27,11 +28,13 @@ export async function loadInvestmentOverview(today = beijingTodayISO()) {
   const [holdings, { plans, records, managers }, named] = await Promise.all([loadFundHoldings(user.id), loadOverviewDca(), loadNamedPlatforms(user.id)]);
   const platformNames = namedPlatformNames(named);
   const installments = nextQuotaInstallments(plans, records, today, managers, platformNames);
-  let quotaImpacts: ReturnType<typeof assessQuotaImpacts>["impacts"] = [];
+  let quota: ReturnType<typeof assessQuotaImpacts> = { assessments: [], impacts: [] };
+  let warnings: ReturnType<typeof planQuotaWarnings> = [];
   if (installments.length) {
     const [database, funds] = await Promise.all([fundDatabase(), listNasdaqFundsForRuntime()]);
     const rules = await readQuotaImpactRules(database, funds, today);
-    quotaImpacts = assessQuotaImpacts({ today, rules, installments }).impacts;
+    quota = assessQuotaImpacts({ today, rules, installments });
+    warnings = planQuotaWarnings({ today, rules, installments }, plans, records);
   }
-  return { ...buildInvestmentOverview(holdings, plans, records, managers, today, platformNames), quotaImpacts };
+  return { ...buildInvestmentOverview(holdings, plans, records, managers, today), warnings, quotaImpacts: quota.impacts, quotaAssessments: quota.assessments };
 }

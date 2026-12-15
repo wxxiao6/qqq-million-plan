@@ -2,6 +2,7 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { decimal, roundMoney } from "@/lib/decimal";
 import { Target } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
 import { FormError } from "@/components/form-error";
@@ -51,7 +52,7 @@ function GoalEditor({ goal }: { goal: number | null }) {
     }
     setOpen(next);
   }}>
-    <DialogTrigger asChild><Button variant="outline" size="sm">{goal == null ? "设置市值目标" : "调整市值目标"}</Button></DialogTrigger>
+    <DialogTrigger asChild><Button variant="link" size="sm" className="h-auto p-0 text-xs">{goal == null ? "设置市值目标" : "调整市值目标"}</Button></DialogTrigger>
     <DialogContent className="sm:max-w-md" showCloseButton={!pending}>
       <form className="grid gap-4" onSubmit={save} aria-busy={pending}>
         <DialogHeader className="text-left">
@@ -76,34 +77,23 @@ function GoalEditor({ goal }: { goal: number | null }) {
 export function OverviewGoal({ goal, marketValue, unvaluedCount }: Pick<PortfolioSummary, "marketValue" | "unvaluedCount"> & { goal: number | null }) {
   const showAmounts = useAmountVisibility();
   const progress = showAmounts && goal != null ? portfolioGoalProgress(marketValue, goal) : null;
-  const note = marketValue == null
-    ? (unvaluedCount ? "当前持仓缺少可用净值或份额，暂无法计算进度。" : "有可估值持仓后显示进度。")
-    : (unvaluedCount ? `进度按已估值部分计算，另有 ${unvaluedCount} 笔持仓缺少估值。` : "进度按持仓市值计算，待确认申购单列。");
-
-  return <section aria-labelledby="overview-goal-title" className="mt-5 rounded-xl bg-secondary/50 px-4 py-3">
-    <div className="flex flex-wrap items-center justify-between gap-2">
-      <div>
-        <h3 id="overview-goal-title" className="flex items-center gap-1.5 text-sm font-semibold">
-          <Target className="size-4 text-copper" aria-hidden />个人市值目标
-        </h3>
-        <p className="mt-1 text-xs text-muted-foreground">
-          {goal == null ? "尚未设置目标" : <>目标金额 <OverviewMoney value={goal} /></>}
-        </p>
-      </div>
-      {showAmounts ? <GoalEditor goal={goal} /> : <p className="text-xs text-muted-foreground">显示金额后可编辑</p>}
+  const gap = progress && !progress.reached && !unvaluedCount ? roundMoney(decimal(goal!).minus(marketValue!)) : null;
+  return <section aria-labelledby="overview-goal-title" className="border-t border-border pt-5">
+    <div className="flex items-center justify-between gap-3">
+      <h3 id="overview-goal-title" className="inline-flex items-center gap-2 font-semibold">
+        <Target className="size-[18px] text-primary" aria-hidden />市值目标
+        {progress && <span className="ml-1 text-primary tabular-nums">{progress.label}</span>}
+      </h3>
+      {showAmounts ? <GoalEditor goal={goal} /> : <span className="text-xs text-muted-foreground">显示金额后可编辑</span>}
     </div>
-    {goal != null ? <>
-      {progress ? <div className="mt-3 space-y-1.5">
-        <div className="flex flex-wrap items-baseline justify-between gap-2 text-xs">
-          <span className="text-muted-foreground">{progress.reached ? "已达成目标" : "目标进度"}</span>
-          <span className="font-mono font-semibold">{progress.label}</span>
-        </div>
-        <div role="progressbar" aria-label="市值目标进度" aria-valuenow={progress.barValue} aria-valuetext={progress.label}
-          className="h-1.5 overflow-hidden rounded-full bg-muted">
-          <div className="h-full rounded-full bg-copper" style={{ width: `${progress.barValue}%` }} />
-        </div>
-      </div> : null}
-      <p className="mt-2 text-xs leading-relaxed text-muted-foreground">{note}</p>
-    </> : null}
+    {progress && <div role="progressbar" aria-label="市值目标进度" aria-valuenow={progress.barValue} aria-valuetext={progress.label}
+      className="my-3 h-2 overflow-hidden rounded-full bg-secondary"><div className="h-full rounded-full bg-primary" style={{ width: `${progress.barValue}%` }} /></div>}
+    <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
+      {goal == null ? <span>设置目标后，可按全部持仓市值查看进度。</span> : <>
+        <span>目标 <OverviewMoney value={goal} /></span>
+        {gap != null ? <span>还差 <OverviewMoney value={gap} /></span> : progress?.reached && <span>已达成目标</span>}
+        {marketValue == null ? <span>暂无可估值持仓，无法计算进度。</span> : unvaluedCount > 0 && <span>仅按已估值部分计算，{unvaluedCount} 笔缺少估值。</span>}
+      </>}
+    </div>
   </section>;
 }

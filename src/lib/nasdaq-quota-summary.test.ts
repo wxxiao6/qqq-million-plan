@@ -96,6 +96,37 @@ describe("今日额度口径", () => {
     };
   }
 
+  it("此前生效、今日复核的直销和代销规则保留限额、开放或暂停状态", () => {
+    for (const status of ["limited", "open", "paused"] as const) {
+      const fund = {
+        ...daily(row("019441", 5)),
+        directTradeStatus: status, agencyTradeStatus: status,
+        directDailyLimit: status === "limited" ? 5 : null,
+        agencyDailyLimit: status === "limited" ? 5 : null,
+        directQuoteEffectiveOn: "2026-10-21", agencyQuoteEffectiveOn: "2026-10-21",
+      };
+      for (const channel of ["direct", "agency"] as const) {
+        expect(quotaRule(fund, channel, today)).toMatchObject({
+          current: true, state: status, limit: status === "limited" ? 5 : null,
+        });
+      }
+    }
+  });
+
+  it("万家旧公告今日复核后，A/C各5元代销额度进入列表及汇总", () => {
+    const funds = ["019441", "019442"].map((code) => ({
+      ...row(code, 100), agencyDailyLimit: 5,
+      directQuoteEffectiveOn: "2026-10-21", agencyQuoteEffectiveOn: "2026-10-21",
+      directQuoteObservedAt: "2026-11-19T01:55:46.819288Z",
+      agencyQuoteObservedAt: "2026-11-19T01:55:46.819288Z",
+    }));
+    const current = currentQuotaRows(funds, "2026-11-19");
+    expect(current.map((fund) => fund.agencyDailyLimit)).toEqual([5, 5]);
+    expect(sumVerifiedQuota(current, "agency")).toMatchObject({ total: 10, coveredShares: 2 });
+    expect(sumVerifiedQuota(current, "direct").total).toBe(200);
+    expect(estimatePurchasableQuota(current).total).toBe(200);
+  });
+
   it("直销 ¥620、代销 ¥380，明确共用的 ¥20 只计一次", () => {
     const direct = daily({ ...row("001001", 600), agencyStatus: "unavailable" });
     const agency = daily({ ...row("001002", 360), directStatus: "unavailable" });
@@ -108,18 +139,20 @@ describe("今日额度口径", () => {
     expect(sumVerifiedQuota(funds, "agency", new Set(["001003"])).total).toBe(20);
   });
 
-  it("北京日期、生效日和有效来源须齐备，旧的暂停记录按待核实展示", () => {
+  it("北京日期、生效日和有效来源须齐备，昨天采集的暂停记录按待核实展示", () => {
     const fund = daily(row("001003", 20));
     expect(quotaRule(fund, "direct", today)).toMatchObject({ state: "limited", limit: 20 });
     for (const invalid of [
       { directQuoteObservedAt: "2026-11-08T15:59:59Z" },
       { directQuoteEffectiveOn: "2026-11-10" },
+      { directQuoteEffectiveOn: "2026-1-01" },
       { directQuoteEffectiveOn: null },
       { directQuoteObservedAt: "invalid" },
       { directQuoteSourceUrl: null },
       { directQuoteSourceUrl: "javascript:alert(1)" },
     ]) expect(quotaRule({ ...fund, ...invalid }, "direct", today)).toMatchObject({ state: "unknown", limit: null });
-    expect(quotaRule({ ...fund, directTradeStatus: "paused", directQuoteEffectiveOn: "2026-11-08" }, "direct", today).state).toBe("unknown");
+    expect(quotaRule({ ...fund, directTradeStatus: "paused", directQuoteEffectiveOn: "2026-11-08",
+      directQuoteObservedAt: "2026-11-08T15:59:59Z" }, "direct", today).state).toBe("unknown");
   });
 
   it("不把隐藏份额的共用额度重复计入筛选小计", () => {
@@ -132,7 +165,8 @@ describe("今日额度口径", () => {
     const one = daily(row("001003", 20, "合并"));
     const usd = { ...daily(row("001004", 20, "合并")), currency: "USD" };
     const source = { ...daily(row("001005", 20, "合并")), directQuoteSourceUrl: "https://different.test/notice", agencyQuoteSourceUrl: "https://different.test/notice" };
-    const old = { ...daily(row("001006", 99, "合并")), directQuoteEffectiveOn: "2026-11-08", agencyQuoteEffectiveOn: "2026-11-08" };
+    const old = { ...daily(row("001006", 99, "合并")), directQuoteEffectiveOn: "2026-11-08", agencyQuoteEffectiveOn: "2026-11-08",
+      directQuoteObservedAt: "2026-11-08T15:59:59Z", agencyQuoteObservedAt: "2026-11-08T15:59:59Z" };
     const funds = currentQuotaRows([one, usd, source, old], today);
     expect([...sharedQuotaPools(funds).values()]).toEqual([20, 20, 20]);
     expect(sumVerifiedQuota(funds, "direct").quotaGroups).toBe(3);

@@ -1,12 +1,15 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { dcaFilterHref } from "@/lib/dca-navigation";
 import { ChevronDown, RotateCcw } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
 import { useNamedPlatforms } from "@/components/platforms/platform-provider";
 import { purchasePlatform, type PurchasePlatformRow } from "@/lib/purchase-platform";
 import { Money, Qty } from "@/components/money";
 import { decimal } from "@/lib/decimal";
+import { fundNavDisplayDate } from "@/lib/format";
 import { HOLDING_FUND_LABELS, type HoldingFundCategory, type HoldingFundScope } from "@/lib/fund-category";
 import type { AllocationDimension } from "@/lib/holding-allocation";
 import {
@@ -102,12 +105,12 @@ export function HoldingsExplorer({ positions, history, names, managers, qdiiFund
     else setScope(key as HoldingFundScope);
   }
 
-  return <div className="space-y-6">
+  return <div className="holdings-desk space-y-4">
     <section aria-label="持仓总览" className="space-y-3">
       <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border bg-card lg:grid-cols-4">
-        <div className="min-w-0 border-r border-b border-border bg-copper/5 p-4 lg:border-b-0 sm:px-5">
+        <div className="min-w-0 dark-metric border-r border-b border-border p-4 lg:border-b-0 sm:px-5">
           <SummaryMetric label={summary.unvaluedCount ? "持仓市值 · 已估值部分" : "持仓市值"} prominent
-            detail={summary.navAsOf ? `所用净值最早为 ${summary.navAsOf}` : "按账本最新可用净值计算"}>
+            detail={summary.navAsOf ? `估值展示日最早为 ${fundNavDisplayDate(summary.navAsOf)}` : "按账本最新可用净值计算"}>
             <PrivateValue visible={showNumbers}><Money value={summary.marketValue} /></PrivateValue>
           </SummaryMetric>
         </div>
@@ -142,6 +145,10 @@ export function HoldingsExplorer({ positions, history, names, managers, qdiiFund
     <HoldingsFilters rows={positions} managers={managers} query={query} scope={scope} platform={platform} sort={sort}
       onQueryChange={setQuery} onScopeChange={setScope} onPlatformChange={setPlatform} onSortChange={setSort} />
 
+    {isFiltered && <div className="flex flex-wrap items-center gap-4 text-sm">
+      <span>当前筛选 · {groups.length} 只基金</span>
+      <button type="button" className="inline-flex items-center gap-1 text-primary" onClick={resetFilters}><RotateCcw size={14} aria-hidden />恢复全部持仓</button>
+    </div>}
     <HoldingAnalysis groups={groups} managers={managers} history={filteredHistory} filtered={isFiltered} onChoose={chooseAllocation} />
 
     <section aria-labelledby="holdings-list-title" className="space-y-3">
@@ -190,7 +197,7 @@ function HoldingCard({ group, showNumbers, fundOptions, fundManagers, syncError 
         <p className="mt-1 text-xs text-muted-foreground">
           <span className="font-mono text-copper">{group.symbol}</span>
           {group.category !== "nasdaq" ? ` · ${HOLDING_FUND_LABELS[group.category]}` : ""}
-          {group.navAsOf ? ` · 净值 ${group.navAsOf}` : ""}
+          {group.incomeDate ? ` · 估值展示日 ${group.incomeDate}` : ""}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           {sourceDescription(group) || `${group.pendingCount} 笔待确认申购`}
@@ -223,13 +230,21 @@ function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers
   fundManagers: Record<string, string>;
 }) {
   const { names: platformNames } = useNamedPlatforms();
-  const label = purchasePlatform({ account: channel.account, platformKey: channel.platformKey, symbol: group.symbol }, fundManagers, platformNames).label;
+  const platform = purchasePlatform({ account: channel.account, platformKey: channel.platformKey, symbol: group.symbol }, fundManagers, platformNames);
+  const label = platform.label;
   const settled = channel.settledPositions.length > 0;
   const balanceAsOf = channel.settledPositions.find((position) => position.balanceAsOf)?.balanceAsOf;
   return <article aria-label={`${label}持仓明细`} className="space-y-3 rounded-xl border border-border bg-card px-4 py-3">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
-        <h4 className="text-sm font-semibold">{label}</h4>
+        <div className="flex flex-wrap items-center gap-4 text-xs text-primary">
+          <h4 className="text-sm font-semibold text-foreground">{label}</h4>
+          <Link href={`/records?${new URLSearchParams({ fund: group.symbol, account: platform.key })}`}>申购记录 ↗</Link>
+          {group.positions.some(position => position.exposure === "nasdaq") && <>
+            <Link href={`${dcaFilterHref({ channel: platform.channel, detail: platform.detail, query: group.symbol })}#dca-plans`}>关联定投 ↗</Link>
+            <Link href={`/quota?type=all&q=${group.symbol}&channel=${platform.channel}#quota-results`}>渠道额度 ↗</Link>
+          </>}
+        </div>
         <p className="mt-1 text-xs text-muted-foreground">{sourceDescription(channel) || "尚无已入账份额"}{balanceAsOf ? ` · 覆盖至 ${balanceAsOf}` : ""}</p>
       </div>
       <ChannelActions channel={channel} fundOptions={fundOptions} fundManagers={fundManagers} />

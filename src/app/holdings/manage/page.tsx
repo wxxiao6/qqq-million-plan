@@ -37,7 +37,7 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
   return <>
     <PageHeader
       title="收益与持仓"
-      lead="看清各平台的持仓市值、成本和收益，待确认申购单独列示。"
+      lead="查看各平台的持仓市值、成本和收益。"
       aside={<div className="flex flex-wrap items-center gap-2">
         <HoldingsDataDialog kind="nav" defaultSymbol={initialFund || undefined} />
         <HoldingsDataDialog kind="positions" />

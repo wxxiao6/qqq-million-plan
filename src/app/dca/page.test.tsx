@@ -14,6 +14,9 @@ const data = vi.hoisted(() => ({
   },
 }));
 
+vi.mock("next/navigation", async original => ({
+  ...await original<typeof import("next/navigation")>(), useRouter: () => ({ refresh: vi.fn() }),
+}));
 vi.mock("@/components/dca/dca-dashboard", () => ({ DcaDashboard: vi.fn(() => null) }));
 vi.mock("@/components/dca/bulk-plan-dialog", () => ({ BulkPlanDialog: vi.fn(() => null) }));
 vi.mock("@/components/holdings/dca-forms", () => ({ DcaPlanForm: vi.fn(() => null) }));
@@ -21,7 +24,6 @@ vi.mock("@/components/region", () => ({ PageHeader: ({ aside }: { aside: React.R
 vi.mock("@/server/auth/context", () => ({ getCurrentUser: vi.fn(async () => ({ id: "test-user" })) }));
 vi.mock("@/server/dca", () => ({ getDcaBoard: vi.fn(() => data.board), listDcaExecutionHistory: vi.fn(() => data.records) }));
 vi.mock("@/server/ledger", () => ({ listNasdaqHoldingManagers: vi.fn(() => data.managers) }));
-vi.mock("@/server/dca/budget", () => ({ readDcaBudget: vi.fn(async () => 1000) }));
 vi.mock("@/server/funds/database", () => ({ fundDatabase: vi.fn(async () => data.db) }));
 vi.mock("@/server/platforms/read", () => ({ loadNamedPlatforms: vi.fn(async () => []) }));
 vi.mock("@/server/funds/quota-impact", () => ({ readQuotaImpactRules: vi.fn(async () => ({})) }));
@@ -55,7 +57,7 @@ it.each(["0", "1"])("opening and revisiting an overdue plan reads data without a
     renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({ record }) }));
     expect(vi.mocked(DcaDashboard).mock.lastCall?.[0]).toMatchObject({
       requestedRecordId: record ? 42 : null,
-      plans: data.board.plans, records: data.records, managers: data.managers, syncErrors: [], budget: 1000,
+      plans: data.board.plans, records: data.records, managers: data.managers, syncErrors: [],
     });
   }
   expect(runtime === "1" ? readDcaDashboardD1 : getDcaBoard).toHaveBeenCalledTimes(2);
@@ -91,7 +93,9 @@ it("opens only a current catalog share and channel; stale evidence leaves the fo
   const params = { add: "1", symbol: candidate.symbol, channel: "direct", account: "gf_direct" };
   for (const stale of [false, true]) {
     vi.mocked(getDcaBoard).mockReturnValueOnce({ ...data.board, candidates: [candidate] } as never);
-    vi.mocked(listNasdaqFundsForRuntime).mockResolvedValueOnce([{ ...data.fund, directQuoteEffectiveOn: stale ? "2026-11-02" : "2026-11-03" }] as never);
+    vi.mocked(listNasdaqFundsForRuntime).mockResolvedValueOnce([{ ...data.fund,
+      directQuoteEffectiveOn: "2026-11-02", directQuoteObservedAt: stale ? "2026-11-02T01:00:00Z" : "2026-11-03T01:00:00Z",
+    }] as never);
     const markup = renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve(params) }));
     expect(vi.mocked(DcaPlanForm).mock.lastCall?.[0].prefill).toEqual(stale ? undefined : { key: "008971:C", channel: "direct", account: "gf_direct" });
     expect(markup.includes("额度暂无法核实")).toBe(stale);

@@ -1,36 +1,22 @@
 import Link from "next/link";
-import { ArrowRight, Clock3 } from "lucide-react";
+import { ArrowUpRight, ChevronDown, Clock3 } from "lucide-react";
 import { parseRecordFilters, recordsHref } from "@/lib/record-filters";
-import { QuotaImpactDetails } from "@/components/quota/quota-impact-details";
-import type { QuotaImpact } from "@/lib/quota-impact";
-import type { PortfolioSummary } from "@/server/overview/model";
+import type { InvestmentOverview } from "@/server/overview/model";
 import { OverviewMoney } from "./overview-values";
 
 const pendingHref = recordsHref(parseRecordFilters({ status: "pending" }));
 
-export function OverviewAttention({ portfolio, quotaImpacts = [] }: { portfolio: PortfolioSummary; quotaImpacts?: QuotaImpact[] }) {
-  if (!portfolio.pendingCount && !quotaImpacts.length) return null;
-  return <section aria-labelledby="overview-attention" className="space-y-3">
-    <h2 id="overview-attention" className="text-xl font-semibold tracking-tight">值得看一眼</h2>
-    {quotaImpacts.length ? <div className="grid gap-3 lg:grid-cols-2">
-      {quotaImpacts.map((impact) => <article key={impact.key} className="rounded-2xl border border-copper/25 bg-card px-5 py-4">
-        <h3 className="mb-2 font-semibold">下一期可能超过额度</h3>
-        <QuotaImpactDetails impact={impact} links />
-      </article>)}
-    </div> : null}
-    {portfolio.pendingCount ? <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border bg-card px-5 py-4">
-      <div className="flex items-start gap-3">
-        <span className="rounded-xl bg-limit-wash p-2 text-limit"><Clock3 className="size-4" aria-hidden /></span>
-        <div>
-          <h3 className="font-semibold">待确认申购</h3>
-          <p className="mt-1 text-sm text-muted-foreground">
-            {portfolio.pendingCount} 笔 · <OverviewMoney value={portfolio.pendingCash} /> · 未计入持仓市值
-          </p>
-        </div>
-      </div>
-      <Link href={pendingHref} className="inline-flex items-center gap-1.5 text-sm font-medium hover:text-copper">
-        查看待确认记录 <ArrowRight className="size-4" aria-hidden />
-      </Link>
-    </div> : null}
-  </section>;
+export function OverviewAttention({ portfolio, pendingChannels }: Pick<InvestmentOverview, "portfolio" | "pendingChannels">) {
+  if (!portfolio.pendingCount) return <p className="text-sm text-muted-foreground">暂无待确认申购</p>;
+  return <details className="group border-0 text-sm">
+    <summary className="flex list-none items-center justify-between gap-2 py-1">
+      <span className="inline-flex items-center gap-2"><Clock3 className="size-4 text-primary" aria-hidden />待确认申购 · {portfolio.pendingCount} 笔</span>
+      <span className="inline-flex items-center gap-2 font-semibold"><OverviewMoney value={portfolio.pendingCash} /><ChevronDown className="size-4 group-open:rotate-180" aria-hidden /></span>
+    </summary>
+    <div className="mt-3 space-y-2 border-l-2 border-border pl-3 text-xs">
+      {pendingChannels.map(row => <div key={row.channel} className="flex justify-between"><span>{row.channel === "direct" ? "直销" : "代销"} · {row.count} 笔</span><OverviewMoney value={row.amount} /></div>)}
+      <p className="text-muted-foreground">待确认金额未计入持仓市值或目标。</p>
+      <Link href={pendingHref} className="inline-flex items-center gap-1 text-primary hover:underline">查看待确认记录<ArrowUpRight className="size-3.5" aria-hidden /></Link>
+    </div>
+  </details>;
 }

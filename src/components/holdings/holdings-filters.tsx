@@ -15,7 +15,7 @@ const platforms = [
   { value: "agency", label: "全部代销" },
   ...PLATFORM_ORDER.map((value) => ({ value, label: value === "gf_direct" ? "全部基金公司直销" : value === "other" ? "其他（未归类）" : accountLabel(value) })),
 ];
-const sorts = [{ value: "gain", label: "持有收益排序" }, { value: "gainRate", label: "持有收益率排序" }, { value: "value", label: "持仓市值排序" }, { value: "dayGain", label: "单日收益排序" }, { value: "navDate", label: "净值日期排序" }] as const;
+const sorts = [{ value: "gain", label: "持有收益排序" }, { value: "gainRate", label: "持有收益率排序" }, { value: "value", label: "持仓市值排序" }, { value: "dayGain", label: "单日收益排序" }, { value: "navDate", label: "净值展示日排序" }] as const;
 
 export function HoldingsFilters({ rows, managers, query, scope, platform, sort, onQueryChange, onScopeChange, onPlatformChange, onSortChange }: {
   rows: PurchasePlatformRow[];

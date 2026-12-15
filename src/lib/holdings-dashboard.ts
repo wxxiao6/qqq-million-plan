@@ -2,7 +2,7 @@ import { effectivePlatformKey } from "./named-platform";
 import { parseDirectPlatformKey, purchaseChannel, purchasePlatform, type PurchasePlatformRow } from "./purchase-platform";
 import { decimal, roundMoney, sumDecimal, sumMoney } from "./decimal";
 import type { PositionDetail } from "@/server/ledger";
-import { advanceWeekdays } from "./format";
+import { fundNavDisplayDate } from "./format";
 import { classifyHoldingFund, type HoldingFundCategory, type HoldingFundScope } from "./fund-category";
 
 export function holdingFundCategory(position: Pick<PositionDetail, "symbol" | "exposure">, names: Record<string, string>, categories: Record<string, HoldingFundCategory> = {}): HoldingFundCategory {
@@ -16,11 +16,6 @@ export function filterHoldingFundScope<T extends Pick<PositionDetail, "symbol" |
 /** Nasdaq catalog names sometimes omit QDII; other funds expose it in their type or name. */
 export function isQdiiFund(name: string, fundType: string | null, isNasdaq: boolean): boolean {
   return isNasdaq || /QDII/i.test(`${name} ${fundType ?? ""}`);
-}
-
-/** Display dates only: valuation always uses the original published NAV. */
-export function fundIncomeDate(navDate: string | null, isQdii: boolean): string | null {
-  return navDate && isQdii ? advanceWeekdays(navDate, 1) : navDate;
 }
 
 /** Apply the same fund and account filters to both the list and the overview. */
@@ -199,7 +194,7 @@ export function groupNasdaqHoldings(positions: PositionDetail[], names: Record<s
       name: names[symbol] ?? symbol,
       category: holdingFundCategory(rows[0], names, categories),
       isQdii,
-      incomeDate: fundIncomeDate(navAsOf, isQdii),
+      incomeDate: navAsOf ? fundNavDisplayDate(navAsOf) : null,
       positions: rows.sort((a, b) => Number(a.status === "pending") - Number(b.status === "pending") || a.id - b.id),
       settledCount: settled.length,
       pendingCount: pending.length,

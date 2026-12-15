@@ -13,6 +13,7 @@ const holdingsFilters = { fund: (value: string) => /^\d{6}$/.test(value), accoun
 
 const DESTINATIONS: Record<string, Destination> = {
   "/": { label: "总览" },
+  "/market": { label: "行情" },
   "/holdings": { label: "收益与持仓", filters: holdingsFilters },
   "/holdings/manage": { label: "收益与持仓", filters: holdingsFilters },
   "/dca": {
@@ -38,15 +39,17 @@ const DESTINATIONS: Record<string, Destination> = {
       usdChannel: oneOf("direct", "agency"),
       sort: oneOf("quota", "quota_asc", "tracking_asc", "tracking_desc"),
       type: oneOf("all", ...Object.keys(FUND_THEME_LABELS)),
+      q: value => value.length <= 100 && !/[\r\n]/.test(value),
+      status: oneOf("all", "open", "unknown", "paused"),
     },
   },
 };
 // Only add entries after their destination is implemented.
-export const INVESTMENT_NAV = ["/", "/holdings", "/dca", "/quota", "/records"].map((href) => ({
+export const INVESTMENT_NAV = ["/", "/market", "/holdings", "/dca", "/quota", "/records"].map((href) => ({
   href,
   label: DESTINATIONS[href].label,
 }));
-const DEFAULT_DESTINATION = "/holdings";
+const DEFAULT_DESTINATION = "/";
 
 export function resolveLoginDestination(next: QueryValue) {
   const candidate = typeof next === "string" && next.length <= 1024 && !/[#\\]/.test(next)
