@@ -78,6 +78,31 @@ describe("investment record reads", () => {
     expect(narrowed.rows.map((row) => row.id)).toEqual([pending]);
   });
 
+  it.each(["sqlite", "d1"])("includes automatic orders awaiting shares in the overview's pending list and export on %s", async (runtime) => {
+    addUsers();
+    const db = runtime === "d1" ? binding(ledger.db) : undefined;
+    const previous = addRecord({ auto: 1, date: "2026-11-04", cash: 395 });
+    const today = addRecord({ auto: 1, account: "jd", cash: 495 });
+    const credited = addRecord({ auto: 1, status: "settled", date: "2026-11-04", cash: 100, nav: 1.7499 });
+    addRecord({ auto: 1, owner: "member" });
+    addRecord({ auto: 1, status: "failed" });
+    addRecord({ auto: 1, status: "cancelled" });
+
+    const filters = parseRecordQuery(new URLSearchParams("status=pending"));
+    const { rows, totals } = await readInvestmentRecords("owner", filters, db);
+    expect(rows.map(row => row.id)).toEqual([today, previous]);
+    expect(rows.every(row => row.status === "pending" && row.state === "estimated")).toBe(true);
+    expect(totals).toEqual({ count: 2, estimatedCents: 89000, pendingCents: 0, confirmedCents: 0 });
+    expect(await readInvestmentRecordsForExport("owner", filters, db)).toEqual(rows);
+    const estimates = await readInvestmentRecords("owner", { ...filters, status: "estimated" }, db);
+    expect(estimates.rows.map(row => row.id)).toEqual([today, credited, previous]);
+
+    const manual = addRecord({ account: "jd", cash: 12.34 });
+    const mixed = await readInvestmentRecords("owner", { ...filters, account: "jd" }, db);
+    expect(mixed.rows.map(row => row.id)).toEqual([manual, today]);
+    expect(mixed.totals).toMatchObject({ count: 2, pendingCents: 1234, estimatedCents: 49500 });
+  });
+
   it("pages the displayed records and exports the entire same filter without borrowing other accounts", async () => {
     addUsers();
     const jd = Array.from({ length: RECORDS_PAGE_SIZE + 2 }, () => addRecord({ account: "jd" }));

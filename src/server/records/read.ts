@@ -89,7 +89,11 @@ function recordQuery(userId: string, filters: RecordFilters, directFunds: Direct
     terms.push("EXISTS (SELECT 1 FROM platform_reconciliation_rows r WHERE r.batch_id=? AND r.user_id=p.user_id AND r.position_id=p.id)");
     values.push(filters.batch);
   }
-  if (filters.status) { terms.push(`(${STATE})=?`); values.push(filters.status); }
+  if (filters.status) {
+    // The overview counts unsettled orders even when their debit is a plan estimate.
+    terms.push(filters.status === "pending" ? "p.status=?" : `(${STATE})=?`);
+    values.push(filters.status);
+  }
 
   const from = `FROM positions p LEFT JOIN funds f ON f.code=p.symbol
     LEFT JOIN purchase_platforms n ON n.key=p.platform_key AND n.user_id=p.user_id WHERE ${terms.join(" AND ")}`;
