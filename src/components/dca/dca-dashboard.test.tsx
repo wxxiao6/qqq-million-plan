@@ -33,12 +33,43 @@ const records = [
   record(1, "failed", 300, "2026-12-09"), record(1, "cancelled", 400, "2026-12-09"),
   record(1, "settled", 500, "2026-11-30"), record(2, "settled", 250.5, "2026-12-08", true),
 ];
-function render() {
-  return load(renderToStaticMarkup(<DcaDashboard plans={plans} records={records} candidates={[]} emptyUniverse={false}
-    managers={{}} syncErrors={[]} today="2026-12-09"
-    filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />));
+function render(scope: "all" | "today" = "all", today = "2026-12-09", ledger = records) {
+  return load(renderToStaticMarkup(<DcaDashboard plans={plans} records={ledger} candidates={[]} emptyUniverse={false}
+    managers={{}} syncErrors={[]} today={today}
+    filters={{ status: "all", channel: "all", detail: "all", scope, query: "" }} />));
 }
 afterEach(() => { state.showAmounts = true; });
+
+it("桌面列表只保留状态、额度、基金搜索和渠道，日期安排仍可在日历查看", () => {
+  const $ = render();
+  const list = $("#dca-plans");
+  expect(list.find('[aria-label="按计划日期筛选"], a[href*="scope="]')).toHaveLength(0);
+  expect(list.text()).not.toMatch(/全部日期|今日待记账|未来七天/);
+  expect(list.find('[aria-label="计划状态筛选"] a')).toHaveLength(4);
+  expect(list.find('[aria-label="按计划额度筛选"] button')).toHaveLength(4);
+  expect(list.find('input[type="search"]')).toHaveLength(1);
+  expect(list.find('[role="combobox"][aria-label="渠道"]')).toHaveLength(1);
+  expect($('[aria-label="定投总览"]').text()).toContain("计划日历");
+  expect($('a[href*="scope=today"]')).toHaveLength(0);
+});
+
+it("仅有待记账时显示金额卡入口，进入后只列未记账计划并可返回全部", () => {
+  const today = "2026-12-10";
+  const ledger = [...records, record(1, "pending", 5, today)];
+  const all = render("all", today, ledger);
+  expect(all('[aria-label="定投总览"] a[href="/dca?scope=today#dca-plans"]')).toHaveLength(1);
+  const $ = render("today", today, ledger);
+  expect($("#dca-plans [aria-live]").text()).toContain("今日待记账 · 当前显示 1 项");
+  expect($("#dca-plans tbody tr")).toHaveLength(1);
+  expect($("#dca-plans tbody").text()).toContain("测试计划2");
+  expect($('#dca-plans a[href="/dca#dca-plans"]').text()).toBe("查看全部计划");
+});
+
+it("待办已清空后打开今日链接会明确提示，并保留返回入口", () => {
+  const $ = render("today");
+  expect($("#dca-plans").text()).toContain("今天没有待记账的计划");
+  expect($('#dca-plans a[href="/dca#dca-plans"]')).toHaveLength(1);
+});
 
 it("本月已投入包含待确认并单列说明，排除失败、撤单及上月申购", () => {
   const $ = render();

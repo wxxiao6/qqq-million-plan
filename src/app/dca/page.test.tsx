@@ -77,6 +77,14 @@ it.each(["0", "1"])("anonymous page requests redirect without reading the ledger
   expect(fundDatabase).not.toHaveBeenCalled();
 });
 
+it.each([["week", "all"], ["today", "today"]] as const)("按桌面日期旧链接 %s 显示计划，保留其余筛选", async (scope, expected) => {
+  vi.stubEnv("CLOUDFLARE_RUNTIME", "0");
+  renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({ scope, q: "大成", planChannel: "direct", planStatus: "active" }) }));
+  expect(vi.mocked(DcaDashboard).mock.lastCall?.[0].filters).toMatchObject({
+    scope: expected, query: "大成", channel: "direct", status: "active",
+  });
+});
+
 it("preserves valid add-prefill and list filter query keys across login", async () => {
   vi.mocked(getCurrentUser).mockResolvedValueOnce(null);
   await expect(DcaPage({ searchParams: Promise.resolve({

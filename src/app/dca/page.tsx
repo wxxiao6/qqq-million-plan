@@ -57,6 +57,8 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
     return rule.state === "open" || (rule.state === "limited" && (rule.limit ?? 0) > 0);
   });
   const filters = readDcaFilters(params);
+  // Older desktop bookmarks must not silently narrow the list after the week tab is gone.
+  if (filters.scope === "week") filters.scope = "all";
   const context = { today, rules, installments };
   const warnings = planQuotaWarnings(context, board.plans, records);
   const reviews = reviewPlans(assessQuotaImpacts(context).assessments, warnings);

@@ -8,7 +8,7 @@ import { sumMoney } from "@/lib/decimal";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Search, X } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, RotateCcw, Search, X } from "lucide-react";
 import { DcaPlanForm, DcaStatusButton, EndDcaButton } from "@/components/holdings/dca-forms";
 import { ResolvePendingForm } from "@/components/holdings/pending-forms";
 import { channelLabel, dcaStatusLabel } from "@/components/labels";
@@ -119,7 +119,7 @@ export function DcaDashboard({ reviews = [], plans, candidates, emptyUniverse, r
   const matchesFund = matchDcaFundQuery(query);
   const matches = accountPlans.filter((plan) => {
     const planned = summary.perPlan.get(plan.id);
-    return (scope === "all" || (scope === "today" ? planned?.todayPeriods : planned?.weekPeriods)) && matchesFund(plan);
+    return (scope !== "today" || planned?.todayPeriods) && matchesFund(plan);
   });
   const counts = { all: matches.length, active: 0, paused: 0, ended: 0 };
   for (const plan of matches) counts[plan.status]++;
@@ -129,7 +129,20 @@ export function DcaDashboard({ reviews = [], plans, candidates, emptyUniverse, r
     .sort((a, b) => nextDate(a).localeCompare(nextDate(b)) || a.id - b.id);
   const scopeLabel = channel === "all" ? "全部平台" : detail === "all" ? channelLabel(channel) : salesPlatform(channel, detail, platformNames).label;
   const rowRecords = (plan: DcaPlanView) => accountRecords.filter((record) => record.planId === plan.id);
-
+  const todayView = scope === "today";
+  const hasFilters = !!query || channel !== "all" || status !== "all" || scope !== "all" || reviewFilter !== "all";
+  const resetFilters = hasFilters && (
+    <button type="button" className="inline-flex items-center gap-1.5 text-xs text-primary hover:underline"
+      onClick={() => { setReviewFilter("all"); router.push("/dca", { scroll: false }); }}>
+      <RotateCcw size={14} aria-hidden />重置筛选
+    </button>
+  );
+  const quotaFilter = (
+    <div className="choice-strip" role="group" aria-label="按计划额度筛选">
+      {(["all", "attention", "unknown", "within"] as const).map(key => <button type="button" key={key} aria-pressed={reviewFilter === key} onClick={() => setReviewFilter(key)}>
+        {key === "all" ? "全部额度" : `${reviewLabels[key]} ${byStatus.filter(plan => reviewById.get(plan.id)?.state === key).length}`}</button>)}
+    </div>
+  );
 
   return <div className="page-stack dca-desk">
     {requestedRecordId ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm">
@@ -166,19 +179,11 @@ export function DcaDashboard({ reviews = [], plans, candidates, emptyUniverse, r
     <section id="dca-plans" className="section-band scroll-mt-24" aria-label="定投计划">
       <div className="flex flex-wrap items-end justify-between gap-2">
         <div><h2 className="text-lg font-semibold tracking-tight">我的定投计划</h2>
-          <p aria-live="polite" className="mt-1 text-xs text-muted-foreground">按下次计划日排序 · 当前显示 {filtered.length} 项</p></div>
-        {scope !== "all" ? <Link href={href({ scope: "all" })} scroll={false} className="text-xs text-primary underline underline-offset-4">
-          {scope === "today" ? "今日待记账" : "未来七天有安排"} · 清除日期筛选</Link> : null}
-      </div>
-      <div className="mt-4 space-y-3 border-b border-border pb-4">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <div className="choice-strip" role="group" aria-label="按计划日期筛选">
-            {(["all", "today", "week"] as const).map(key => <Link key={key} href={href({ scope: key })} scroll={false} aria-current={scope === key ? "page" : undefined}>
-              {{ all: "全部日期", today: "今日待记账", week: "未来七天" }[key]}</Link>)}
-          </div>
-          <div className="choice-strip" role="group" aria-label="按计划额度筛选">
-            {(["all", "attention", "unknown", "within"] as const).map(key => <button type="button" key={key} aria-pressed={reviewFilter === key} onClick={() => setReviewFilter(key)}>
-              {key === "all" ? "全部额度" : `${reviewLabels[key]} ${byStatus.filter(plan => reviewById.get(plan.id)?.state === key).length}`}</button>)}
+          <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
+            <p aria-live="polite" className="text-muted-foreground">
+              {todayView ? "今日待记账" : "按下次计划日排序"} · 当前显示 {filtered.length} 项
+            </p>
+            {todayView ? <Link href="/dca#dca-plans" scroll={false} className="font-medium text-primary hover:underline">查看全部计划</Link> : resetFilters}
           </div>
         </div>
         <nav className="flex flex-wrap gap-2" aria-label="计划状态筛选">{(["all", "active", "paused", "ended"] as const).map((item) =>
@@ -186,9 +191,17 @@ export function DcaDashboard({ reviews = [], plans, candidates, emptyUniverse, r
             className={`rounded-lg px-3 py-2 text-sm focus-visible:outline-2 focus-visible:outline-ring ${status === item ? "bg-primary font-medium text-primary-foreground" : "bg-muted/50 text-muted-foreground hover:text-foreground"}`}>
             {item === "all" ? "全部" : dcaStatusLabel(item)} <span className="ml-1 font-mono text-xs">{counts[item]}</span>
           </Link>)}</nav>
-        <div className={`grid grid-cols-2 items-end gap-3 ${channel === "all" ? "lg:grid-cols-[minmax(0,32rem)_12rem]" : "lg:grid-cols-[minmax(0,32rem)_10rem_minmax(10rem,16rem)]"}`}>
-          <PlanSearch query={query} />
-          <SalesChannelFilters rows={plans} managers={managers} channel={channel} detail={detail} onChannelChange={(value) => update({ channel: value, detail: "all" })} onDetailChange={(value) => update({ detail: value })} layout="toolbar" />
+      </div>
+      <div className={`mt-4 grid grid-cols-2 items-end gap-3 border-b border-border pb-4 ${channel === "all"
+        ? "lg:grid-cols-[minmax(0,1fr)_11rem_auto]"
+        : "lg:grid-cols-[minmax(0,1fr)_minmax(7rem,13%)_minmax(9rem,16%)_auto]"}`}>
+        <PlanSearch query={query} />
+        <SalesChannelFilters rows={plans} managers={managers} channel={channel} detail={detail}
+          onChannelChange={(value) => update({ channel: value, detail: "all" })}
+          onDetailChange={(value) => update({ detail: value })} layout="toolbar" />
+        <div className="col-span-full grid gap-1.5 lg:col-span-1">
+          <span className="text-xs text-muted-foreground">额度状态</span>
+          {quotaFilter}
         </div>
       </div>
       {filtered.length ? <div className="overflow-x-auto"><table className="w-full min-w-[760px] border-collapse text-sm">
@@ -225,8 +238,10 @@ export function DcaDashboard({ reviews = [], plans, candidates, emptyUniverse, r
           </div></td>
         </tr>})}</tbody>
       </table></div> : <div className="py-12 text-center">
-        <p className="text-sm font-medium">{plans.length ? "没有符合条件的计划" : "还没有定投计划"}</p>
-        <p className="mt-2 text-xs text-muted-foreground">{plans.length ? "试试切换状态、平台或搜索关键词。" : "点击右上方新增定投，安排第一笔投入。"}</p>
+        {todayView && !allPlatforms.todayPeriods ? <p className="text-sm font-medium">今天没有待记账的计划</p> : <>
+          <p className="text-sm font-medium">{plans.length ? "没有符合条件的计划" : "还没有定投计划"}</p>
+          <p className="mt-2 text-xs text-muted-foreground">{plans.length ? "试试切换状态、平台或搜索关键词。" : "点击右上方新增定投，安排第一笔投入。"}</p>
+        </>}
       </div>}
     </section>
   </div>;

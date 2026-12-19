@@ -102,11 +102,8 @@ body { font-variant-numeric: tabular-nums; }
 .review-badge::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
 .dca-desk .platform-distribution { order:1; }
 .dca-desk #dca-plans { scroll-margin-top: 22px; }
-.dca-desk #dca-plans nav { float:right; padding-top:22px; }
-.dca-desk #dca-plans nav + div { max-width:63%; }
 .dca-desk #dca-plans thead th { padding-block:13px; }
 .dca-desk #dca-plans tr td:first-child { width:27%; }
-@media (max-width:1320px) { .dca-desk #dca-plans nav { float:none; padding:0; } .dca-desk #dca-plans nav + div { max-width:100%; } }
 .holdings-desk [aria-label="持仓总览"] > div:first-child, .holdings-desk [aria-label="持仓分析"] { box-shadow:var(--panel-shadow); }
 .holdings-desk .analysis-tabs button[aria-pressed=true] { background:var(--secondary); color:var(--primary); }
 .holdings-desk .dark-metric { padding-top:19px; }
