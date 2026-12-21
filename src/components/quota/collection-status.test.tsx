@@ -13,7 +13,7 @@ it("warns about missing, failed, overdue and incomplete uploads", () => {
     expect(html).toContain('role="alert"');
     expect(html).toContain("待核实不代表开放或暂停申购");
   }
-  expect(render("partial", { accepted: 72 })).toContain("还有 28 个渠道");
+  expect(render("partial", { accepted: 72 })).toContain("还有 28 个场外渠道");
 });
 it("avoids false alarms before the cutoff, on closed days and after recovery", () => {
   for (const state of ["collecting", "collected", "scheduled", "uploaded"] as const) expect(render(state)).not.toContain('role="alert"');
@@ -26,4 +26,24 @@ it("does not report healthy rules solely because the upload count is complete", 
     receivedAt: null, marketClosed: false, overdue: true, date: "2026-12-14" }} />);
   expect(html).toContain('role="alert"');
   expect(html).toContain("暂无可核实的场外额度");
+});
+
+it("does not show exchange-only gaps in the collection warning", () => {
+  const html = renderToStaticMarkup(<CollectionStatus status={{
+    state: "partial", date: "2026-12-21", accepted: 149, expected: 166,
+    otcAccepted: 152, otcExpected: 152, receivedAt: null, marketClosed: false, overdue: true,
+  }} />);
+  expect(html).toContain("今日额度已更新");
+  expect(html).toContain("已接收 152/152 个场外渠道");
+  expect(html).not.toContain("未收到数据");
+  expect(html).not.toContain('role="alert"');
+});
+
+it("counts only missing OTC channels in a partial warning", () => {
+  const html = renderToStaticMarkup(<CollectionStatus status={{
+    state: "partial", date: "2026-12-21", accepted: 149, expected: 166,
+    otcAccepted: 144, otcExpected: 152, receivedAt: null, marketClosed: false, overdue: true,
+  }} />);
+  expect(html).toContain("还有 8 个场外渠道未收到数据");
+  expect(html).not.toContain("还有 17 个渠道");
 });

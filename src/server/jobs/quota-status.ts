@@ -6,6 +6,7 @@ import type { ReconcileD1 } from "../ledger/reconcile-d1";
 export type QuotaDailyStatus = {
   marketClosed: boolean; overdue: boolean;
   date: string; expected: number; accepted: number; receivedAt: string | null;
+  otcExpected?: number; otcAccepted?: number;
   state: "scheduled" | "collecting" | "collected" | "uploaded" | "partial" | "failed" | "missing";
 };
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -35,7 +36,7 @@ export async function recordQuotaCollection(db: ReconcileD1, raw: unknown, now =
 export async function readQuotaDailyStatus(db: ReconcileD1, now = new Date()): Promise<QuotaDailyStatus> {
   const date = beijingTodayISO(now);
   const [expectedRows, runs, receipts, closure] = await db.batch([
-    db.prepare("SELECT COALESCE(SUM(CASE WHEN venue='exchange' THEN 1 ELSE 2 END),0) AS count FROM nasdaq_funds").bind(),
+    db.prepare("SELECT COALESCE(SUM(CASE WHEN venue='exchange' THEN 1 ELSE 2 END),0) AS count, COALESCE(SUM(CASE WHEN venue='otc' THEN 2 ELSE 0 END),0) AS otcCount FROM nasdaq_funds").bind(),
     db.prepare("SELECT collection_status AS status FROM quota_collection_runs WHERE biz_date=? ORDER BY started_at DESC LIMIT 1").bind(date),
     // Count distinct current-catalog channels from genuine accepted uploads.
     // A retry or a late upload from yesterday cannot satisfy today's receipt.
@@ -44,27 +45,32 @@ export async function readQuotaDailyStatus(db: ReconcileD1, now = new Date()): P
       JOIN quota_ingestion_runs r ON r.collection_run_id=c.run_id
       WHERE c.biz_date=? AND r.status='accepted' AND date(r.observed_at,'+8 hours')=c.biz_date
     ), accepted AS (
-      SELECT o.code,o.share_class,o.channel_kind FROM day_runs r
+      SELECT o.code,o.share_class,o.channel_kind,'otc' AS venue FROM day_runs r
       CROSS JOIN quota_observations o ON o.idempotency_key=r.idempotency_key
       JOIN nasdaq_funds f ON f.code=o.code AND f.share_class=o.share_class
       WHERE f.venue='otc' AND o.channel_kind IN ('direct','agency')
       UNION
-      SELECT o.code,o.share_class,'exchange' FROM day_runs r
+      SELECT o.code,o.share_class,'exchange','exchange' AS venue FROM day_runs r
       CROSS JOIN quota_exchange_observations o ON o.idempotency_key=r.idempotency_key
       JOIN nasdaq_funds f ON f.code=o.code AND f.share_class=o.share_class
       WHERE f.venue='exchange'
     ) SELECT (SELECT COUNT(*) FROM accepted) AS count,
+      (SELECT COUNT(*) FROM accepted WHERE venue='otc') AS otcCount,
       (SELECT MAX(created_at) FROM quota_ingestion_runs WHERE status='accepted') AS receivedAt`).bind(date),
     db.prepare("SELECT 1 FROM app_kv WHERE key=?").bind(`us-market-closed:${date}`),
   ]);
-  const expected = Number((expectedRows.results[0] as { count: number }).count);
-  const receipt = receipts.results[0] as { count: number; receivedAt: string | null };
+  const expectedRow = expectedRows.results[0] as { count: number; otcCount?: number };
+  const expected = Number(expectedRow.count);
+  const otcExpected = Number(expectedRow.otcCount ?? expected);
+  const receipt = receipts.results[0] as { count: number; otcCount?: number; receivedAt: string | null };
+  const accepted = Number(receipt.count ?? 0);
+  const otcAccepted = Number(receipt.otcCount ?? accepted);
   const run = runs.results[0] as { status: string } | undefined;
   const hour = beijingClock(now).hour;
-  const state = receipt.count >= expected && expected > 0 ? "uploaded" : receipt.count > 0 ? "partial" :
+  const state = accepted >= expected && expected > 0 ? "uploaded" : accepted > 0 ? "partial" :
     run?.status === "failed" ? "failed" : run?.status === "collected" ? "collected" :
     run?.status === "collecting" && hour < 7 ? "collecting" : hour >= 7 ? "missing" : "scheduled";
-  return { date, expected, accepted: receipt.count, receivedAt: receipt.receivedAt, state,
+  return { date, expected, accepted, otcExpected, otcAccepted, receivedAt: receipt.receivedAt, state,
     marketClosed: scheduledMarketClosure(date) || closure.results.length > 0, overdue: hour >= 7 };
 }
 

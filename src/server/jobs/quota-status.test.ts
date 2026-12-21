@@ -7,7 +7,6 @@ import { localFundDatabase } from "../funds/database";
 import { ingestQuotaPayload } from "../funds/quota-ingestion";
 const dir = mkdtempSync(path.join(os.tmpdir(), "quota-status-"));
 vi.stubEnv("P0_TEST_DB", path.join(dir, "test.sqlite"));
-vi.stubEnv("QUOTA_SOURCE_HOSTS", "pdf.dfcfw.com");
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 it("separates collection, partial and complete real receipts; retries never inflate coverage", async () => {
   const { getDb } = await import("../db"); const sqlite = getDb(), db = localFundDatabase(sqlite);
@@ -22,7 +21,7 @@ it("separates collection, partial and complete real receipts; retries never infl
   const partial = { schemaVersion: 1, sourceProvider: "test", observedAt: now.toISOString(), collectionRunId: runId, items: items.slice(0,1) };
   ingestQuotaPayload(sqlite, partial, "partial", now);
   ingestQuotaPayload(sqlite, partial, "partial", now);
-  expect(await readQuotaDailyStatus(db, now)).toMatchObject({ state: "partial", accepted: 1 });
+  expect(await readQuotaDailyStatus(db, now)).toMatchObject({ state: "partial", accepted: 1, expected: items.length, otcExpected: items.length - funds.filter((f) => f.venue === "exchange").length, otcAccepted: 1 });
   const before = sqlite.prepare("SELECT * FROM quota_current ORDER BY code,channel_kind").all();
   expect((await checkQuotaReceipt(db, new Date("2026-11-03T23:00:00Z"))).state).toBe("partial");
   expect(sqlite.prepare("SELECT * FROM quota_current ORDER BY code,channel_kind").all()).toEqual(before);
