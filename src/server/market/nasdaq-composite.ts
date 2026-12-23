@@ -99,14 +99,35 @@ function readTencentBars(payload: TencentPayload, from: string, through: string,
   return validateBars(days.map(([date, open, close, high, low]) => ({ date: String(date), open, high, low, close })), from, cutoff);
 }
 
-async function fetchData<T>(url: string): Promise<T | undefined> {
-  try {
-    const response = await fetch(url, {
-      headers: { Accept: "application/json", "User-Agent": "qqq-million-plan/1.0" },
-      signal: AbortSignal.timeout(5000), cache: "no-store",
-    });
-    if (response.ok) return await response.json();
-  } catch { /* Keep other sources available when one feed fails. */ }
+async function fetchData<T>(url: string, source: string): Promise<T | undefined> {
+  const cacheBuster = `_qmp=${Date.now()}`;
+  const requestUrl = `${url}${url.includes("?") ? "&" : "?"}${cacheBuster}`;
+  const headers: Record<string, string> = {
+    Accept: "application/json, text/plain, */*",
+    "Accept-Language": "en-US,en;q=0.9",
+    "User-Agent": "qqq-million-plan/1.0",
+  };
+  if (source === "nasdaq") {
+    headers.Origin = "https://www.nasdaq.com";
+    headers.Referer = "https://www.nasdaq.com/";
+  }
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    try {
+      const response = await fetch(requestUrl, {
+        headers, signal: AbortSignal.timeout(5000), cache: "no-store",
+      });
+      if (response.ok) {
+        const text = await response.text();
+        const body = text.match(/^[A-Za-z0-9_]+=(\{[\s\S]*\});?$/)?.[1] ?? text;
+        return JSON.parse(body) as T;
+      }
+      console.warn(`[market] ${source} returned HTTP ${response.status}`);
+    } catch (error) {
+      console.warn(`[market] ${source} request failed`, error instanceof Error ? error.message : String(error));
+      if (attempt === 0) continue;
+    }
+    break;
+  }
 }
 
 function usableHistory(read: () => IndexBar[], from: string) {
@@ -126,10 +147,11 @@ export async function loadCompositeHistory(): Promise<CompositeHistory> {
   const { date } = easternTime(now);
   const from = shiftISO(date, -91);
   const query = new URLSearchParams({ assetclass: "index", fromdate: from, todate: date, limit: "100" });
+  const tencentUrl = `https://proxy.finance.qq.com/ifzqgtimg/appstock/app/newfqkline/get?_var=kline_day&param=us.IXIC,day,${from},${date},100,qfq`;
   const [calendar, primary, secondary] = await Promise.all([
-    fetchData<CalendarPayload>("https://api.nasdaq.com/api/market-info"),
-    fetchData<NasdaqPayload>(`https://api.nasdaq.com/api/quote/COMP/historical?${query}`),
-    fetchData<TencentPayload>("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=us.IXIC,day,,,100,qfq"),
+    fetchData<CalendarPayload>("https://api.nasdaq.com/api/market-info", "nasdaq-calendar"),
+    fetchData<NasdaqPayload>(`https://api.nasdaq.com/api/quote/COMP/historical?${query}`, "nasdaq-history"),
+    fetchData<TencentPayload>(tencentUrl, "tencent"),
   ]);
   const through = closedSessionCutoff(now, calendar);
   const expected = lastClosedDate(now, calendar);

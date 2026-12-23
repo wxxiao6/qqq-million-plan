@@ -19,7 +19,7 @@ const tencent = (days: string[][], stamp = "2026-11-30 17:15:59") => ({
 function feeds(primary: unknown, backup?: unknown) {
   const fetch = vi.fn(async (url: string) => {
     if (url.includes("/historical?")) return Response.json(primary);
-    if (backup && url.includes("gtimg.cn")) return Response.json(backup);
+    if (backup && (url.includes("gtimg.cn") || url.includes("proxy.finance.qq.com"))) return Response.json(backup);
     return new Response(null, { status: 503 });
   });
   vi.stubGlobal("fetch", fetch);
@@ -105,6 +105,40 @@ it("rechecks a successful source after one minute instead of retaining a correct
     : new Response(null, { status: 503 }));
   vi.advanceTimersByTime(60_000);
   expect((await loadCompositeHistory()).bars.at(-1)?.close).toBe(24140);
+});
+
+it("retries a transient upstream failure before falling back to the snapshot", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-01T02:00:00Z"));
+  const calls = new Map<string, number>();
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    const key = url.includes("/historical?") ? "history" : (url.includes("gtimg.cn") || url.includes("proxy.finance.qq.com")) ? "tencent" : "calendar";
+    const count = (calls.get(key) ?? 0) + 1;
+    calls.set(key, count);
+    if (key === "history" && count === 1) throw new Error("connection reset");
+    if (key === "history") return Response.json(payload([...raw, { ...row, date: "11/30/2026" }]));
+    return new Response(null, { status: 503 });
+  }));
+  const { loadCompositeHistory } = await import("./nasdaq-composite");
+  const result = await loadCompositeHistory();
+  expect(result.bars.at(-1)?.date).toBe("2026-11-30");
+  expect(calls.get("history")).toBe(2);
+});
+
+it("parses the Tencent proxy's assignment-wrapped JSON response", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-01T02:00:00Z"));
+  const latest = ["2026-11-30", "24263.16", "24479.21", "24573.59", "24238.25"];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.includes("proxy.finance.qq.com")) {
+      return new Response(`kline_day=${JSON.stringify(tencent([...backupRows, latest]))};`);
+    }
+    return new Response(null, { status: 503 });
+  }));
+  const { loadCompositeHistory } = await import("./nasdaq-composite");
+  const result = await loadCompositeHistory();
+  expect(result).toMatchObject({ source: "tencent", historical: false });
+  expect(result.bars.at(-1)).toMatchObject({ date: "2026-11-30", close: 24479.21 });
 });
 
 it("does not select a holiday's candle even when both providers return it", async () => {
