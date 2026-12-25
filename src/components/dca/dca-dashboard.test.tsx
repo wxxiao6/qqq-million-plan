@@ -6,6 +6,7 @@ import type { DcaFeeDetail } from "@/server/dca";
 
 const state = vi.hoisted(() => ({ showAmounts: true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
+vi.mock("@/server/dca/budget-action", () => ({ saveDcaBudget: vi.fn() }));
 vi.mock("@/components/amount-visibility", () => ({ useAmountVisibility: () => state.showAmounts }));
 vi.mock("@/components/holdings/dca-forms", () => ({
   DcaPlanForm: () => null, DcaStatusButton: () => null, EndDcaButton: () => null,
@@ -13,6 +14,7 @@ vi.mock("@/components/holdings/dca-forms", () => ({
 vi.mock("@/components/holdings/pending-forms", () => ({ ResolvePendingForm: () => null }));
 vi.mock("@/components/records/correct-record", () => ({ CorrectRecord: () => null }));
 
+import { SiteContext } from "@/components/site-navigation";
 import { DcaDashboard } from "./dca-dashboard";
 
 const plans: DcaPlanView[] = [1, 2, 3].map((id) => ({
@@ -34,7 +36,7 @@ const records = [
   record(1, "settled", 500, "2026-11-30"), record(2, "settled", 250.5, "2026-12-08", true),
 ];
 function render() {
-  return load(renderToStaticMarkup(<DcaDashboard plans={plans} records={records} candidates={[]} emptyUniverse={false}
+  return load(renderToStaticMarkup(<DcaDashboard budget={null} plans={plans} records={records} candidates={[]} emptyUniverse={false}
     managers={{}} syncErrors={[]} today="2026-12-09"
     filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />));
 }
@@ -66,11 +68,30 @@ it("按下期实际生效的金额和频率展示，已记账与调整前的原�
   ] } };
   const ledger = [1,2,3,4,7,8,9,10].map(day => record(1, "settled", 100, `2026-12-${String(day).padStart(2, "0")}`, true));
   ledger.push(record(1, "pending", 5, "2026-12-11"), record(1, "pending", 5, "2026-12-14"));
-  const $ = load(renderToStaticMarkup(<DcaDashboard plans={[plan]} records={ledger} candidates={[]} emptyUniverse={false}
+  const $ = load(renderToStaticMarkup(<DcaDashboard budget={null} plans={[plan]} records={ledger} candidates={[]} emptyUniverse={false}
     managers={{}} syncErrors={[]} today="2026-12-14"
     filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />));
   const cells = $("#dca-plans tbody tr td");
   expect(cells.eq(1).text()).toBe("¥5.00每日");
+  expect(cells.eq(2).text()).toBe("¥870.00");
   expect(cells.eq(3).text()).toBe("¥810.00含待确认 ¥10.00");
   expect(cells.eq(4).text()).toBe("2026-12-15");
+});
+
+it("keeps plan filters, dates and private amounts on mobile cards", () => {
+  state.showAmounts = false;
+  const $ = load(renderToStaticMarkup(<SiteContext value="mobile">
+    <DcaDashboard budget={null} plans={plans} records={records} candidates={[]} emptyUniverse={false}
+      managers={{}} syncErrors={[]} today="2026-12-09"
+      filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />
+  </SiteContext>));
+  expect($(".dark-metric").text()).toContain("当日定投金额");
+  expect($(".filter-panel [role=search]")).toHaveLength(1);
+  expect($('.filter-panel a[href^="/m/dca?scope=today"]')).toHaveLength(1);
+  expect($('.plan-list [data-label="下次安排"]').first().text()).toContain("2026-12-10");
+  expect($(".plan-item")).toHaveLength(3);
+  expect($(".plan-item details").first().text()).toContain("含待确认");
+  expect($(".plan-item details .plan-actions")).toHaveLength(3);
+  expect($(".plan-list table")).toHaveLength(0);
+  expect($(".plan-list").text()).not.toMatch(/250\.74|99\.99|250\.50/);
 });

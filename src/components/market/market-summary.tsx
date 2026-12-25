@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { ArrowUpRight } from "lucide-react";
 import { closingQuote, formatIndex } from "@/lib/nasdaq-composite";
 import { loadCompositeHistory } from "@/server/market/nasdaq-composite";

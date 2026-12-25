@@ -53,7 +53,7 @@ function GoalEditor({ goal }: { goal: number | null }) {
     setOpen(next);
   }}>
     <DialogTrigger asChild><Button variant="link" size="sm" className="h-auto p-0 text-xs">{goal == null ? "设置市值目标" : "调整市值目标"}</Button></DialogTrigger>
-    <DialogContent className="sm:max-w-md" showCloseButton={!pending}>
+    <DialogContent className="pc:max-w-md" showCloseButton={!pending}>
       <form className="grid gap-4" onSubmit={save} aria-busy={pending}>
         <DialogHeader className="text-left">
           <DialogTitle>个人市值目标</DialogTitle>

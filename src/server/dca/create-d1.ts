@@ -2,7 +2,8 @@ import { investedTotalDeltaSql } from "@/lib/sql-money";
 import { decimal, isMoneyAmount } from "@/lib/decimal";
 import { advanceDebitDate, calculateDcaFee, dcaPostNote, deriveNextDebitDate, normalizeDcaFee, resolveDcaDestination, roundDcaMoney, validateDcaInput,
   type DcaChannelKind, type DcaFrequency, type DcaInput } from "@/lib/dca";
-import { beijingTodayISO, isISODate } from "@/lib/format";
+import { bookingDecision, bookingQuotaQuery, quotaReviewInsert, type BookingQuota } from "../ledger/booking-quota";
+import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import { autoEstimateStatement, type ReconcileD1 } from "../ledger/reconcile-d1";
 import type { DcaWriteResult } from "./index";
 import { resolveNamedPlatform } from "../platforms/named";
@@ -32,18 +33,24 @@ export async function createDcaPlanD1(db: ReconcileD1, input: DcaInput, today = 
   const weekday = frequency === "weekly" || frequency === "biweekly" ? input.weekday ?? null : null;
   const monthDay = frequency === "monthly" ? input.monthDay ?? null : null;
   const bind = (sql: string, ...values: (number | string | null)[]) => db.prepare(sql).bind(...values);
-  const [funds, duplicates, history] = await db.batch([
+  const [funds, duplicates, history, quotas] = await db.batch([
     bind("SELECT 1 FROM nasdaq_funds WHERE code=? AND share_class=? AND currency='CNY' AND market_type='otc'", symbol, input.shareClass),
     bind("SELECT 1 FROM dca_plans WHERE exposure='nasdaq' AND symbol=? AND COALESCE(platform_key,account)=? AND ended_at IS NULL LIMIT 1", symbol, destination.effectiveKey),
     bind("SELECT as_of FROM nav_snapshots WHERE symbol=? AND as_of<=? AND nav>0 ORDER BY as_of DESC LIMIT 3", symbol, today),
+    bind(bookingQuotaQuery(), symbol,input.shareClass,input.channelKind,today,today,today),
   ]);
   if (!funds.results.length) return { ok: false, error: "请选择支持定投的人民币场外份额" };
   if (duplicates.results.length) return { ok: false, error: "该购买平台已存在此基金的定投计划，请编辑或恢复已有计划" };
   let date = deriveNextDebitDate({ frequency, startDate: input.startDate, weekday, monthDay });
   if (date < today && history.results.length !== 3) return { ok: false, error: `${symbol} 纳指雷达净值数据异常：最近三个净值日不完整，请更新纳指雷达` };
   const due: string[] = [];
+  const quota = quotas.results[0] as BookingQuota | undefined;
+  let reviewDate: string | undefined;
   while (date <= today) {
-    due.push(date);
+    const decision = bookingDecision(date, today, input.amount, quota);
+    if (decision === 'wait') break;
+    if (decision === 'review') reviewDate = date;
+    if (decision === 'book') due.push(date);
     if (due.length > 1000) return { ok: false, error: "待补记期数过多，请分批处理" };
     date = advanceDebitDate({ frequency, lastDue: date, monthDay });
   }
@@ -76,6 +83,7 @@ export async function createDcaPlanD1(db: ReconcileD1, input: DcaInput, today = 
     execution.status === "bought_before_cutoff" ? "before_15" : "after_15", platformKey, owner));
     statements.push(bind(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()},updated_at=? WHERE id=${planId}`, cost, now, ...key));
   }
+  if (reviewDate) statements.push(bind(quotaReviewInsert(planId), ...key, reviewDate, input.amount, quota!.daily_limit));
   for (const dueDate of due) {
     statements.push(bind(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin,auto_generated,platform_key,user_id)
       SELECT ?,'nasdaq',?,NULL,?,'pending',?,?,?,?,${planId},?,?,?,'dca',1,?,?
@@ -84,7 +92,7 @@ export async function createDcaPlanD1(db: ReconcileD1, input: DcaInput, today = 
     input.amount, autoFee, input.cutoffPeriod ?? "before_15", platformKey, owner, ...key, dueDate));
     statements.push(bind(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()},updated_at=? WHERE id=${planId} AND changes()=1`, autoCost, now, ...key));
   }
-  statements.push(bind(`UPDATE dca_plans SET imported_through=?,next_debit_date=? WHERE id=${planId}`, today, date, ...key));
+  statements.push(bind(`UPDATE dca_plans SET imported_through=?,next_debit_date=? WHERE id=${planId}`, date === today ? shiftISO(today,-1) : today, date, ...key));
   statements.push(autoEstimateStatement(db, symbol, today, now));
   try {
     const result = await db.batch(statements);

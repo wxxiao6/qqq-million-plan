@@ -2,7 +2,7 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
+import Link, { useSiteHref } from "@/components/site-navigation";
 import { Check, ChevronDown, Loader2, Search } from "lucide-react";
 import { useDcaQuotaContext } from "@/components/quota/dca-quota-context";
 import { QuotaImpactDetails, QuotaInsufficient, QuotaRuleBasis } from "@/components/quota/quota-impact-details";
@@ -146,6 +146,7 @@ export function DcaPlanForm({
   dismissHref?: string;
 }) {
   const router = useRouter();
+  const resolveHref = useSiteHref();
   const [open, setOpen] = useState(Boolean(prefill));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -297,7 +298,7 @@ export function DcaPlanForm({
 
   function dismiss() {
     setOpen(false);
-    if (prefill) router.replace(dismissHref, { scroll: false });
+    if (prefill) router.replace(resolveHref(dismissHref), { scroll: false });
   }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {
@@ -376,15 +377,15 @@ export function DcaPlanForm({
         {prominent ? <Button type="button">{triggerLabel ?? "新增定投计划"}</Button> :
           <QuietButton>{triggerLabel ?? (initial ? "编辑定投计划" : "新增定投计划")}</QuietButton>}
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] gap-0 overflow-hidden p-0 sm:max-w-xl" showCloseButton={!pending}>
+      <DialogContent className="max-h-[90dvh] gap-0 overflow-hidden p-0 pc:max-w-xl" showCloseButton={!pending}>
         <form onSubmit={onSubmit} className="flex max-h-[90dvh] min-h-0 flex-col" aria-busy={pending}>
-          <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left sm:px-6">
+          <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left pc:px-6">
             <DialogTitle>{initial ? "调整定投计划" : "新增定投"}</DialogTitle>
             <DialogDescription>{initial ? "从指定日期起调整金额、投入节奏、手续费与备注。" : prefill
               ? "已带入雷达中的基金和渠道。请核对实际购买平台、金额及频率。"
               : "选基金、填金额、设置节奏。"}到期自动记账，实际扣款以购买平台为准。</DialogDescription>
           </DialogHeader>
-          <div className="min-h-0 overflow-y-auto px-5 py-5 sm:px-6">
+          <div className="min-h-0 overflow-y-auto px-5 py-5 pc:px-6">
           <fieldset disabled={pending} className="min-w-0 space-y-6">
             {!initial && emptyUniverse ? <p className="text-sm text-muted-foreground">额度数据尚未生成，<Link href="/quota" className="text-copper underline">查看纳指雷达</Link>。</p> : <>
             <section className="space-y-3" aria-labelledby={`dca-fund-heading-${formId}`}>
@@ -474,7 +475,7 @@ export function DcaPlanForm({
             </>}
           </fieldset>
           </div>
-          <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 sm:px-6"><FormError error={error} /><DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:flex"><p className="hidden flex-1 text-xs text-muted-foreground sm:block">{duplicate ? "请编辑已有计划" : !initial && creationMode === "history" ? "核对补录预览后保存" : "实际扣款以购买平台为准"}</p><Button type="button" variant="outline" className="h-11" disabled={pending} onClick={dismiss}>取消</Button><Button type="submit" className="h-11" disabled={pending || (!initial && emptyUniverse) || invalid}>{pending ? <><Loader2 className="size-4 animate-spin" />保存中…</> : initial ? scheduled ? "替换待生效调整" : "保存调整" : creationMode === "history" ? "保存并补记" : "保存计划"}</Button></DialogFooter></div>
+          <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 pc:px-6"><FormError error={error} /><DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 pc:flex"><p className="hidden flex-1 text-xs text-muted-foreground pc:block">{duplicate ? "请编辑已有计划" : !initial && creationMode === "history" ? "核对补录预览后保存" : "实际扣款以购买平台为准"}</p><Button type="button" variant="outline" className="h-11" disabled={pending} onClick={dismiss}>取消</Button><Button type="submit" className="h-11" disabled={pending || (!initial && emptyUniverse) || invalid}>{pending ? <><Loader2 className="size-4 animate-spin" />保存中…</> : initial ? scheduled ? "替换待生效调整" : "保存调整" : creationMode === "history" ? "保存并补记" : "保存计划"}</Button></DialogFooter></div>
         </form>
       </DialogContent>
     </Dialog>
@@ -503,7 +504,7 @@ export function DcaExecutionForm({ plan, triggerLabel = "记录扣款" }: { plan
     }
   }}>
     <DialogTrigger asChild><QuietButton>{triggerLabel}</QuietButton></DialogTrigger>
-    <DialogContent className="sm:max-w-md">
+    <DialogContent className="pc:max-w-md">
       <form className="grid gap-4" onSubmit={async (event) => {
         event.preventDefault();
         setPending(true);
@@ -541,7 +542,7 @@ export function DcaStatusButton({ id, status }: { id: number; status: "active" |
   const pausing = status === "active";
   return <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setError(null); }}>
     <DialogTrigger asChild><QuietButton>{pausing ? "暂停计划" : "恢复计划"}</QuietButton></DialogTrigger>
-    <DialogContent className="sm:max-w-md">
+    <DialogContent className="pc:max-w-md">
       <DialogHeader className="text-left"><DialogTitle>{pausing ? "暂停这项计划？" : "恢复这项计划？"}</DialogTitle>
         <p className="text-sm text-muted-foreground">{pausing ? "暂停后停止自动记账，已记录的申购和持仓会保留。此操作不会更改购买渠道的真实定投设置。" : "恢复后从今天起按计划自动记账，不补记暂停期间的期次。此操作不会更改购买渠道的真实定投设置。"}</p>
       </DialogHeader>
@@ -561,7 +562,7 @@ export function EndDcaButton({ id }: { id: number }) {
   const [error, setError] = useState<string | null>(null);
   return <Dialog open={open} onOpenChange={(next) => { setOpen(next); if (next) setError(null); }}>
     <DialogTrigger asChild><QuietButton className="text-destructive hover:text-destructive">结束计划</QuietButton></DialogTrigger>
-    <DialogContent className="sm:max-w-md">
+    <DialogContent className="pc:max-w-md">
       <DialogHeader className="text-left"><DialogTitle>结束这项计划？</DialogTitle><p className="text-sm text-muted-foreground">结束后停止自动记账并撤销尚未生效的调整，历史记录和持仓仍会保留。此操作不会更改购买渠道的真实定投设置。</p></DialogHeader>
       <FormError error={error} />
       <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>取消</Button><Button disabled={pending} onClick={async () => {

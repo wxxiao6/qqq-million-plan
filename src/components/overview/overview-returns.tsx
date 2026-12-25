@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { ArrowUpRight, ChartNoAxesColumn } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
@@ -28,7 +28,7 @@ export function OverviewReturns({ portfolio, contributions, settledFunds }: Inco
       <DialogTrigger className="ml-auto inline-flex items-center gap-1.5 py-1 text-sm font-medium text-primary hover:underline">
         <ChartNoAxesColumn className="size-4" aria-hidden />单日收益明细<ArrowUpRight className="size-3.5" aria-hidden />
       </DialogTrigger>
-      <DialogContent className="max-h-[85vh] gap-5 overflow-y-auto sm:max-w-xl">
+      <DialogContent className="max-h-[85vh] gap-5 overflow-y-auto pc:max-w-xl">
         <DialogHeader><DialogTitle>单日收益明细</DialogTitle>
           <DialogDescription>{date ?? "收益日未知"} · 已计入 {portfolio.incomeFundCount} 只基金。按类别展开可查看各基金贡献。</DialogDescription>
         </DialogHeader>

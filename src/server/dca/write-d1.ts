@@ -3,7 +3,7 @@ import { decimal, isMoneyAmount } from "@/lib/decimal";
 import { estimateFundShares } from "@/lib/decimal";
 import { advanceDebitDate, calculateDcaFee, dcaPostNote, roundDcaMoney, type DcaExecutionInput } from "@/lib/dca";
 import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
-import { reconcileDueDcaPlanD1, type ReconcileD1 } from "../ledger/reconcile-d1";
+import { reconcileDueDcaPlanD1, type ReconcileD1, type D1Statement } from "../ledger/reconcile-d1";
 import type { DcaWriteResult } from "./index";
 import { dcaTermsOn, nextDcaScheduleInstallment } from "@/lib/dca-schedule";
 import { INVALID_PLATFORM } from "../platforms/named";
@@ -78,7 +78,7 @@ export async function recordPlanExecutionD1(db: ReconcileD1, planId: number, exe
 
 /** Read, validate and update the execution and its plan as an atomic batch.
  * Optimistic guards reject stale input instead of overwriting another update. */
-export async function correctDcaExecutionD1(db: ReconcileD1, input: Correction): Promise<DcaWriteResult> {
+export async function correctDcaExecutionD1(db: ReconcileD1, input: Correction, reviewStatements: D1Statement[] = []): Promise<DcaWriteResult> {
   if (!Number.isFinite(input.cashDebited) || input.cashDebited <= 0) return { ok: false, error: "记账金额必须大于 0" };
   if (!Number.isFinite(input.feeAmount) || input.feeAmount < 0 || input.feeAmount >= input.cashDebited) return { ok: false, error: "手续费须小于记账金额" };
   if (!isMoneyAmount(input.cashDebited) || !isMoneyAmount(input.feeAmount)) return { ok: false, error: "扣款金额和手续费最多保留两位小数" };
@@ -96,6 +96,7 @@ export async function correctDcaExecutionD1(db: ReconcileD1, input: Correction):
   const now = new Date().toISOString();
   try {
     await db.batch([
+      ...reviewStatements,
       // A NOT NULL violation aborts the batch if a concurrent update changed the record.
       bind(`INSERT INTO app_kv(key,value) SELECT '__dca_execution_guard__', NULL WHERE NOT EXISTS
         (SELECT 1 FROM positions WHERE id=? AND dca_plan_id IS ? AND status IS ? AND cost IS ?
@@ -118,6 +119,7 @@ export async function removeDcaPlanD1(db: ReconcileD1, id: number): Promise<DcaW
   const result = await db.batch([
     db.prepare("SELECT id FROM dca_plans WHERE id=? AND exposure='nasdaq'").bind(id),
     db.prepare(`DELETE FROM dca_plans WHERE id=? AND exposure='nasdaq'
+      AND NOT EXISTS (SELECT 1 FROM dca_quota_reviews WHERE plan_id=dca_plans.id)
       AND NOT EXISTS (SELECT 1 FROM positions WHERE dca_plan_id=?) RETURNING id`).bind(id, id),
   ]);
   if (!result[0].results.length) return { ok: false, error: "找不到该定投计划" };

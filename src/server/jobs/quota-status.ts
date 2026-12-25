@@ -1,11 +1,11 @@
+import { scheduledMarketClosure } from '@/lib/us-stock-session';
 import { beijingTodayISO } from "@/lib/format";
-import { scheduledMarketClosure } from "@/lib/us-stock-session";
 import { beijingClock } from "@/lib/job-schedule";
 import type { ReconcileD1 } from "../ledger/reconcile-d1";
 
 export type QuotaDailyStatus = {
-  marketClosed: boolean; overdue: boolean;
   date: string; expected: number; accepted: number; receivedAt: string | null;
+  marketClosed: boolean; overdue: boolean;
   state: "scheduled" | "collecting" | "collected" | "uploaded" | "partial" | "failed" | "missing";
 };
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -25,8 +25,16 @@ export async function recordQuotaCollection(db: ReconcileD1, raw: unknown, now =
       ON CONFLICT(run_id) DO NOTHING`).bind(input.runId, day, started.toISOString(), at)]);
   } else if (input.action === "finish" && (input.status === "collected" || input.status === "failed") &&
     typeof input.collectedCount === "number" && Number.isInteger(input.collectedCount) && input.collectedCount >= 0 && input.collectedCount <= 1000) {
+    const writes = [];
+    if (input.marketSession !== undefined) {
+      const session = input.marketSession as {date?: string; status?: string; sourceUrl?: string} | null;
+      if (input.status !== 'collected' || session?.date !== day || session.status !== 'closed' || typeof session.sourceUrl !== 'string' ||
+          !/^https:\/\/(?:[a-z0-9-]+\.)*(?:nasdaq\.com|nyse\.com|nasdaqtrader\.com)\//i.test(session.sourceUrl)) throw new Error('invalid_request');
+      writes.push(db.prepare(`INSERT INTO app_kv(key,value) SELECT ?,? FROM quota_collection_runs WHERE run_id=? AND biz_date=?
+        ON CONFLICT(key) DO UPDATE SET value=excluded.value`).bind('us-market-closed:'+day,session.sourceUrl,input.runId,day));
+    }
     const [updated] = await db.batch([db.prepare(`UPDATE quota_collection_runs SET collection_status=?,collected_count=?,finished_at=?,updated_at=?
-      WHERE run_id=? RETURNING run_id`).bind(input.status, input.collectedCount, at, at, input.runId)]);
+      WHERE run_id=? AND biz_date=? RETURNING run_id`).bind(input.status, input.collectedCount, at, at, input.runId, day), ...writes]);
     if (!updated.results.length) throw new Error("unknown_run_id");
   } else throw new Error("invalid_request");
   return { ok: true, runId: input.runId };
@@ -75,8 +83,8 @@ export async function checkQuotaReceipt(db: ReconcileD1, scheduledTime: Date) {
     requested_count,success_count,failure_count) VALUES('quota_receipt',?,?,?, ?,?,?, ?,?,?)
     ON CONFLICT(job_name,slot) DO UPDATE SET status=excluded.status,finished_at=excluded.finished_at,
     requested_count=excluded.requested_count,success_count=excluded.success_count,failure_count=excluded.failure_count`)
-    .bind(status.date, crypto.randomUUID(), status.date, status.state === "uploaded" ? "succeeded" : status.accepted ? "partial" : "failed",
-      scheduledTime.toISOString(), new Date().toISOString(), status.expected, status.accepted, Math.max(0,status.expected-status.accepted))]);
+    .bind(status.date, crypto.randomUUID(), status.date, status.marketClosed || status.state === "uploaded" ? "succeeded" : status.accepted ? "partial" : "failed",
+      scheduledTime.toISOString(), new Date().toISOString(), status.expected, status.accepted, status.marketClosed ? 0 : Math.max(0,status.expected-status.accepted))]);
   console.log(JSON.stringify({ job: "quota_receipt", ...status }));
   return status;
 }

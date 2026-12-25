@@ -15,7 +15,7 @@ export function PageLoading({
       {message}
     </p>
     <div aria-hidden="true" className="space-y-4">
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+      <div className="grid grid-cols-1 gap-3 pc:grid-cols-3">
         {[0, 1, 2].map((item) => <div key={item} className="h-24 rounded-2xl border border-border bg-muted/50 motion-safe:animate-pulse" />)}
       </div>
       <div className="h-72 rounded-2xl border border-border bg-muted/50 motion-safe:animate-pulse" />

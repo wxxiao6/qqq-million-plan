@@ -8,7 +8,7 @@ const temp = mkdtempSync(path.join(os.tmpdir(), "quota-impact-"));
 vi.stubEnv("P0_TEST_DB", path.join(temp, "impact.sqlite"));
 afterAll(() => rmSync(temp, { recursive: true, force: true }));
 
-it("preserves daily radar capacity when an accepted future observation updates the latest projection", async () => {
+it("sums an older rule verified today even when a future notice replaces the latest projection", async () => {
   const { getDb } = await import("../db");
   const { localFundDatabase } = await import("./database");
   const { ingestQuotaPayload } = await import("./quota-ingestion");
@@ -18,8 +18,9 @@ it("preserves daily radar capacity when an accepted future observation updates t
   const db = getDb();
   db.prepare("DELETE FROM quota_current WHERE code='016452' AND channel_kind='agency'").run();
   const today = "2026-11-09";
+  const alreadyEffective = "2026-07-09";
   const future = "2026-11-10";
-  for (const [effectiveOn, hour, dailyLimit] of [[today, "01", 100], [future, "02", 10]] as const) {
+  for (const [effectiveOn, hour, dailyLimit] of [[alreadyEffective, "01", 100], [future, "02", 10]] as const) {
     ingestQuotaPayload(db, { schemaVersion: 1, observedAt: `${today}T${hour}:00:00Z`, sourceProvider: "fixture",
       items: [{ fundCode: "016452", shareClass: "A", channel: "agency", status: "limited", dailyLimit,
         currency: "CNY", effectiveOn, sourceType: "announcement_pdf", sourceUrl: `https://example.test/${effectiveOn}.pdf` }] },

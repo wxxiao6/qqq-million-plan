@@ -3,13 +3,13 @@
 import { useId, useMemo, useState } from "react";
 import { EyeOff } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
-import { formatSignedMoney, fundNavDisplayDate, shiftISO } from "@/lib/format";
+import { formatSignedMoney, shiftISO } from "@/lib/format";
 import { RETURN_WINDOW_DAYS, summarizeHoldingReturnHistory, type HoldingReturnHistory, type HoldingReturnPoint } from "@/lib/holding-return-history";
 
 type Mode = "cumulative" | "daily";
 const modes = { cumulative: "累计收益", daily: "单日收益" } as const;
 
-function Plot({ points, mode }: { points: HoldingReturnPoint[]; mode: Mode }) {
+function Plot({ points, mode, compact }: { points: HoldingReturnPoint[]; mode: Mode; compact: boolean }) {
   const id = useId();
   const [cursor, setCursor] = useState<number | null>(null);
   const index = Math.min(cursor ?? points.length - 1, points.length - 1);
@@ -23,7 +23,9 @@ function Plot({ points, mode }: { points: HoldingReturnPoint[]; mode: Mode }) {
   const min = top === bottom ? -interval * 2 : Math.floor(bottom / interval) * interval;
   const max = top === bottom ? interval * 2 : Math.ceil(top / interval) * interval;
   const ticks = Array.from({ length: Math.round((max - min) / interval) + 1 }, (_, i) => min + i * interval);
-  const x = (i: number) => points.length === 1 ? 402 : 78 + i * 656 / (points.length - 1);
+  const width = compact ? 396 : 760;
+  const barWidth = compact ? 7 : 16;
+  const x = (i: number) => points.length === 1 ? (compact ? 224 : 402) : 78 + i * (width - 104) / (points.length - 1);
   const y = (n: number) => 201 - (n - min) * 184 / (max - min);
   const segments: number[][] = [];
   values.forEach((value, i) => {
@@ -39,10 +41,10 @@ function Plot({ points, mode }: { points: HoldingReturnPoint[]; mode: Mode }) {
       if (!Object.hasOwn(keys, event.key)) return;
       event.preventDefault(); setCursor(keys[event.key]);
     }}>
-    <svg className="block h-[clamp(180px,26vh,284px)] w-full" viewBox="0 0 760 234" preserveAspectRatio="none" aria-hidden onPointerLeave={() => setCursor(null)}>
+    <svg className="block h-[clamp(180px,26vh,284px)] w-full" viewBox={`0 0 ${width} 234`} preserveAspectRatio="none" aria-hidden onPointerLeave={() => setCursor(null)}>
       <defs><linearGradient id={`${id}-fill`} x1="0" x2="0" y1="0" y2="1"><stop stopColor="var(--primary)" stopOpacity=".17" /><stop offset="1" stopColor="var(--primary)" stopOpacity=".015" /></linearGradient></defs>
       {ticks.map((n, i) => <g key={i}>
-        <line x1="68" x2="746" y1={y(n)} y2={y(n)} className="stroke-border" strokeDasharray={n ? "3 4" : undefined} />
+        <line x1="68" x2={width - 14} y1={y(n)} y2={y(n)} className="stroke-border" strokeDasharray={n ? "3 4" : undefined} />
         <text x="58" textAnchor="end" y={y(n) + 4} className="fill-muted-foreground text-xs tabular-nums">{Number(n.toFixed(2)).toLocaleString("zh-CN", { notation: Math.abs(n) >= 1e5 ? "compact" : "standard" })}</text>
       </g>)}
       {dates.map(i => <text key={i} x={x(i)} textAnchor="middle" y="226" className="fill-muted-foreground text-xs tabular-nums">{points[i].date.slice(5).replace("-", "/")}</text>)}
@@ -54,12 +56,12 @@ function Plot({ points, mode }: { points: HoldingReturnPoint[]; mode: Mode }) {
           <path d={path} fill="none" className="stroke-primary" strokeWidth="2.5" strokeLinejoin="round" vectorEffect="non-scaling-stroke" />
           {first === last && <circle cx={x(first)} cy={y(values[first]!)} r="3" className="fill-primary" />}
         </g>;
-      }) : values.map((value, i) => value != null && <rect key={i} x={x(i) - 8} y={y(Math.max(0, value))} width="16" height={Math.max(1, Math.abs(y(value) - y(0)))} rx="2" className={value > 0 ? "fill-gain" : value < 0 ? "fill-loss" : "fill-muted-foreground"} />)}
+      }) : values.map((value, i) => value != null && <rect key={i} x={x(i) - barWidth / 2} y={y(Math.max(0, value))} width={barWidth} height={Math.max(1, Math.abs(y(value) - y(0)))} rx="2" className={value > 0 ? "fill-gain" : value < 0 ? "fill-loss" : "fill-muted-foreground"} />)}
       <line x1={x(index)} x2={x(index)} y1="12" y2="201" className="stroke-primary/45" strokeDasharray="3 4" />
       {selected[mode] != null && <circle cx={x(index)} cy={y(selected[mode])} r="5" className="fill-primary stroke-card" strokeWidth="2" />}
       {points.map((point, i) => {
         const from = i ? (x(i - 1) + x(i)) / 2 : 65;
-        const to = i === points.length - 1 ? 748 : (x(i) + x(i + 1)) / 2;
+        const to = i === points.length - 1 ? width - 12 : (x(i) + x(i + 1)) / 2;
         return <rect key={point.date} x={from} y={0} width={to - from} height="213" fill="transparent" onPointerEnter={() => setCursor(i)} />;
       })}
     </svg>
@@ -71,7 +73,7 @@ function Plot({ points, mode }: { points: HoldingReturnPoint[]; mode: Mode }) {
   </div>;
 }
 
-export function OverviewTrend({ history }: { history: HoldingReturnHistory | null }) {
+export function OverviewTrend({ history, compact = false }: { history: HoldingReturnHistory | null; compact?: boolean }) {
   const visible = useAmountVisibility();
   const [mode, setMode] = useState<Mode>("cumulative");
   const [days, setDays] = useState<number>(RETURN_WINDOW_DAYS);
@@ -81,7 +83,7 @@ export function OverviewTrend({ history }: { history: HoldingReturnHistory | nul
     const start = last && days < RETURN_WINDOW_DAYS ? history.dates.findIndex(date => date >= shiftISO(last, 1-days)) : 0;
     return summarizeHoldingReturnHistory(history.dates.slice(start), history.series.map(row => ({ ...row, days: row.days.slice(start) })));
   }, [history, days]);
-  const points = summary?.points.map(point => ({ ...point, date: fundNavDisplayDate(point.date) })) ?? [];
+  const points = summary?.points ?? [];
   const hasData = points.some(point => point.daily != null);
   return <section aria-label="近期收益趋势" className="overview-trend workspace-panel">
     <header className="flex flex-wrap items-center justify-between gap-2">
@@ -93,9 +95,9 @@ export function OverviewTrend({ history }: { history: HoldingReturnHistory | nul
     </header>
     {!visible || !hasData ? <div className="flex min-h-44 items-center justify-center gap-2 text-sm text-muted-foreground">
       {!visible ? <><EyeOff className="size-4" aria-hidden />投资金额已隐藏</> : !summary ? "收益历史加载失败，请稍后刷新。" : summary.hasDatedHoldings ? "近期暂无可比较的净值。" : "暂无可计算收益趋势的有日期持仓。"}
-    </div> : <Plot key={`${mode}-${days}`} points={points} mode={mode} />}
+    </div> : <Plot key={`${mode}-${days}`} points={points} mode={mode} compact={compact} />}
     {visible && summary && <p className="mt-2 text-xs leading-relaxed text-muted-foreground">
-      按期初份额和净值变动计算，新增本金与校准差额不计入收益。{summary.estimated && "含系统估算份额。"}
+      按实际净值日展示。按期初份额和净值变动计算，新增本金与校准差额不计入收益。{summary.estimated && "含系统估算份额。"}
       {summary.skippedIntervals > 0 && <span className="text-limit">{summary.skippedIntervals} 个净值日无法比较，已断开且未累计。</span>}
       {summary.undatedCount > 0 && <span className="text-limit">{summary.undatedCount} 笔缺少日期或份额，未纳入走势。</span>}
     </p>}

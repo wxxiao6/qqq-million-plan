@@ -32,7 +32,7 @@ describe("fund display categories", () => {
     expect(goldRows.map((row) => row.symbol)).toEqual(["008986", "002611", "008986"]);
     expect(filterHoldingFundScope(positions, names, "fund").map((row) => row.symbol)).toEqual(["160119"]);
     const goldGroups = groupNasdaqHoldings(goldRows, names, qdii);
-    expect(goldGroups.every((group) => group.category === "gold" && group.navAsOf === "2026-11-02" && group.incomeDate === "2026-11-03")).toBe(true);
+    expect(goldGroups.every((group) => group.category === "gold" && group.incomeDate === "2026-11-02")).toBe(true);
     expect(summarizeNasdaqHoldings(goldGroups)).toMatchObject({ fundCount: 2, settledCount: 2, pendingCount: 1, marketValue: 240, cost: 200, holdingPnl: 40, pendingCash: 40 });
     const categories = (["nasdaq", "sp500", "gold", "fund"] as const).map((scope) => summarizeNasdaqHoldings(groupNasdaqHoldings(filterHoldingFundScope(positions, names, scope), names, qdii)));
     for (const key of ["marketValue", "cost", "holdingPnl", "pendingCash", "fundCount", "pendingCount"] as const) {

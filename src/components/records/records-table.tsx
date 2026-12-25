@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { ArrowUpRight } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
 import { ResolvePendingForm } from "@/components/holdings/pending-forms";
@@ -12,7 +12,7 @@ import { RECORD_STATE_LABELS } from "@/lib/record-filters";
 import type { InvestmentRecord, readInvestmentRecords } from "@/server/records/read";
 import { CorrectRecord } from "./correct-record";
 
-type Totals = Awaited<ReturnType<typeof readInvestmentRecords>>["totals"];
+export type Totals = Awaited<ReturnType<typeof readInvestmentRecords>>["totals"];
 
 export function RecordsSummary({ totals }: { totals: Totals }) {
   const visible = useAmountVisibility();
@@ -35,11 +35,11 @@ function PrivateMoney({ visible, value }: { visible: boolean; value: number }) {
   return visible ? <Money value={value} /> : <span aria-label="金额已隐藏">••••</span>;
 }
 
-function RowStatus({ record }: { record: InvestmentRecord }) {
+export function RowStatus({ record }: { record: InvestmentRecord }) {
   if (record.state === "estimated") {
     return <>
       <Badge variant="outline" className="bg-muted/40 text-muted-foreground">{record.automatic ? "系统估算" : "份额估算"}</Badge>
-      {record.status === "pending" && <p className="mt-1 text-xs text-muted-foreground">份额待确认</p>}
+      {record.status === "pending" && <span className="mt-1 block text-xs text-muted-foreground">份额待确认</span>}
     </>;
   }
   return <Badge variant="outline" className={record.state === "settled" ? "text-gain" : record.state === "pending" ? "text-copper" : "text-muted-foreground"}>
@@ -54,7 +54,7 @@ export function RecordsTable({ rows }: { rows: InvestmentRecord[] }) {
   </p>;
 
   return <div className="overflow-x-auto rounded-xl border border-border bg-card">
-    <table className="w-full min-w-[800px] border-collapse text-left text-sm">
+    <table className="investment-records w-full pc:min-w-[800px] border-collapse text-left text-sm">
       <caption className="sr-only">跨平台基金申购记录</caption>
       <thead className="border-b border-border bg-muted/50 text-xs text-muted-foreground">
         <tr>
@@ -72,7 +72,6 @@ export function RecordsTable({ rows }: { rows: InvestmentRecord[] }) {
           const closed = record.status === "failed" || record.status === "cancelled";
           const platform = purchasePlatform(record, { [record.symbol]: record.manager },
             record.platformKey && record.platformName ? { [record.platformKey]: record.platformName } : {});
-          const holding = new URLSearchParams({ fund: record.symbol, account: platform.key });
           return <tr key={record.id} className="align-top hover:bg-muted/25">
             <td className="whitespace-nowrap px-4 py-3">
               <p className="font-mono">{record.executionOn ?? record.recordedOn ?? "待补充"}</p>
@@ -102,25 +101,35 @@ export function RecordsTable({ rows }: { rows: InvestmentRecord[] }) {
             </td>
             <td className="whitespace-nowrap px-4 py-3"><RowStatus record={record} /></td>
             <td className="px-4 py-3">
-              <div className="flex flex-wrap items-center gap-2">
-                {record.status === "pending" && <ResolvePendingForm id={record.id} executionOn={record.executionOn}
-                  cutoffPeriod={record.cutoffPeriod}
-                  description={<>{record.name} · {platform.label} · <PrivateMoney visible={visible} value={record.cashDebited} /></>} />}
-                {!closed && record.planId != null && <CorrectRecord record={{
-                  positionId: record.id, cashDebited: record.cashDebited, feeAmount: record.feeAmount,
-                }} />}
-                {record.status === "settled" && <Link href={`/holdings?${holding.toString()}`} prefetch={false}
-                  className="inline-flex items-center gap-0.5 whitespace-nowrap text-xs text-copper hover:underline">
-                  查看持仓 <ArrowUpRight className="size-3" aria-hidden="true" />
-                </Link>}
-              </div>
-              {record.confirmedOn && <p className="mt-1 text-xs text-muted-foreground">
-                {record.state === "estimated" ? "估算入账" : "份额确认"} {record.confirmedOn}
-              </p>}
+              <RecordActions record={record} platform={platform} visible={visible} />
             </td>
           </tr>;
         })}
       </tbody>
     </table>
   </div>;
+}
+
+export function RecordActions({ record, platform, visible }: {
+  record: InvestmentRecord; platform: ReturnType<typeof purchasePlatform>; visible: boolean;
+}) {
+  const closed = record.status === "failed" || record.status === "cancelled";
+  const holding = new URLSearchParams({ fund: record.symbol, account: platform.key });
+  return <>
+    <div className="flex flex-wrap items-center gap-2">
+      {record.status === "pending" && <ResolvePendingForm id={record.id} executionOn={record.executionOn}
+        cutoffPeriod={record.cutoffPeriod}
+        description={<>{record.name} · {platform.label} · <PrivateMoney visible={visible} value={record.cashDebited} /></>} />}
+      {!closed && record.planId != null && <CorrectRecord record={{
+        positionId: record.id, cashDebited: record.cashDebited, feeAmount: record.feeAmount,
+      }} />}
+      {record.status === "settled" && <Link href={`/holdings?${holding.toString()}`} prefetch={false}
+        className="inline-flex items-center gap-0.5 whitespace-nowrap text-xs text-copper hover:underline">
+        查看持仓 <ArrowUpRight className="size-3" aria-hidden="true" />
+      </Link>}
+    </div>
+    {record.confirmedOn && <p className="mt-1 text-xs text-muted-foreground">
+      {record.state === "estimated" ? "估算入账" : "份额确认"} {record.confirmedOn}
+    </p>}
+  </>;
 }

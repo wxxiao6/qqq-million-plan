@@ -84,7 +84,7 @@ export function HoldingBalanceDialog({ funds, managers = {}, baselines, initialA
     if (!next) { setPreview(null); setError(null); }
   }}>
     <DialogTrigger asChild><Button variant="outline" size="sm"><Scale aria-hidden />校准当前总持仓</Button></DialogTrigger>
-    <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-xl">
+    <DialogContent className="max-h-[85vh] overflow-y-auto pc:max-w-xl">
       <DialogHeader>
         <DialogTitle>校准当前总持仓</DialogTitle>
         <DialogDescription>把某个平台上已确认的总份额和总成本记为基准。选择覆盖到哪一天，当日也包含在内。</DialogDescription>

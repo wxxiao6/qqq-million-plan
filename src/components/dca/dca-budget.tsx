@@ -61,7 +61,7 @@ export function DcaBudget({ budget, projected }: { budget: number | null; projec
         setOpen(next);
       }}>
         <DialogTrigger asChild><Button variant="outline" size="sm">{budget == null ? "设置月度预算" : "调整月度预算"}</Button></DialogTrigger>
-        <DialogContent className="sm:max-w-md" showCloseButton={!pending}>
+        <DialogContent className="pc:max-w-md" showCloseButton={!pending}>
           <form className="grid gap-4" onSubmit={save} aria-busy={pending}>
             <DialogHeader className="text-left"><DialogTitle>月度预算</DialogTitle>
               <DialogDescription>设置全部平台合计的月度投入目标，留空可取消预算。</DialogDescription>

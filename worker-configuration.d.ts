@@ -4,7 +4,6 @@
 interface __BaseEnv_Env {
 	DB: D1Database;
 	ASSETS: Fetcher;
-	QUOTA_SOURCE_HOSTS: "pdf.dfcfw.com,www.sse.com.cn,www.gffunds.com.cn,gfwx.gffunds.com.cn";
 	BIYING_LICENCE: string;
 	BING_API_DOMAIN: string;
 	CLOUDFLARE_RUNTIME: string;
@@ -21,7 +20,7 @@ type StringifyValues<EnvType extends Record<string, unknown>> = {
 	[Binding in keyof EnvType]: EnvType[Binding] extends string ? EnvType[Binding] : string;
 };
 declare namespace NodeJS {
-	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "QUOTA_SOURCE_HOSTS" | "BIYING_LICENCE" | "BING_API_DOMAIN" | "CLOUDFLARE_RUNTIME">> {}
+	interface ProcessEnv extends StringifyValues<Pick<Cloudflare.Env, "BIYING_LICENCE" | "BING_API_DOMAIN" | "CLOUDFLARE_RUNTIME">> {}
 }
 declare module "*.txt" {
 	const value: string;

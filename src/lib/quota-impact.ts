@@ -119,14 +119,17 @@ export type QuotaImpact = {
 };
 export type QuotaAssessment = { plan: QuotaInstallment; rule: DatedQuotaRule | null };
 
+export function hasValidQuotaPlatform(plan: QuotaInstallment) {
+  return plan.platformKey ? resolveDcaDestination(plan.channelKind, plan.account, plan.platformKey).ok
+    : isLegalDcaAccount(plan.channelKind, plan.account);
+}
+
 export function assessQuotaImpacts({ today, rules, installments }: QuotaImpactContext) {
   const assessments: QuotaAssessment[] = [];
   const pools = new Map<string, { rule: DatedQuotaRule; quotaDate: string; plans: QuotaInstallment[] }>();
   for (const plan of installments) {
     const cell = quotaImpactKey(plan.symbol, plan.channelKind);
-    const legalPlatform = plan.platformKey ? resolveDcaDestination(plan.channelKind, plan.account, plan.platformKey).ok
-      : isLegalDcaAccount(plan.channelKind, plan.account);
-    const rule = legalPlatform ? ruleOn(rules[cell] ?? [], plan.quotaDate, today) : null;
+    const rule = hasValidQuotaPlatform(plan) ? ruleOn(rules[cell] ?? [], plan.quotaDate, today) : null;
     assessments.push({ plan, rule });
     if (!rule || rule.limit == null || rule.currency !== "CNY") continue;
     const key = JSON.stringify([plan.quotaDate, rule.state, rule.pool ?? cell]);

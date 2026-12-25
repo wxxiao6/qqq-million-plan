@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "@/components/site-navigation";
+
 import { PersonalFundPicker } from "./personal-fund-picker";
 import type { PersonalFund } from "@/server/funds/personal";
 import { useRef, useState } from "react";
@@ -175,7 +177,7 @@ export function PositionForm({
           {initial ? <><Pencil aria-hidden="true" /> <span className="sr-only">编辑持仓</span></> : "新增持仓"}
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-h-[90dvh] gap-0 overflow-hidden p-0 sm:max-w-xl" onCloseAutoFocus={(event) => {
+      <DialogContent className="max-h-[90dvh] gap-0 overflow-hidden p-0 pc:max-w-xl" onCloseAutoFocus={(event) => {
         if (!revealHolding.current) return;
         const target = document.getElementById(`holding-${revealHolding.current}`);
         revealHolding.current = null;
@@ -187,11 +189,11 @@ export function PositionForm({
         }
       }}>
         <form onSubmit={onSubmit} className="flex max-h-[90dvh] min-h-0 flex-col" aria-busy={pending}>
-          <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left sm:px-6 sm:pr-12">
+          <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left pc:px-6 pc:pr-12">
             <DialogTitle>{initial ? "编辑持仓" : "新增持仓"}</DialogTitle>
             <DialogDescription>{dcaRows.length ? "录入定投记录之外的已确认持仓，填写两项数据即可。" : "从购买平台复制已确认持仓，填写两项数据即可。"}</DialogDescription>
           </DialogHeader>
-          <div className="min-h-0 overflow-y-auto px-5 py-5 sm:px-6">
+          <div className="min-h-0 overflow-y-auto px-5 py-5 pc:px-6">
           <fieldset disabled={pending} className="min-w-0 space-y-6">
           <section className="grid gap-3" aria-labelledby={`${formId}-fund-title`}>
             <EntrySectionTitle id={`${formId}-fund-title`} number="01" title="选择基金" />
@@ -222,7 +224,7 @@ export function PositionForm({
             {!isCalibrated && !duplicate && dcaRows.length ? <div role="status" className="rounded-xl border border-border bg-muted/40 px-3 py-3 text-sm leading-relaxed">
               <p className="font-medium">可补充定投以外的持仓</p>
               <p className="mt-1 text-xs text-muted-foreground">该平台已有 {dcaRows.length} 笔此基金的定投记录。本次请填写未记入系统的份额和对应成本，勿重复包含已记录的定投。若平台展示总持仓，请先扣除其中已记录的定投部分。</p>
-              <a href="/dca" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-copper underline underline-offset-4">核对定投记录<ArrowRight className="size-3" /></a>
+              <Link href="/dca" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-copper underline underline-offset-4">核对定投记录<ArrowRight className="size-3" /></Link>
             </div> : null}
           </section>
           <section className="grid gap-3" aria-labelledby={`${formId}-amounts-title`}>
@@ -234,12 +236,12 @@ export function PositionForm({
                 <SelectContent>{Object.entries(ENTRY_MODES).map(([key, mode]) => <SelectItem key={key} value={key}>{mode.label}{key === "price" ? "（推荐）" : ""}</SelectItem>)}</SelectContent>
               </Select>
             </div>
-            <div className="grid gap-3 min-[400px]:grid-cols-2">
+            <div className="grid gap-3 pc:grid-cols-2">
               {fields.map((key) => <div key={key} className="grid min-w-0 gap-2">
                 <Label htmlFor={`${key}-${initial?.id ?? "new"}`}>{AMOUNT_LABELS[key]}<span className="font-normal text-muted-foreground">{key === "shares" ? "（份）" : key === "unitCost" ? "（元/份）" : "（元）"}</span></Label>
                 <Input id={`${key}-${initial?.id ?? "new"}`} name={key} type="number" min={key === "shares" ? "0.0001" : "0"} step="any" inputMode="decimal" required
                   value={amounts[key]} onChange={(event) => { setDraft((current) => editHoldingDraft(current, key, event.target.value)); setError(null); }}
-                  aria-invalid={hasBothAmounts && !calculated.ok} aria-describedby={`${formId}-amounts-help`} placeholder={key === "shares" ? "例如 1000.00" : key === "cost" ? "例如 2000.00" : "例如 2.0000"} className="h-12 rounded-xl bg-background/50 font-mono text-lg md:text-lg" />
+                  aria-invalid={hasBothAmounts && !calculated.ok} aria-describedby={`${formId}-amounts-help`} placeholder={key === "shares" ? "例如 1000.00" : key === "cost" ? "例如 2000.00" : "例如 2.0000"} className="h-12 rounded-xl bg-background/50 font-mono text-lg" />
               </div>)}
             </div>
             <p id={`${formId}-amounts-help`} className="text-xs leading-relaxed text-muted-foreground">{entryMode === "total" ? "总成本为买入成本，不是当前市值。" : "持仓单价请填写平台显示的持仓成本价，不是最新净值。"}</p>
@@ -256,10 +258,10 @@ export function PositionForm({
           </div>
           </fieldset>
           </div>
-          <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 sm:px-6">
+          <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 pc:px-6">
             <FormError error={error} />
-            <DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 sm:flex">
-              <p className="hidden flex-1 text-xs text-muted-foreground sm:block">{isCalibrated ? "请更新持仓基准" : duplicate ? "请先处理已有记录" : selectedSymbol ? <>保存至 <span className="text-foreground">{platformName}</span></> : "先选基金，再填写持仓"}</p>
+            <DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 pc:flex">
+              <p className="hidden flex-1 text-xs text-muted-foreground pc:block">{isCalibrated ? "请更新持仓基准" : duplicate ? "请先处理已有记录" : selectedSymbol ? <>保存至 <span className="text-foreground">{platformName}</span></> : "先选基金，再填写持仓"}</p>
               <Button type="button" variant="outline" className="h-11 px-5" disabled={pending} onClick={() => setOpen(false)}>取消</Button>
               <Button type="submit" className="h-11 px-6" disabled={pending || lookupBusy || isCalibrated || Boolean(duplicate) || !selectedSymbol || !calculated.ok}>
                 {pending ? <><Loader2 className="size-4 animate-spin" />保存中…</> : lookupBusy ? "查询基金中…" : initial ? "保存修改" : "保存持仓"}
@@ -324,7 +326,7 @@ export function HoldingsDataDialog({ kind, defaultSymbol }: { kind: "positions" 
         {!isNav ? <Upload aria-hidden="true" /> : null}{title}
       </Button>
     </DialogTrigger>
-    <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
+    <DialogContent className="max-h-[90dvh] overflow-y-auto pc:max-w-xl">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{isNav ? "手动录入和 CSV 导入均使用基金公司公布的原始净值日。"
@@ -375,8 +377,8 @@ export function NavForm({ defaultSymbol = "016452", onSaved }: { defaultSymbol?:
   }
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-3" aria-busy={pending}>
-      {error ? <div className="sm:col-span-3"><FormError error={error} /></div> : null}
+    <form onSubmit={onSubmit} className="grid gap-3 pc:grid-cols-3" aria-busy={pending}>
+      {error ? <div className="pc:col-span-3"><FormError error={error} /></div> : null}
       <div className="grid gap-1.5">
         <Label htmlFor="nav-symbol">代码</Label>
         <Input id="nav-symbol" name="symbol" defaultValue={defaultSymbol} className="font-mono" pattern="[0-9]{6}" required disabled={pending} />
@@ -389,7 +391,7 @@ export function NavForm({ defaultSymbol = "016452", onSaved }: { defaultSymbol?:
         <Label htmlFor="nav-nav">单位净值</Label>
         <Input id="nav-nav" name="nav" type="number" min="0.00000001" step="any" className="font-mono" required disabled={pending} />
       </div>
-      <div className="flex justify-end sm:col-span-3">
+      <div className="flex justify-end pc:col-span-3">
         <Button type="submit" disabled={pending}>
           {pending ? "保存中…" : "保存净值"}
         </Button>
@@ -429,8 +431,8 @@ export function SnapshotForm() {
   const priorIso = `${prior.getFullYear()}-${String(prior.getMonth() + 1).padStart(2, "0")}-${String(prior.getDate()).padStart(2, "0")}`;
 
   return (
-    <form onSubmit={onSubmit} className="grid gap-3 sm:grid-cols-3">
-      {error ? <div className="sm:col-span-3"><FormError error={error} /></div> : null}
+    <form onSubmit={onSubmit} className="grid gap-3 pc:grid-cols-3">
+      {error ? <div className="pc:col-span-3"><FormError error={error} /></div> : null}
       <div className="grid gap-1.5">
         <Label htmlFor="snap-asof">快照日</Label>
         <Input id="snap-asof" name="asOf" type="date" defaultValue={priorIso} required />

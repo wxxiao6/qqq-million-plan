@@ -1,0 +1,29 @@
+.panel {
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 16px;
+  background: var(--card);
+  box-shadow: var(--panel-shadow);
+  scroll-margin-top: 20px;
+}
+.toolbar { display: flex; align-items: center; gap: 14px; padding: 16px 20px; }
+.all { font-size: 13px; font-weight: 500; padding: 5px 12px; border-radius: 20px; border: 1px solid var(--border); }
+.all:hover, .all[aria-pressed=true] { color: var(--primary); background: var(--secondary); border-color: transparent; }
+.panel table { width: 100%; table-layout: fixed; text-align: right; font-variant-numeric: tabular-nums; }
+.panel th, .panel td { padding: 10px 12px; overflow-wrap: anywhere; }
+.panel th:first-child { width: 32%; padding-left: 20px; text-align: left; }
+.panel th:nth-child(2) { width: 23%; }
+.panel th:nth-child(5) { width: 11%; }
+.panel th:last-child { width: 48px; }
+.panel tbody tr { position: relative; border-bottom: 1px solid var(--border); }
+.panel tbody td { font-size: 14px; font-weight: 500; }
+.panel tr[data-selected=true] { background: #edf9f6; box-shadow: inset 3px 0 var(--primary); }
+.choose { display: flex; gap: 10px; align-items: center; font-weight: 600; font-size: 14px; text-align: left; }
+.choose::after { content: ""; position: absolute; inset: 0; }
+.choose:focus-visible { outline: none; }
+.choose:focus-visible::after { outline: 2px solid var(--ring); outline-offset: -3px; }
+.icon { display: grid; flex: none; place-items: center; color: var(--tone); background: color-mix(in srgb, var(--tone) 10%, white); border-radius: 9px; width: 32px; height: 32px; }
+.weight { display: grid; align-items: center; grid-template-columns: 1fr 58px; gap: 6px; }
+.track { height: 7px; background: #eaf0f3; border-radius: 6px; overflow: hidden; }
+.track span { display: block; height: 100%; background: var(--tone); border-radius: inherit; }
+.panel footer { padding: 12px 20px; line-height: 1.6; }

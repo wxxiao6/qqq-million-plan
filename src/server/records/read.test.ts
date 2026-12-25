@@ -115,6 +115,32 @@ describe("investment record reads", () => {
     expect(investmentRecordsCsv(exported)).not.toContain("支付宝");
   });
 
+  it.each(["sqlite", "d1"])("matches fund terms before totals, pagination and export on %s", async runtime => {
+    addUsers();
+    const db = runtime === "d1" ? binding(ledger.db) : undefined;
+    ledger.db.exec(`INSERT INTO funds(code,name,manager,currency,venue,source_url,updated_at) VALUES
+      ('999981','南方纳斯达克100指数（QDII）A','南方基金','CNY','otc','fixture','2026-11-01'),
+      ('999982','南方纳指100指数C','南方基金','CNY','otc','fixture','2026-11-01'),
+      ('999983','另一只999981','其他基金','CNY','otc','fixture','2026-11-01')`);
+    const input = { account: "gf_direct", symbol: "999981", cash: 10 };
+    const ids = Array.from({ length: RECORDS_PAGE_SIZE + 1 }, () => addRecord(input));
+    addRecord({ ...input, owner: "member" });
+    addRecord({ ...input, account: "jd" });
+    addRecord({ ...input, symbol: "999982" });
+    addRecord({ ...input, symbol: "999983", account: "jd" });
+    const filters = parseRecordFilters({ fund: "南方　１００  a", account: "direct:南方基金", page: "2" });
+    const result = await readInvestmentRecords("owner", filters, db);
+    expect(result.totals).toMatchObject({ count: ids.length, pendingCents: ids.length * 1000 });
+    expect(result.rows.map(row => row.id)).toEqual([ids[0]]);
+    expect(result.directPlatforms.map(option => option.label)).toEqual(["南方基金"]);
+    const exported = await readInvestmentRecordsForExport("owner", filters, db);
+    expect(exported.map(row => row.id)).toEqual(ids.toReversed());
+    const exact = await readInvestmentRecordsForExport("owner", parseRecordFilters({ fund: "９９９９８１" }), db);
+    expect(exact).toHaveLength(ids.length + 1);
+    expect(exact.every(row => row.symbol === "999981")).toBe(true);
+    expect(await readInvestmentRecordsForExport("owner", parseRecordFilters({ fund: "南方 & 不存在" }), db)).toEqual([]);
+  });
+
   it("uses the same direct company for totals, pagination, export, and missing manager identities", async () => {
     addUsers();
     const addFund = ledger.db.prepare("INSERT INTO funds(code,name,manager,currency,venue,source_url,updated_at) VALUES (?, ?, ?, 'CNY', 'otc', 'fixture', '2026-11-01')");

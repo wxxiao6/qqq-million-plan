@@ -1,5 +1,5 @@
 import { dcaFilterHref } from "@/lib/dca-navigation";
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { QuotaRuleBasis } from "@/components/quota/quota-impact-details";
 import type { QuotaAssessment, QuotaImpact } from "@/lib/quota-impact";
@@ -49,6 +49,7 @@ export function OverviewRhythm({ today, dca, assessments, impacts }: {
   const row = (a: QuotaAssessment) => <PlanRow key={a.plan.id} assessment={a} impact={byPlan.get(a.plan.id)} today={today} />;
   const more = sorted.slice(3), moreUrgent = more.filter(urgent).length;
   return <section aria-labelledby="overview-rhythm" className="workspace-panel min-w-0">
+    {dca.planCount > 0 && <p className="mb-3 flex justify-between text-sm">今日已投金额 <OverviewMoney value={dca.todayRecorded} /></p>}
     {dca.planCount > 0 && <MonthProgress dca={dca} today={today} />}
     <header className="mb-3 flex items-center justify-between gap-2 border-t border-border pt-5">
       <h2 id="overview-rhythm" className="font-semibold">近期定投</h2>

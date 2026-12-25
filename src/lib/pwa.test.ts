@@ -25,7 +25,7 @@ function worker() {
 describe("PWA boundaries", () => {
   it("installs the whole site with real, correctly sized icons", () => {
     const config = manifest();
-    expect(config).toMatchObject({ id: "/", scope: "/", start_url: "/quota", display: "standalone" });
+    expect(config).toMatchObject({ id: "/", scope: "/", start_url: "/", display: "standalone" });
     for (const icon of config.icons ?? []) {
       expect(existsSync(`public${icon.src}`)).toBe(true);
       const png = readFileSync(`public${icon.src}`);

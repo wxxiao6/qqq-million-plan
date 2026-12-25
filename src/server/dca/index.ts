@@ -576,6 +576,7 @@ export function removeDcaPlan(id: number): DcaWriteResult {
     .prepare("SELECT id FROM dca_plans WHERE id = ? AND exposure = 'nasdaq'")
     .get(id) as { id: number } | undefined;
   if (!existing) return { ok: false, error: "找不到该定投计划" };
+  if (getDb().prepare("SELECT 1 FROM dca_quota_reviews WHERE plan_id=? LIMIT 1").get(id)) return { ok: false, error: "计划已有限额核对记录，请暂停计划以保留历史" };
   if (getDb().prepare("SELECT 1 FROM positions WHERE dca_plan_id = ? LIMIT 1").get(id)) {
     return { ok: false, error: "计划已有扣款记录，请暂停计划以保留账本关联" };
   }

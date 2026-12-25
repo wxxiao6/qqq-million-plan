@@ -14,6 +14,7 @@ const holdingsFilters = { fund: (value: string) => /^\d{6}$/.test(value), accoun
 const DESTINATIONS: Record<string, Destination> = {
   "/": { label: "总览" },
   "/market": { label: "行情" },
+  "/market/temperature": { label: "纳指温度计" },
   "/holdings": { label: "收益与持仓", filters: holdingsFilters },
   "/holdings/manage": { label: "收益与持仓", filters: holdingsFilters },
   "/dca": {

@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { ArrowUpRight, TriangleAlert } from "lucide-react";
 import { OverviewMoney } from "@/components/overview/overview-values";
 import { dcaFilterHref } from "@/lib/dca-navigation";

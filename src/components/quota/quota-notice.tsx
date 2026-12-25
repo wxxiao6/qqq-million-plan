@@ -1,7 +1,7 @@
 "use client";
 
 import { TriangleAlert } from "lucide-react";
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { OverviewMoney } from "@/components/overview/overview-values";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogTrigger, DialogClose, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -22,7 +22,7 @@ export function QuotaNoticeDialog({ notice }: { notice: QuotaNotice | null }) {
       <span>{conflicts.length ? `${conflicts.length} 组共享额度需核对` : failure === "failed" ? "额度采集失败" : failure ? "额度更新延迟" : "额度提醒"}
         {gaps.length > 0 && ` · ${gaps.length} 期缺少额度未记账`} →</span>
     </DialogTrigger>
-    <DialogContent className="flex max-h-[90dvh] flex-col gap-5 p-5 sm:p-6">
+    <DialogContent className="flex max-h-[90dvh] flex-col gap-5 p-5 pc:p-6">
       <DialogHeader className="shrink-0 text-left">
         <DialogTitle className="flex items-center gap-2 pr-6">
           <TriangleAlert className="size-5 text-limit" aria-hidden />额度提醒

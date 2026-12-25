@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { ChevronRight } from "lucide-react";
 import { Card } from "@/components/ui/card";
 import { cn } from "@/lib/utils";
@@ -18,7 +18,7 @@ export function PageHeader({
   return (
     <header className="page-header mb-7">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-        <h1 className="text-[2rem] font-semibold tracking-[-0.035em] text-foreground sm:text-[2.45rem]">{title}</h1>
+        <h1 className="text-[2rem] font-semibold tracking-[-0.035em] text-foreground pc:text-[2.45rem]">{title}</h1>
         {aside}
       </div>
       {lead ? <p className="mt-2 max-w-xl text-[15px] leading-relaxed text-muted-foreground">{lead}</p> : null}

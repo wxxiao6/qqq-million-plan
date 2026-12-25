@@ -67,8 +67,8 @@ describe("月度计划日期", () => {
     expect(plannedDcaDates(weekly, "2026-10", ["2026-10-12"])).toEqual(["2026-10-05", "2026-10-19", "2026-10-26"]);
     expect(plannedDcaDates({ ...weekly, status: "paused" }, "2026-10")).toEqual([]);
   });
-  it("每日计划仅按既有工作日规则推进并跨年", () => {
-    expect(plannedDcaDates(plan(1, "2026-12-31"), "2027-01").slice(0, 3)).toEqual(["2027-01-01", "2027-01-04", "2027-01-05"]);
+  it("跨年每日计划跳过元旦全天休市", () => {
+    expect(plannedDcaDates(plan(1, "2026-12-31"), "2027-01").slice(0, 3)).toEqual(["2027-01-04", "2027-01-05", "2027-01-06"]);
   });
 });
 

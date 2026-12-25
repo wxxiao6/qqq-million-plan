@@ -4,6 +4,7 @@ import { INVESTMENT_NAV, loginHref, resolveLoginDestination } from "./auth-navig
 describe("login navigation", () => {
   it("includes the market alongside overview and preserves the old holdings link", () => {
     expect(INVESTMENT_NAV.map(({ href }) => href)).toEqual(["/", "/market", "/holdings", "/dca", "/quota", "/records"]);
+    expect(loginHref("/market/temperature")).toBe("/login?next=%2Fmarket%2Ftemperature");
     expect(loginHref("/")).toBe("/login?next=%2F");
     for (const item of INVESTMENT_NAV) expect(resolveLoginDestination(item.href)).toEqual(item);
     expect(loginHref("/holdings/manage")).toBe("/login?next=%2Fholdings%2Fmanage");

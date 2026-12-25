@@ -5,21 +5,24 @@ import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import { dcaInstallments } from "@/lib/dca-schedule";
 import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
 
+import { bookingDecision, bookingQuotaQuery, quotaReviewInsert, type BookingQuota } from './booking-quota';
+
 export type D1Statement = { bind(...values: (string | number | null)[]): D1Statement };
 export type ReconcileD1 = { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<Array<{ results: unknown[] }>> };
 export type ReconcilePlan = StoredDcaSchedule & {
   id: number; symbol: string; account: string | null; platform_key?: string | null; user_id?: string | null; start_date: string; frequency: DcaFrequency;
   weekday: number | null; month_day: number | null; amount: number; fee_kind: DcaFeeKind | null;
   fee_value: number | null; cutoff_period: string; imported_through: string | null;
-  status: string; ended_at: string | null; invested_total: number; updated_at: string;
+  quota_json?: string | null; status: string; ended_at: string | null; invested_total: number; updated_at: string;
 };
 
 type QueryResult = { results: unknown[] };
 
-function reconciliationQueries(db: ReconcileD1, planId: number): D1Statement[] {
+function reconciliationQueries(db: ReconcileD1, planId: number, today: string): D1Statement[] {
   return [
     db.prepare(`SELECT id,symbol,account,platform_key,user_id,start_date,frequency,weekday,month_day,amount,fee_kind,fee_value,cutoff_period,imported_through,status,ended_at,invested_total,updated_at,schedule_revision,
-      ${dcaRevisionsSql("p")} AS revisions_json FROM dca_plans p WHERE id=? AND exposure='nasdaq'`).bind(planId),
+      (SELECT json_object('status',status,'daily_limit',daily_limit) FROM (${bookingQuotaQuery(true)})) AS quota_json,
+      ${dcaRevisionsSql("p")} AS revisions_json FROM dca_plans p WHERE id=? AND exposure='nasdaq'`).bind(today,today,today,planId),
     db.prepare("SELECT f.code FROM nasdaq_funds f JOIN dca_plans p ON p.symbol=f.code WHERE p.id=? AND f.currency='CNY'").bind(planId),
     db.prepare(`SELECT 1 FROM dca_plans other JOIN dca_plans current ON current.id=?
       WHERE other.id<>current.id AND other.exposure='nasdaq' AND other.symbol=current.symbol
@@ -29,10 +32,10 @@ function reconciliationQueries(db: ReconcileD1, planId: number): D1Statement[] {
 
 /** Reconcile one plan in a D1 transaction. A stale plan causes the batch to
  * abort rather than applying a calculation based on outdated plan terms. */
-export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number, today = beijingTodayISO(), transition?: "active" | "paused" | "ended", loaded?: QueryResult[]) {
+export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number, today = beijingTodayISO(), transition?: "active" | "paused" | "ended", loaded?: QueryResult[], onlyToday = false) {
   if (!Number.isInteger(planId) || planId <= 0 || !isISODate(today)) throw new Error("定投计划或日期不合法");
   const prepare = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).bind(...args);
-  const [plans, funds, duplicates] = loaded ?? await db.batch(reconciliationQueries(db, planId));
+  const [plans, funds, duplicates] = loaded ?? await db.batch(reconciliationQueries(db, planId, today));
   const original = plans.results[0] as ReconcilePlan | undefined;
   if (!original) { if (transition) throw new Error("找不到该定投计划"); return; }
   if (original.ended_at) { if (transition) throw new Error("计划已结束，无法更改状态"); return; }
@@ -44,15 +47,20 @@ export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number
   const plan = resume ? { ...original, imported_through: original.imported_through && original.imported_through > yesterday ? original.imported_through : yesterday } : original;
   if (reconcile && !plan.account) throw new Error(`${plan.symbol} 定投计划缺少购买账户`);
   const from = plan.imported_through ? shiftISO(plan.imported_through, 1) : plan.start_date;
-  const installments = dcaInstallments(readDcaSchedule(plan), from);
+  const installments = dcaInstallments(readDcaSchedule(plan), onlyToday && from < today ? today : from);
   const due: Array<{ date: string; amount: number; fee: number; cutoffPeriod: string }> = [];
+  const quota: BookingQuota | undefined = original.quota_json ? JSON.parse(original.quota_json) : undefined;
+  const reviews: D1Statement[] = [];
   let next = installments.next().value!;
   while (reconcile && next.date <= today) {
     const fee = calculateDcaFee(next.amount, next.feeKind, next.feeValue);
     if (!funds.results.length || !plan.account || !["alipay", "gf_direct", "cmb", "jd", "other"].includes(plan.account) ||
         !Number.isFinite(next.amount) || next.amount <= 0 || !Number.isFinite(fee) || fee < 0 || fee >= next.amount ||
         (next.cutoffPeriod !== "before_15" && next.cutoffPeriod !== "after_15")) throw new Error(`${plan.symbol} 定投计划数据不合法`);
-    due.push({ date: next.date, amount: next.amount, fee, cutoffPeriod: next.cutoffPeriod });
+    const decision = bookingDecision(next.date, today, next.amount, quota);
+    if (decision === 'wait') break;
+    if (decision === 'review') reviews.push(prepare(quotaReviewInsert(), planId, next.date, next.amount, quota!.daily_limit));
+    if (decision === 'book') due.push({ date: next.date, amount: next.amount, fee, cutoffPeriod: next.cutoffPeriod });
     if (due.length > 1000) throw new Error("待补记期数过多，请分批处理");
     next = installments.next().value!;
   }
@@ -74,6 +82,7 @@ export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number
       planId, plan.symbol, plan.platform_key ?? plan.account));
     statements.push(prepare("UPDATE dca_plans SET status='active',ended_at=NULL,imported_through=?,updated_at=? WHERE id=?", plan.imported_through, now, planId));
   }
+  statements.push(...reviews);
   for (const { date: executionOn, amount, fee, cutoffPeriod } of due) {
     const cost = roundDcaMoney(decimal(amount).minus(fee).toNumber());
     statements.push(prepare(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,
@@ -88,7 +97,7 @@ export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number
   }
   if (reconcile) {
     statements.push(prepare("UPDATE dca_plans SET imported_through=?, next_debit_date=? WHERE id=?",
-      plan.imported_through && plan.imported_through > today ? plan.imported_through : today, date, planId));
+      plan.imported_through && plan.imported_through > today ? plan.imported_through : date === today ? yesterday : today, date, planId));
     statements.push(autoEstimateStatement(db, plan.symbol, today, now));
   }
   if (transition && !resume) statements.push(prepare("UPDATE dca_plans SET status=?,ended_at=?,updated_at=? WHERE id=?",
@@ -109,16 +118,16 @@ export async function reconcileDueDcaPlanD1(db: ReconcileD1, planId: number, tod
 
 /** Read and apply all active plans using a bounded number of D1 calls. A
  * changed plan aborts the shared batch and is reported for a later retry. */
-export async function reconcileDueDcaPlansD1(db: ReconcileD1, today = beijingTodayISO()): Promise<string[]> {
+export async function reconcileDueDcaPlansD1(db: ReconcileD1, today = beijingTodayISO(), onlyToday = false): Promise<string[]> {
   const [active] = await db.batch([db.prepare("SELECT id,symbol FROM dca_plans WHERE exposure='nasdaq' AND status='active' AND ended_at IS NULL ORDER BY id").bind()]);
   const plans = active.results as Array<{ id: number; symbol: string }>;
   if (!plans.length) return [];
-  const loaded = await db.batch(plans.flatMap((plan) => reconciliationQueries(db, plan.id)));
+  const loaded = await db.batch(plans.flatMap((plan) => reconciliationQueries(db, plan.id, today)));
   const errors: string[] = [];
   const statements: D1Statement[] = [];
   for (let i = 0; i < plans.length; i++) {
     try {
-      const prepared = await prepareDcaReconciliationD1(db, plans[i].id, today, undefined, loaded.slice(i * 3, i * 3 + 3));
+      const prepared = await prepareDcaReconciliationD1(db, plans[i].id, today, undefined, loaded.slice(i * 3, i * 3 + 3), onlyToday);
       if (prepared) statements.push(...prepared.statements);
     } catch (error) {
       errors.push(`${plans[i].symbol}：${error instanceof Error ? error.message : "自动记账失败"}`);

@@ -1,7 +1,7 @@
 "use server";
 
 import { requireUser } from "@/server/auth/context";
-import { revalidatePath } from "next/cache";
+import { revalidatePages } from "@/server/revalidate-pages";
 import type { DcaExecutionInput, DcaInput } from "@/lib/dca";
 import { validateDcaCreation, type DcaCreationMode } from "@/lib/dca-creation";
 import { beijingTodayISO } from "@/lib/format";
@@ -22,13 +22,13 @@ import {
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 function touch() {
-  revalidatePath("/");
-  revalidatePath("/dca");
-  revalidatePath("/records");
-  revalidatePath("/holdings");
-  revalidatePath("/holdings/overview");
-  revalidatePath("/holdings/manage");
-  revalidatePath("/quota");
+  revalidatePages("/");
+  revalidatePages("/dca");
+  revalidatePages("/records");
+  revalidatePages("/holdings");
+  revalidatePages("/holdings/overview");
+  revalidatePages("/holdings/manage");
+  revalidatePages("/quota");
 }
 
 function toAction(result: DcaWriteResult): ActionResult {
@@ -88,4 +88,12 @@ export async function deleteDcaPlan(id: number): Promise<ActionResult> {
 export async function correctDcaExecutionAction(input: Parameters<typeof correctDcaExecution>[0]): Promise<ActionResult> {
   await requireUser();
   return toAction(process.env.CLOUDFLARE_RUNTIME === "1" ? await correctDcaExecutionD1(await cloudDatabase(), input) : correctDcaExecution(input));
+}
+
+export async function resolveQuotaReviewAction(input: import('./quota-review').ReviewInput): Promise<ActionResult> {
+  const user = await requireUser();
+  const { resolveQuotaReview } = await import('./quota-review');
+  const result = await resolveQuotaReview(await fundDatabase(), user.id, input);
+  if (result.ok) touch();
+  return result;
 }

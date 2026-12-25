@@ -1,7 +1,7 @@
 "use server";
 
 import { requireUser } from "@/server/auth/context";
-import { revalidatePath } from "next/cache";
+import { revalidatePages } from "@/server/revalidate-pages";
 import { GOLD_SYMBOL, isAssetType, type AssetType } from "@/lib/holdings";
 import type { Account } from "@/server/ledger";
 import { writeAutoNav } from "@/server/ledger";
@@ -15,8 +15,8 @@ export async function enableAssetType(type: string): Promise<ActionResult> {
   await requireUser();
   if (!isAssetType(type)) return { ok: false, error: "类型不合法" };
   enableAssetTypeSync(type as AssetType);
-  revalidatePath("/holdings");
-  revalidatePath("/holdings/overview");
+  revalidatePages("/holdings");
+  revalidatePages("/holdings/overview");
   return { ok: true };
 }
 
@@ -83,8 +83,8 @@ export async function saveNasdaqHolding(input: {
   });
   if (!saved.ok) return saved;
   enableAssetTypeSync("nasdaq");
-  revalidatePath("/holdings");
-  revalidatePath("/holdings/overview");
+  revalidatePages("/holdings");
+  revalidatePages("/holdings/overview");
   return { ok: true };
 }
 

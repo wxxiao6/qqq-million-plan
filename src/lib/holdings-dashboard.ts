@@ -1,9 +1,10 @@
+import { matchFundQuery } from "./fund-search";
 import { effectivePlatformKey } from "./named-platform";
 import { parseDirectPlatformKey, purchaseChannel, purchasePlatform, type PurchasePlatformRow } from "./purchase-platform";
 import { decimal, roundMoney, sumDecimal, sumMoney } from "./decimal";
 import type { PositionDetail } from "@/server/ledger";
-import { fundNavDisplayDate } from "./format";
-import { classifyHoldingFund, type HoldingFundCategory, type HoldingFundScope } from "./fund-category";
+import { advanceWeekdays } from "./format";
+import { classifyHoldingFund, HOLDING_FUND_SCOPES, type HoldingFundCategory, type HoldingFundScope } from "./fund-category";
 
 export function holdingFundCategory(position: Pick<PositionDetail, "symbol" | "exposure">, names: Record<string, string>, categories: Record<string, HoldingFundCategory> = {}): HoldingFundCategory {
   return categories[position.symbol] ?? classifyHoldingFund(names[position.symbol] ?? "", null, position.exposure === "nasdaq");
@@ -18,14 +19,17 @@ export function isQdiiFund(name: string, fundType: string | null, isNasdaq: bool
   return isNasdaq || /QDII/i.test(`${name} ${fundType ?? ""}`);
 }
 
+/** Display dates only: valuation always uses the original published NAV. */
+export function fundIncomeDate(navDate: string | null, isQdii: boolean): string | null {
+  return navDate && isQdii ? advanceWeekdays(navDate, 1) : navDate;
+}
+
 /** Apply the same fund and account filters to both the list and the overview. */
-export function filterHoldingPositions<T extends { symbol: string; account: string; platformKey?: string | null }>(positions: T[], names: Record<string, string>, query: string, account: string): T[] {
-  const normalized = query.trim().toLocaleLowerCase();
-  const exactCode = /^\d{6}$/.test(normalized);
-  return positions.filter((position) =>
-    (account === "all" || effectivePlatformKey(position.account, position.platformKey) === account) &&
-    (!normalized || (exactCode ? position.symbol === normalized :
-      `${position.symbol} ${names[position.symbol] ?? ""}`.toLocaleLowerCase().includes(normalized))),
+export function filterHoldingPositions<T extends { symbol: string; account: string; platformKey?: string | null }>(positions: T[], names: Record<string, string>, query: string, account: string, shareClasses: Record<string, string> = {}): T[] {
+  const matches = matchFundQuery(query);
+  return positions.filter(({ symbol, account: rawAccount, platformKey }) =>
+    (account === "all" || effectivePlatformKey(rawAccount, platformKey) === account) &&
+    matches({ symbol, name: names[symbol], shareClass: shareClasses[symbol] }),
   );
 }
 
@@ -194,7 +198,7 @@ export function groupNasdaqHoldings(positions: PositionDetail[], names: Record<s
       name: names[symbol] ?? symbol,
       category: holdingFundCategory(rows[0], names, categories),
       isQdii,
-      incomeDate: navAsOf ? fundNavDisplayDate(navAsOf) : null,
+      incomeDate: fundIncomeDate(navAsOf, isQdii),
       positions: rows.sort((a, b) => Number(a.status === "pending") - Number(b.status === "pending") || a.id - b.id),
       settledCount: settled.length,
       pendingCount: pending.length,
@@ -215,6 +219,11 @@ export function summarizeNasdaqHoldings(groups: HoldingGroup[]) {
   const settledCount = groups.reduce((sum, group) => sum + group.settledCount, 0);
   const pendingCount = groups.reduce((sum, group) => sum + group.pendingCount, 0);
   const valued = groups.filter((group) => group.marketValue != null);
+  const fundsByNavDate = new Map<string, number>();
+  for (const { navAsOf } of valued) {
+    if (navAsOf) fundsByNavDate.set(navAsOf, (fundsByNavDate.get(navAsOf) ?? 0) + 1);
+  }
+  const navDates = [...fundsByNavDate.entries()].sort(([a], [b]) => a.localeCompare(b));
   const todayValued = groups.filter((group) => group.today != null);
   const incomeDate = todayValued.map((group) => group.incomeDate).filter((date): date is string => Boolean(date)).sort().at(-1) ?? null;
   const incomeGroups = todayValued.filter((group) => group.incomeDate === incomeDate);
@@ -239,6 +248,22 @@ export function summarizeNasdaqHoldings(groups: HoldingGroup[]) {
     estimatedCount: groups.reduce((sum, group) => sum + group.estimatedCount, 0),
     confirmedCount: groups.reduce((sum, group) => sum + group.confirmedCount, 0),
     recordedCount: groups.reduce((sum, group) => sum + group.recordedCount, 0),
-    navAsOf: valued.map((group) => group.navAsOf).filter((date): date is string => Boolean(date)).sort().at(0) ?? null,
+    navAsOf: navDates[0]?.[0] ?? null,
+    navDates,
   };
+}
+
+/** Search and platform narrow the comparison base. Selecting a category only narrows the detail view. */
+export function compareHoldingCategories(groups: HoldingGroup[]) {
+  const total = summarizeNasdaqHoldings(groups);
+  const categories = HOLDING_FUND_SCOPES.flatMap(({ value, label }) => {
+    if (value === "all") return [];
+    const members = groups.filter(group => group.category === value);
+    if (!members.length) return [];
+    const summary = summarizeNasdaqHoldings(members);
+    const share = summary.marketValue != null && total.marketValue != null && total.marketValue > 0
+      ? decimal(summary.marketValue).div(total.marketValue).toNumber() : null;
+    return [{ key: value, label, share, summary, heldFunds: members.filter(group => group.settledCount > 0).length }];
+  });
+  return { categories, total };
 }

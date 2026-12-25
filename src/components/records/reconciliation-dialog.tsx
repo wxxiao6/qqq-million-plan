@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { FileUp, Trash2 } from "lucide-react";
@@ -149,7 +149,7 @@ export function ReconciliationDialog() {
     if (!next) { setFiles([]); setPaste(""); setBatch(null); clearPreview(); }
   }}>
     <DialogTrigger asChild><Button variant="outline" size="sm"><FileUp aria-hidden="true" />批量核对</Button></DialogTrigger>
-    <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-5xl">
+    <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 pc:max-w-5xl">
       <DialogHeader className="shrink-0 border-b border-border px-6 py-5 pr-12 text-left">
         <DialogTitle>跨平台流水核对</DialogTitle>
         <DialogDescription>选择 CSV 并核对列映射。预览会列出匹配与差异，确认后才更新唯一匹配的申购。</DialogDescription>
@@ -185,8 +185,8 @@ export function ReconciliationDialog() {
                 setFiles((current) => current.filter((item) => item.id !== file.id));
               }}><Trash2 aria-hidden="true" /></Button>
             </div>
-            <div className="grid gap-3 sm:grid-cols-3 lg:grid-cols-4">
-              <div className="sm:col-span-2">
+            <div className="grid gap-3 pc:grid-cols-4">
+              <div className="pc:col-span-2">
                 <PurchasePlatformField label="文件购买平台" includeDirect emptyLabel="使用文件中的平台列"
                   value={file.account} onChange={(account) => updateFile(file.id, { account })} disabled={busy} />
               </div>
@@ -234,7 +234,7 @@ function ReconciliationPreview({ preview }: { preview: Preview }) {
       唯一匹配 {counts.matched} · 重复 {counts.duplicate} · 冲突 {counts.conflict} · 未匹配 {counts.unmatched} · 无效 {counts.invalid}
     </p>
     <div className="max-h-80 overflow-auto rounded-lg border border-border">
-      <table className="w-full min-w-[760px] text-left text-xs">
+      <table className="stacked-list reconciliation-list w-full pc:min-w-[760px] text-left text-xs">
         <thead className="sticky top-0 bg-muted">
           <tr>{["文件 / 行", "购买平台与基金", "申购日 / T 日", "实际扣款 / 费用 / 份额", "结果"].map((label) =>
             <th scope="col" key={label} className="px-3 py-2">{label}</th>,
@@ -242,14 +242,14 @@ function ReconciliationPreview({ preview }: { preview: Preview }) {
         </thead>
         <tbody className="divide-y divide-border">
           {preview.rows.map((row, index) => <tr key={index} className="align-top">
-            <td className="px-3 py-2">第 {row.file} 份 / {row.line}</td>
-            <td className="px-3 py-2">{row.input ? `${row.input.platformKey ? platformNames[row.input.platformKey] ?? "未识别购买平台" : ACCOUNT_LABELS[row.input.account]} · ${row.input.symbol}` : "—"}</td>
-            <td className="px-3 py-2">{row.input ? <>{row.input.executionOn}<br />T 日 {row.input.tDate}</> : "—"}</td>
-            <td className="px-3 py-2">{row.input ? <>
+            <td data-label="文件 / 行" className="px-3 py-2">第 {row.file} 份 / {row.line}</td>
+            <td data-label="购买平台与基金" className="px-3 py-2">{row.input ? `${row.input.platformKey ? platformNames[row.input.platformKey] ?? "未识别购买平台" : ACCOUNT_LABELS[row.input.account]} · ${row.input.symbol}` : "—"}</td>
+            <td data-label="申购日 / T 日" className="px-3 py-2">{row.input ? <>{row.input.executionOn}<br />T 日 {row.input.tDate}</> : "—"}</td>
+            <td data-label="实际扣款 / 费用 / 份额" className="px-3 py-2">{row.input ? <>
               {formatMoney(row.input.cashCents / 100)} / {formatMoney(row.input.feeCents / 100)} / {row.input.shares} 份
               {row.priorCashCents != null && <p className="mt-1 text-muted-foreground">本地原记录 {formatMoney(row.priorCashCents / 100)}</p>}
             </> : "—"}</td>
-            <td className="px-3 py-2"><p className="font-medium">{OUTCOME_LABELS[row.outcome]}</p><p className="mt-1 text-muted-foreground">{row.message}</p></td>
+            <td data-label="结果" className="px-3 py-2"><p className="font-medium">{OUTCOME_LABELS[row.outcome]}</p><p className="mt-1 text-muted-foreground">{row.message}</p></td>
           </tr>)}
         </tbody>
       </table>

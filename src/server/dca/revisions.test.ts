@@ -53,7 +53,7 @@ describe("定投调整按期次的北京日期生效", () => {
       expect(plannedDcaEntries([plan], [], "2026-11").slice(0, 3).map(({ date, amount }) => [date, amount])).toEqual([
         ["2026-11-10", 100], ["2026-11-11", 10], ["2026-11-12", 10],
       ]);
-      expect(summarizeDcaPlans([plan], [], {}, "2026-11-10").perPlan.get(id)).toMatchObject({ todayPlanned: 100, monthPlanned: 240 });
+      expect(summarizeDcaPlans([plan], [], {}, "2026-11-10").perPlan.get(id)).toMatchObject({ todayPlanned: 100, monthPlanned: 230 });
 
       vi.setSystemTime(new Date("2026-11-12T04:00:00Z"));
       for (let attempt = 0; attempt < 2; attempt++) {

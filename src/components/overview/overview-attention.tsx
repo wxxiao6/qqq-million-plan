@@ -1,4 +1,6 @@
-import Link from "next/link";
+import { QuotaReviewDialog } from "@/components/dca/quota-reviews";
+import type { QuotaReview } from "@/server/dca/quota-review";
+import Link from "@/components/site-navigation";
 import { ArrowUpRight, ChevronDown, Clock3 } from "lucide-react";
 import { parseRecordFilters, recordsHref } from "@/lib/record-filters";
 import type { InvestmentOverview } from "@/server/overview/model";
@@ -6,8 +8,16 @@ import { OverviewMoney } from "./overview-values";
 
 const pendingHref = recordsHref(parseRecordFilters({ status: "pending" }));
 
-export function OverviewAttention({ portfolio, pendingChannels }: Pick<InvestmentOverview, "portfolio" | "pendingChannels">) {
-  if (!portfolio.pendingCount) return <p className="text-sm text-muted-foreground">暂无待确认申购</p>;
+export function OverviewAttention({ portfolio, pendingChannels = [], reviews = [] }: Pick<InvestmentOverview, "portfolio"> & {
+  pendingChannels?: InvestmentOverview["pendingChannels"]; reviews?: QuotaReview[];
+}) {
+  return <>
+    {reviews.length > 0 && <QuotaReviewDialog title="今日注意事项" rows={reviews} />}
+    {portfolio.pendingCount > 0 && <PendingSummary portfolio={portfolio} pendingChannels={pendingChannels} />}
+  </>;
+}
+
+function PendingSummary({ portfolio, pendingChannels }: Pick<InvestmentOverview, "portfolio" | "pendingChannels">) {
   return <details className="group border-0 text-sm">
     <summary className="flex list-none items-center justify-between gap-2 py-1">
       <span className="inline-flex items-center gap-2"><Clock3 className="size-4 text-primary" aria-hidden />待确认申购 · {portfolio.pendingCount} 笔</span>

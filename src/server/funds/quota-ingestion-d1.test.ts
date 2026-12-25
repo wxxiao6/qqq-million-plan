@@ -7,7 +7,6 @@ import type { QuotaD1 } from "./quota-ingestion-d1";
 
 const tmp = mkdtempSync(path.join(os.tmpdir(), "quota-d1-"));
 vi.stubEnv("P0_TEST_DB", path.join(tmp, "ledger.sqlite"));
-vi.stubEnv("QUOTA_SOURCE_HOSTS", "fund.eastmoney.com");
 let ingestQuotaPayloadD1: typeof import("./quota-ingestion-d1").ingestQuotaPayloadD1;
 beforeAll(async () => { ({ ingestQuotaPayloadD1 } = await import("./quota-ingestion-d1")); });
 
@@ -42,6 +41,17 @@ const payload = {
 };
 
 describe("D1 quota ingestion", () => {
+  it("accepts manager evidence outside the former host list", async () => {
+    const { getDb } = await import("../db");
+    const db = getDb();
+    const sourceUrl = "https://st.gtfund.com/report/2026/12/notice.pdf";
+    expect(await ingestQuotaPayloadD1(binding(db), {
+      ...payload, items: [{ ...payload.items[0], sourceUrl }],
+    }, "d1-manager-source")).toMatchObject({ accepted: 1, rejected: 0 });
+    expect(db.prepare("SELECT source_url FROM quota_observations WHERE idempotency_key=?").get("d1-manager-source"))
+      .toEqual({ source_url: sourceUrl });
+  });
+
   it("writes history and current values, then handles retries and conflicts", async () => {
     const { getDb } = await import("../db");
     const db = getDb();

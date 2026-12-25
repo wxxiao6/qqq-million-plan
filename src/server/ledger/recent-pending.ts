@@ -8,6 +8,8 @@ import type { Account, CutoffPeriod } from './index';
 import { dcaInstallments } from '@/lib/dca-schedule';
 import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from '../dca/revision-storage';
 
+import { bookingDecision, bookingQuotaQuery, quotaReviewInsert, type BookingQuota } from './booking-quota';
+import { quotaBookingStart } from '@/lib/us-stock-session';
 type Nav = { asOf: string; nav: number };
 
 export function saveRecentNavHistory(symbol: string, history: Nav[]) {
@@ -42,7 +44,7 @@ export function importPastPlanPending(planId: number, today = beijingTodayISO())
   }
   while (date < today) {
     const exists = db.prepare('SELECT id FROM positions WHERE dca_plan_id=? AND execution_on=?').get(planId, date);
-    if (!exists) {
+    if (!exists && date < quotaBookingStart) {
       const result = createPendingSubscription({ symbol: plan.symbol, account: plan.account,
         dcaPlanId: planId, executionOn: date, cutoffPeriod: plan.cutoff_period,
         cashDebited: plan.amount, feeAmount: calculateDcaFee(plan.amount, plan.fee_kind, plan.fee_value),
@@ -96,7 +98,7 @@ export function reconcileDueDcaPlan(planId: number, today = beijingTodayISO()): 
   db.transaction(() => {
     const plan = db.prepare(`SELECT p.*, ${dcaRevisionsSql('p')} AS revisions_json
       FROM dca_plans p WHERE id=? AND exposure='nasdaq'`).get(planId) as (StoredDcaSchedule & {
-        symbol: string; account: Account | null;
+        symbol: string; share_class: string; channel_kind: string; account: Account | null;
         imported_through: string | null; status: string; ended_at: string | null;
       }) | undefined;
     if (!plan || plan.status !== 'active' || plan.ended_at) return;
@@ -106,10 +108,14 @@ export function reconcileDueDcaPlan(planId: number, today = beijingTodayISO()): 
     const from = plan.imported_through ? shiftISO(plan.imported_through, 1) : plan.start_date;
     const installments = dcaInstallments(readDcaSchedule(plan), from);
     let next = installments.next().value!;
+    const quota = db.prepare(bookingQuotaQuery()).get(plan.symbol,plan.share_class,plan.channel_kind,today,today,today) as BookingQuota | undefined;
     let periods = 0;
     while (next.date <= today) {
       if (++periods > 1000) throw new Error("待补记期数过多，请分批处理");
-      if (!dates.has(next.date)) {
+      const decision = bookingDecision(next.date,today,next.amount,quota);
+      if (decision === 'wait') break;
+      if (decision === 'review') db.prepare(quotaReviewInsert()).run(planId,next.date,next.amount,quota!.daily_limit);
+      if (decision === 'book' && !dates.has(next.date)) {
         const result = createPendingSubscription({ symbol: plan.symbol, account: plan.account,
           dcaPlanId: planId, executionOn: next.date, cutoffPeriod: next.cutoffPeriod ?? 'before_15',
           cashDebited: next.amount, feeAmount: calculateDcaFee(next.amount, next.feeKind, next.feeValue),
@@ -120,7 +126,7 @@ export function reconcileDueDcaPlan(planId: number, today = beijingTodayISO()): 
       next = installments.next().value!;
     }
     db.prepare('UPDATE dca_plans SET imported_through=?, next_debit_date=? WHERE id=?')
-      .run(plan.imported_through && plan.imported_through > today ? plan.imported_through : today, next.date, planId);
+      .run(plan.imported_through && plan.imported_through > today ? plan.imported_through : next.date === today ? shiftISO(today,-1) : today, next.date, planId);
     updateAutoPendingEstimates(plan.symbol, today);
   }).immediate();
 }
