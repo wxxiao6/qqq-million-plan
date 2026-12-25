@@ -14,6 +14,7 @@ type EvidenceDialogProps = {
   sourceUrl: string | null;
   children?: ReactNode;
   sellers?: Array<{ name: string }>;
+  sellerCount?: number;
   sourceUrls?: string[];
   quota?: { effectiveOn?: string | null; checkedAt?: string | null; scope: string };
 };
@@ -23,7 +24,7 @@ function NoticePages({ url }: { url: string }) {
     className="min-h-0 w-full flex-1 rounded-md border border-border bg-white" />;
 }
 
-export function EvidenceDialog({ kind, fundName, code, sourceUrl, sourceUrls: salesSourceUrls, sellers = [], quota, children }: EvidenceDialogProps) {
+export function EvidenceDialog({ kind, fundName, code, sourceUrl, sourceUrls: salesSourceUrls, sellers = [], sellerCount, quota, children }: EvidenceDialogProps) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
   const previewUrl = kind === "notice" && sourceUrl ? noticePreviewUrl(sourceUrl) : null;
@@ -31,6 +32,7 @@ export function EvidenceDialog({ kind, fundName, code, sourceUrl, sourceUrls: sa
   const sourceUrls = kind === "sales"
     ? salesSourceUrls ?? (sourceUrl ? [sourceUrl] : [])
     : [];
+  const totalSellers = sellerCount ?? sellers.length;
 
   return <Dialog open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); setCopied(false); }}>
     <DialogTrigger asChild>
@@ -50,12 +52,15 @@ export function EvidenceDialog({ kind, fundName, code, sourceUrl, sourceUrls: sa
       </dl> : null}
       {children ? <div className="max-h-[30vh] overflow-y-auto">{children}</div> : null}
       {kind === "sales" ? <div className="min-h-0 flex-1 space-y-3 overflow-y-auto text-sm">
-        <p>已核验代销机构：{sellers.length} 家</p>
-        <ul className="grid gap-2 pc:grid-cols-2">
-          {sellers.map((seller) => <li key={seller.name} className="rounded-md border border-border px-3 py-2">
-            {seller.name.includes("蚂蚁") ? `蚂蚁财富 · ${seller.name}` : seller.name}
-          </li>)}
-        </ul>
+        <p>已核验代销机构：{totalSellers} 家</p>
+        {sellers.length ? <>
+          {sellers.length < totalSellers ? <p className="text-xs text-muted-foreground">名单较多，仅展示前 {sellers.length} 家；完整名单请打开核验来源。</p> : null}
+          <ul className="grid gap-2 pc:grid-cols-2">
+            {sellers.map((seller) => <li key={seller.name} className="rounded-md border border-border px-3 py-2">
+              {seller.name.includes("蚂蚁") ? `蚂蚁财富 · ${seller.name}` : seller.name}
+            </li>)}
+          </ul>
+        </> : <p className="text-xs text-muted-foreground">完整名单请打开核验来源。</p>}
       </div> : previewUrl && open ? <NoticePages url={previewUrl} /> : null}
       {kind === "sales" ? <div className="flex items-start gap-3 border-t border-border pt-3 text-xs text-muted-foreground">
         <div className="min-w-0 flex-1 break-all">核验来源：
