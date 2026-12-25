@@ -2,6 +2,7 @@ import { load } from "cheerio";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import type { DcaPlanView } from "@/lib/dca";
+import type { ReviewRow } from "@/lib/plan-review";
 import type { DcaFeeDetail } from "@/server/dca";
 
 const state = vi.hoisted(() => ({ showAmounts: true }));
@@ -13,6 +14,7 @@ vi.mock("@/components/holdings/dca-forms", () => ({
 vi.mock("@/components/holdings/pending-forms", () => ({ ResolvePendingForm: () => null }));
 vi.mock("@/components/records/correct-record", () => ({ CorrectRecord: () => null }));
 
+import { SiteContext } from "@/components/site-navigation";
 import { DcaDashboard } from "./dca-dashboard";
 
 const plans: DcaPlanView[] = [1, 2, 3].map((id) => ({
@@ -33,24 +35,45 @@ const records = [
   record(1, "failed", 300, "2026-12-09"), record(1, "cancelled", 400, "2026-12-09"),
   record(1, "settled", 500, "2026-11-30"), record(2, "settled", 250.5, "2026-12-08", true),
 ];
-function render(scope: "all" | "today" = "all", today = "2026-12-09", ledger = records) {
+function render(scope: "all" | "today" = "all", today = "2026-12-09", ledger = records, status: "all" | "active" = "all") {
   return load(renderToStaticMarkup(<DcaDashboard plans={plans} records={ledger} candidates={[]} emptyUniverse={false}
     managers={{}} syncErrors={[]} today={today}
-    filters={{ status: "all", channel: "all", detail: "all", scope, query: "" }} />));
+    filters={{ status, channel: "all", detail: "all", scope, query: "" }} />));
 }
 afterEach(() => { state.showAmounts = true; });
 
-it("桌面列表只保留状态、额度、基金搜索和渠道，日期安排仍可在日历查看", () => {
+it("定投列表移除状态和额度筛选，日期安排仍可在日历查看", () => {
   const $ = render();
   const list = $("#dca-plans");
   expect(list.find('[aria-label="按计划日期筛选"], a[href*="scope="]')).toHaveLength(0);
   expect(list.text()).not.toMatch(/全部日期|今日待记账|未来七天/);
-  expect(list.find('[aria-label="计划状态筛选"] a')).toHaveLength(4);
-  expect(list.find('[aria-label="按计划额度筛选"] button')).toHaveLength(4);
+  expect(list.find('[aria-label="计划状态筛选"]')).toHaveLength(0);
+  expect(list.find('[aria-label="按计划额度筛选"]')).toHaveLength(0);
   expect(list.find('input[type="search"]')).toHaveLength(1);
   expect(list.find('[role="combobox"][aria-label="渠道"]')).toHaveLength(1);
   expect($('[aria-label="定投总览"]').text()).toContain("计划日历");
   expect($('a[href*="scope=today"]')).toHaveLength(0);
+});
+
+it("进行中是默认列表范围", () => {
+  const $ = render("all", "2026-12-09", records, "active");
+  expect($("#dca-plans tbody tr")).toHaveLength(2);
+  expect($("#dca-plans").text()).not.toContain("测试计划3");
+});
+
+it("额度需要关注时给对应计划行加状态色块", () => {
+  const review = {
+    plan: {
+      id: 1, symbol: "000834", name: "测试计划1", channelKind: "agency", account: "jd",
+      platform: { channel: "agency", detail: "jd", key: "jd", label: "京东" },
+      date: "2026-12-10", quotaDate: "2026-12-09", amount: 5,
+    },
+    state: "attention", reason: "额度变化", warning: undefined, basis: undefined, referenceOnly: false,
+  } as unknown as ReviewRow;
+  const $ = load(renderToStaticMarkup(<DcaDashboard reviews={[review]} plans={plans} records={records} candidates={[]} emptyUniverse={false}
+    managers={{}} syncErrors={[]} today="2026-12-09"
+    filters={{ status: "active", channel: "all", detail: "all", scope: "all", query: "" }} />));
+  expect($('#dca-plans tbody tr[data-quota-state="attention"]')).toHaveLength(1);
 });
 
 it("仅有待记账时显示金额卡入口，进入后只列未记账计划并可返回全部", () => {
@@ -104,4 +127,23 @@ it("按下期实际生效的金额和频率展示，已记账与调整前的原�
   expect(cells.eq(1).text()).toBe("¥5.00每日");
   expect(cells.eq(3).text()).toBe("¥810.00含待确认 ¥10.00");
   expect(cells.eq(4).text()).toBe("2026-12-15");
+});
+
+it("keeps plan filters, dates and private amounts on mobile cards", () => {
+  state.showAmounts = false;
+  const $ = load(renderToStaticMarkup(<SiteContext value="mobile">
+    <DcaDashboard plans={plans} records={records} candidates={[]} emptyUniverse={false}
+      managers={{}} syncErrors={[]} today="2026-12-09"
+      filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />
+  </SiteContext>));
+  expect($(".dark-metric").text()).toContain("当日定投金额");
+  expect($(".filter-panel [role=search]")).toHaveLength(1);
+  expect($('.filter-panel a[href^="/m/dca?scope=today"]')).toHaveLength(1);
+  expect($('.filter-panel a[href^="/m/dca?scope=week"]')).toHaveLength(1);
+  expect($('.plan-list [data-label="下次安排"]').first().text()).toContain("2026-12-10");
+  expect($(".plan-item")).toHaveLength(3);
+  expect($(".plan-item details").first().text()).toContain("含待确认");
+  expect($(".plan-item details .plan-actions")).toHaveLength(3);
+  expect($(".plan-list table")).toHaveLength(0);
+  expect($(".plan-list").text()).not.toMatch(/250\.74|99\.99|250\.50/);
 });

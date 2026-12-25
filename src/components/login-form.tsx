@@ -1,5 +1,7 @@
 "use client";
 
+import { useSiteHref } from "@/components/site-navigation";
+
 import { FormEvent, useState } from "react";
 import { useRouter } from "next/navigation";
 import { ArrowRight, LoaderCircle, Eye, EyeOff } from "lucide-react";
@@ -7,6 +9,7 @@ import { resolveLoginDestination } from "@/lib/auth-navigation";
 
 export function LoginForm({ destination }: { destination: ReturnType<typeof resolveLoginDestination> }) {
   const router = useRouter();
+  const resolveHref = useSiteHref();
   const [setup, setSetup] = useState(false);
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -23,7 +26,7 @@ export function LoginForm({ destination }: { destination: ReturnType<typeof reso
       });
       const result = await response.json() as { error?: string };
       if (!response.ok) { setMessage(result.error ?? "操作失败"); return; }
-      router.replace(destination.href); router.refresh();
+      router.replace(resolveHref(destination.href)); router.refresh();
     } catch { setMessage("网络错误，请稍后重试"); }
     finally { setBusy(false); }
   }

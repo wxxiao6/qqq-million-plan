@@ -21,10 +21,8 @@ export function uploadPlan(body, previous, env = process.env) {
   if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.pathname !== "/api/ingestion/quota" || endpoint.search || endpoint.hash) {
     throw new Error("QUOTA_INGEST_URL must be an HTTPS /api/ingestion/quota endpoint");
   }
-  const hosts = (env.QUOTA_SOURCE_HOSTS ?? defaults.sourceHosts.join(",")).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   for (const item of payload.items) {
-    const source = new URL(item.sourceUrl);
-    if (source.protocol !== "https:" || source.username || source.password || !hosts.includes(source.hostname)) throw new Error(`Source outside HTTPS allowlist: ${item.sourceUrl}`);
+    if (typeof item.sourceUrl !== "string" || !item.sourceUrl.trim()) throw new Error("sourceUrl must be non-empty text");
   }
   const payloadSha256 = createHash("sha256").update(body).digest("hex");
   // An existing frozen receipt owns its key. Never silently change the body on retry.
@@ -81,7 +79,7 @@ export async function syncCollectionState(dir, { env = process.env, transport = 
   const token = await quotaToken(env);
   for (const action of state.status === "collecting" ? ["start"] : ["start", "finish"]) {
     const filename = path.join(dir, `.collection-${action}.json`);
-    await writeFile(filename, JSON.stringify({ action, runId: state.runId, startedAt: state.startedAt, status: state.status, collectedCount: state.collectedCount }), { mode: 0o600 });
+    await writeFile(filename, JSON.stringify({ action, runId: state.runId, startedAt: state.startedAt, status: state.status, collectedCount: state.collectedCount, marketSession: action === "finish" ? state.marketSession : undefined }), { mode: 0o600 });
     const receipt = await transport({ endpoint: endpoint.href, idempotencyKey: `${state.runId}:${action}` }, filename, token);
     if (receipt.httpStatus < 200 || receipt.httpStatus >= 300 || receipt.response?.ok !== true) throw new Error(`Collection status not accepted: HTTP ${receipt.httpStatus}`);
   }

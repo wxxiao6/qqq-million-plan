@@ -1,10 +1,9 @@
 import { purchaseAccountFilter, type PurchaseAccountFilter } from "./purchase-platform";
 
-export const RECORD_STATES = ["pending", "estimated", "settled", "failed", "cancelled"] as const;
+export const RECORD_STATES = ["pending", "settled", "failed", "cancelled"] as const;
 export type RecordState = typeof RECORD_STATES[number];
 export const RECORD_STATE_LABELS: Record<RecordState, string> = {
   pending: "待确认",
-  estimated: "系统估算",
   settled: "已确认",
   failed: "申购失败",
   cancelled: "已撤单",
@@ -24,7 +23,7 @@ export type RecordSearch = Record<string, string | string[] | undefined>;
 export const recordQueryRules = {
   account: (value: string) => purchaseAccountFilter(value) != null,
   month: (value: string) => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value),
-  fund: (value: string) => /^[\p{L}\p{N} ()（）.·—-]{1,60}$/u.test(value) && value.trim().length > 0,
+  fund: (value: string) => value.length <= 100 && !/[\r\n]/.test(value) && value.trim().length > 0,
   status: (value: string) => RECORD_STATES.includes(value as RecordState),
   batch: (value: string) => /^[0-9a-f]{64}$/.test(value),
   page: (value: string) => /^[1-9]\d{0,4}$/.test(value),

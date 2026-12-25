@@ -1,0 +1,40 @@
+.panel.panel {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  padding: 17px 0;
+}
+.metric {
+  padding-inline: clamp(18px, 1.8vw, 32px);
+}
+.metric + .metric {
+  border-left: 1px solid var(--border);
+}
+.metric h3,
+.value {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 2px 12px;
+}
+.metric h3 {
+  font-size: 14px;
+  font-weight: 550;
+}
+.metric span,
+.metric p {
+  color: var(--muted-foreground);
+  font-size: 12px;
+  font-weight: 400;
+}
+.value {
+  margin: 5px 0 4px;
+}
+.value strong {
+  font-size: clamp(24px, 2vw, 32px);
+  line-height: 1.25;
+  font-weight: 600;
+  letter-spacing: -0.035em;
+}
+.value span {
+  font-size: 13px;
+}

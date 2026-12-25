@@ -51,6 +51,15 @@ export function IndexCandles({ bars: history }: { bars: IndexBar[] }) {
   const latestY = y(latest.close);
   const quoteColor = latest.close >= bars[bars.length - 2].close ? "var(--gain)" : "var(--loss)";
 
+  function selectBar(event: React.PointerEvent<SVGSVGElement>) {
+    const svg = event.currentTarget.getBoundingClientRect();
+    const px = (event.clientX - svg.left) * width / svg.width;
+    const py = (event.clientY - svg.top) * height / svg.height;
+    if (px > right || py > bottom) { setSelectedDate(null); return; }
+    const index = Math.max(0, Math.min(bars.length - 1, Math.floor((px - 12) / spacing)));
+    setSelectedDate(bars[index].date);
+  }
+
   return <div className="space-y-3 tabular-nums">
     <div className="market-tools flex flex-wrap items-center justify-between gap-3">
       <div className="choice-strip" role="group" aria-label="行情图类型">{[false,true].map(value => <button type="button" key={String(value)} aria-pressed={line === value} onClick={() => setLine(value)}>{value ? "收盘走势" : "日 K 线"}</button>)}</div>
@@ -66,7 +75,7 @@ export function IndexCandles({ bars: history }: { bars: IndexBar[] }) {
     <div className="h-[clamp(20rem,calc(100dvh-27rem),48rem)] cursor-crosshair rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
       ref={container} tabIndex={0} role="group" aria-label={`${line ? "收盘走势" : "日 K 线"}，左右方向键浏览交易日`}
       aria-describedby="market-ohlc" onBlur={() => setSelectedDate(null)}
-      onPointerLeave={() => setSelectedDate(null)}
+      onPointerLeave={event => { if (event.pointerType !== "touch") setSelectedDate(null); }}
       onKeyDown={(event) => {
         const index = selected < 0 ? bars.length - 1 : selected;
         const keys: Record<string, number> = { ArrowLeft: index - 1, ArrowRight: index + 1, Home: 0, End: bars.length - 1 };
@@ -75,14 +84,7 @@ export function IndexCandles({ bars: history }: { bars: IndexBar[] }) {
         setSelectedDate(bars[Math.max(0, Math.min(bars.length - 1, keys[event.key]))].date);
       }}>
       <svg viewBox={`0 0 ${width} ${height}`} aria-hidden="true" preserveAspectRatio="none" className="block size-full fill-muted-foreground font-mono text-xs"
-        onPointerMove={(event) => {
-          const svg = event.currentTarget.getBoundingClientRect();
-          const px = (event.clientX - svg.left) * width / svg.width;
-          const py = (event.clientY - svg.top) * height / svg.height;
-          if (px > right || py > bottom) { setSelectedDate(null); return; }
-          const index = Math.max(0, Math.min(bars.length - 1, Math.floor((px - 12) / spacing)));
-          setSelectedDate(bars[index].date);
-        }}>
+        onPointerDown={selectBar} onPointerMove={selectBar}>
         {levels.map((level) => <g key={level}>
           <line x1="0" x2={right} y1={y(level)} y2={y(level)} className="stroke-border" />
           {Math.abs(y(level) - latestY) > 19 && <text x={right + 13} y={y(level) + 4}>{level.toLocaleString("en-US")}</text>}

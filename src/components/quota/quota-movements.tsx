@@ -1,4 +1,4 @@
-import Link from 'next/link';
+import Link from "@/components/site-navigation";
 import { ArrowRightLeft, ChevronDown } from 'lucide-react';
 import type { readQuotaChanges } from '@/server/funds/quota-changes';
 import type { QuotaRuleIndex } from '@/lib/quota-impact';

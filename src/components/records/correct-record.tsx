@@ -26,7 +26,7 @@ export function CorrectRecord({ record }: { record: CorrectionInput }) {
     if (next) { setError(null); setOutcome("keep"); }
   }}>
     <DialogTrigger asChild><Button type="button" size="sm" variant="outline">修正记录</Button></DialogTrigger>
-    <DialogContent className="sm:max-w-md">
+    <DialogContent className="pc:max-w-md">
       <form className="grid gap-4" aria-busy={busy} onSubmit={async (event) => {
         event.preventDefault();
         if (busy) return;

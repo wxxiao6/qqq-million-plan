@@ -1,6 +1,6 @@
 "use server";
 
-import { revalidatePath } from "next/cache";
+import { revalidatePages } from "@/server/revalidate-pages";
 import { requireUser } from "@/server/auth/context";
 import type { DraftStatementRow } from "@/lib/reconciliation-csv";
 import { investmentRecordsD1 } from "./read";
@@ -15,7 +15,7 @@ export async function confirmPlatformReconciliation(rows: DraftStatementRow[], s
   const user = await requireUser();
   const result = await applyReconciliation(user.id, rows, stamp, await investmentRecordsD1());
   if (result.ok) {
-    for (const path of ["/records", "/dca", "/holdings", "/holdings/manage", "/", "/quota"]) revalidatePath(path);
+    for (const path of ["/records", "/dca", "/holdings", "/holdings/manage", "/", "/quota"]) revalidatePages(path);
   }
   return result;
 }

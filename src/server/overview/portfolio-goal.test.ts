@@ -51,7 +51,8 @@ it("writes only for the authenticated owner and leaves the budget and another ow
   expect(await savePortfolioGoal("1000.01")).toEqual({ ok: true, value: 1000.01 });
   expect(mocks.revalidatePath).toHaveBeenCalledWith("/");
   expect(await savePortfolioGoal("1000.123")).toMatchObject({ ok: false });
-  expect(mocks.revalidatePath).toHaveBeenCalledTimes(1);
+  expect(mocks.revalidatePath).toHaveBeenCalledTimes(2);
+  expect(mocks.revalidatePath).toHaveBeenCalledWith("/m");
   expect(await readPortfolioGoal(db, "owner")).toBe(1000.01);
   await savePortfolioGoal("");
   expect(await readPortfolioGoal(db, "owner")).toBeNull();

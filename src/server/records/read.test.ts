@@ -1,6 +1,6 @@
 import type Database from "better-sqlite3";
 import { describe, expect, it } from "vitest";
-import { parseRecordFilters, parseRecordQuery, recordsHref } from "@/lib/record-filters";
+import { parseRecordFilters, parseRecordQuery, RECORD_STATES, RECORD_STATE_LABELS, recordsHref } from "@/lib/record-filters";
 import { loginHref, resolveLoginDestination } from "@/lib/auth-navigation";
 import { isolatedLedger } from "@/test/isolated-ledger";
 import { resolvePendingSubscription } from "@/server/ledger/pending";
@@ -69,9 +69,9 @@ describe("investment record reads", () => {
     const filters = parseRecordFilters({ month: "2026-11", fund: "016452" });
     const local = await readInvestmentRecords("owner", filters);
     expect(await readInvestmentRecords("owner", filters, binding(ledger.db))).toEqual(local);
-    expect(local.rows.map(({ id, state }) => [id, state])).toEqual([
-      [failed, "failed"], [inferredShares, "estimated"], [confirmed, "settled"], [autoPending, "estimated"],
-      [estimated, "estimated"], [pending, "pending"],
+    expect(local.rows.map(({ id, status, sharesEstimated }) => [id, status, sharesEstimated])).toEqual([
+      [failed, "failed", 0], [inferredShares, "settled", 1], [confirmed, "settled", 0], [autoPending, "pending", 0],
+      [estimated, "settled", 1], [pending, "pending", 0],
     ]);
     expect(local.totals).toEqual({ count: 6, estimatedCents: 12000, pendingCents: 50025, confirmedCents: 9999 });
     const narrowed = await readInvestmentRecords("owner", { ...filters, account: "jd", status: "pending" });
@@ -91,16 +91,48 @@ describe("investment record reads", () => {
     const filters = parseRecordQuery(new URLSearchParams("status=pending"));
     const { rows, totals } = await readInvestmentRecords("owner", filters, db);
     expect(rows.map(row => row.id)).toEqual([today, previous]);
-    expect(rows.every(row => row.status === "pending" && row.state === "estimated")).toBe(true);
+    expect(rows.every(row => row.status === "pending" && row.automatic === 1 && !row.sharesEstimated)).toBe(true);
     expect(totals).toEqual({ count: 2, estimatedCents: 89000, pendingCents: 0, confirmedCents: 0 });
     expect(await readInvestmentRecordsForExport("owner", filters, db)).toEqual(rows);
-    const estimates = await readInvestmentRecords("owner", { ...filters, status: "estimated" }, db);
-    expect(estimates.rows.map(row => row.id)).toEqual([today, credited, previous]);
+    const settled = await readInvestmentRecords("owner", { ...filters, status: "settled" }, db);
+    expect(settled.rows.map(row => row.id)).toEqual([credited]);
+    expect(settled.totals).toEqual({ count: 1, estimatedCents: 10000, pendingCents: 0, confirmedCents: 0 });
 
     const manual = addRecord({ account: "jd", cash: 12.34 });
     const mixed = await readInvestmentRecords("owner", { ...filters, account: "jd" }, db);
     expect(mixed.rows.map(row => row.id)).toEqual([manual, today]);
     expect(mixed.totals).toMatchObject({ count: 2, pendingCents: 1234, estimatedCents: 49500 });
+  });
+
+  it.each(["sqlite", "d1"])("partitions records by ledger status and keeps estimates separate in CSV on %s", async runtime => {
+    addUsers();
+    const db = runtime === "d1" ? binding(ledger.db) : undefined;
+    addRecord({ auto: 1 });
+    addRecord();
+    addRecord({ status: "settled", auto: 1, nav: 2 });
+    addRecord({ status: "settled", nav: 2 });
+    addRecord({ status: "settled" });
+    addRecord({ status: "failed", auto: 1 });
+    addRecord({ status: "cancelled", auto: 1 });
+    const all = await readInvestmentRecordsForExport("owner", parseRecordFilters({}), db);
+    const ids: number[] = [];
+    expect(RECORD_STATES.map(status => RECORD_STATE_LABELS[status])).toEqual(["待确认", "已确认", "申购失败", "已撤单"]);
+    for (const status of RECORD_STATES) {
+      const filters = parseRecordFilters({ status });
+      const { rows, totals } = await readInvestmentRecords("owner", filters, db);
+      expect(rows).toEqual(all.filter(row => row.status === status));
+      expect(totals.count).toBe(rows.length);
+      expect(await readInvestmentRecordsForExport("owner", filters, db)).toEqual(rows);
+      ids.push(...rows.map(row => row.id));
+      const csv = investmentRecordsCsv(rows).trimEnd().split("\r\n").slice(1);
+      expect(csv.map(line => line.split(",")[5])).toEqual(rows.map(() => RECORD_STATE_LABELS[status]));
+      if (status === "settled") {
+        expect(csv.map(line => [line.split(",")[6], line.split(",").at(-1)])).toEqual([
+          ["实际扣款", "确认份额"], ["实际扣款", "估算份额"], ["计划估算", "估算份额"],
+        ]);
+      }
+    }
+    expect(ids.toSorted()).toEqual(all.map(row => row.id).toSorted());
   });
 
   it("pages the displayed records and exports the entire same filter without borrowing other accounts", async () => {
@@ -113,6 +145,32 @@ describe("investment record reads", () => {
     expect(exported.map((row) => row.id)).toEqual(jd.toReversed());
     expect(investmentRecordsCsv(exported)).toContain("京东");
     expect(investmentRecordsCsv(exported)).not.toContain("支付宝");
+  });
+
+  it.each(["sqlite", "d1"])("matches fund terms before totals, pagination and export on %s", async runtime => {
+    addUsers();
+    const db = runtime === "d1" ? binding(ledger.db) : undefined;
+    ledger.db.exec(`INSERT INTO funds(code,name,manager,currency,venue,source_url,updated_at) VALUES
+      ('999981','南方纳斯达克100指数（QDII）A','南方基金','CNY','otc','fixture','2026-11-01'),
+      ('999982','南方纳指100指数C','南方基金','CNY','otc','fixture','2026-11-01'),
+      ('999983','另一只999981','其他基金','CNY','otc','fixture','2026-11-01')`);
+    const input = { account: "gf_direct", symbol: "999981", cash: 10 };
+    const ids = Array.from({ length: RECORDS_PAGE_SIZE + 1 }, () => addRecord(input));
+    addRecord({ ...input, owner: "member" });
+    addRecord({ ...input, account: "jd" });
+    addRecord({ ...input, symbol: "999982" });
+    addRecord({ ...input, symbol: "999983", account: "jd" });
+    const filters = parseRecordFilters({ fund: "南方　１００  a", account: "direct:南方基金", page: "2" });
+    const result = await readInvestmentRecords("owner", filters, db);
+    expect(result.totals).toMatchObject({ count: ids.length, pendingCents: ids.length * 1000 });
+    expect(result.rows.map(row => row.id)).toEqual([ids[0]]);
+    expect(result.directPlatforms.map(option => option.label)).toEqual(["南方基金"]);
+    const exported = await readInvestmentRecordsForExport("owner", filters, db);
+    expect(exported.map(row => row.id)).toEqual(ids.toReversed());
+    const exact = await readInvestmentRecordsForExport("owner", parseRecordFilters({ fund: "９９９９８１" }), db);
+    expect(exact).toHaveLength(ids.length + 1);
+    expect(exact.every(row => row.symbol === "999981")).toBe(true);
+    expect(await readInvestmentRecordsForExport("owner", parseRecordFilters({ fund: "南方 & 不存在" }), db)).toEqual([]);
   });
 
   it("uses the same direct company for totals, pagination, export, and missing manager identities", async () => {
@@ -154,8 +212,8 @@ describe("investment record reads", () => {
     const result = runtime === "d1" ? await resolvePendingSubscriptionD1(binding(ledger.db), values) : resolvePendingSubscription(values);
     expect(result).toEqual({ ok: true, id: selected });
     const rows = (await readInvestmentRecords("owner", parseRecordFilters({}))).rows;
-    expect(rows.find((row) => row.id === selected)).toMatchObject({ state: "settled", automatic: 0, shares: 45 });
-    expect(rows.find((row) => row.id === neighbor)).toMatchObject({ state: "estimated", automatic: 1, shares: null });
+    expect(rows.find((row) => row.id === selected)).toMatchObject({ status: "settled", sharesEstimated: 0, automatic: 0, shares: 45 });
+    expect(rows.find((row) => row.id === neighbor)).toMatchObject({ status: "pending", sharesEstimated: 0, automatic: 1, shares: null });
   });
 
   it("escapes Chinese CSV data, quotes, commas and formula-like values", async () => {
@@ -168,9 +226,12 @@ describe("investment record reads", () => {
   });
 
   it("keeps safe filters through sign-in and drops repeated or unknown filter values", () => {
-    const filters = parseRecordQuery(new URLSearchParams("account=jd&month=2026-11&fund=纳指&status=estimated&page=2"));
+    const filters = parseRecordQuery(new URLSearchParams("account=jd&month=2026-11&fund=纳指&status=pending&page=2"));
     const next = new URL(loginHref(recordsHref(filters)), "http://localhost").searchParams.get("next");
     expect(resolveLoginDestination(next ?? undefined).href).toBe(recordsHref(filters));
+    const retired = parseRecordQuery(new URLSearchParams("account=jd&status=estimated&month=2026-11"));
+    expect(recordsHref(retired)).toBe("/records?account=jd&month=2026-11");
+    expect(resolveLoginDestination("/records?account=jd&status=estimated").href).toBe("/records?account=jd");
     expect(parseRecordQuery(new URLSearchParams("account=jd&account=alipay&month=2026-13&status=javascript:alert(1)&page=0"))).toEqual(parseRecordFilters({}));
   });
 });

@@ -1,10 +1,11 @@
+import { matchFundQuery } from "@/lib/fund-search";
 import { getDb } from "@/server/db";
 import { PENDING_FUNDS_SQL } from "@/server/funds/personal";
 import type { ReconcileD1 } from "@/server/ledger/reconcile-d1";
 import type { Account, CutoffPeriod, PositionStatus } from "@/server/ledger";
 import { dcaFrequencyLabel, type DcaFrequency } from "@/lib/dca";
 import { directPlatformKey, directPlatformOptions, parseDirectPlatformKey } from "@/lib/purchase-platform";
-import type { RecordFilters, RecordState } from "@/lib/record-filters";
+import type { RecordFilters } from "@/lib/record-filters";
 
 export const RECORDS_PAGE_SIZE = 40;
 
@@ -26,8 +27,8 @@ export type InvestmentRecord = {
   feeAmount: number;
   shares: number | null;
   status: PositionStatus;
-  state: RecordState;
   automatic: number;
+  sharesEstimated: number;
 };
 
 type Totals = { count: number; estimatedCents: number; pendingCents: number; confirmedCents: number };
@@ -44,11 +45,8 @@ type PickerPlan = {
   status: "active" | "paused";
 };
 
-// t_nav is only written by the automatic NAV settlement path in this ledger.
-const STATE = `CASE
-  WHEN p.status IN ('failed','cancelled') THEN p.status
-  WHEN p.auto_generated=1 OR (p.status='settled' AND p.t_nav IS NOT NULL) THEN 'estimated'
-  ELSE p.status END`;
+// NAV settlement can estimate shares even for a manually recorded debit.
+const ESTIMATED_SETTLEMENT = "(p.auto_generated=1 OR p.t_nav IS NOT NULL)";
 const EXECUTION_DATE = "COALESCE(p.execution_on,p.recorded_on)";
 const DEBIT = "COALESCE(p.cash_debited,p.cost)";
 const DEBIT_CENTS = `CAST(ROUND((${DEBIT})*100,0) AS INTEGER)`;
@@ -63,17 +61,29 @@ const RECORD_TERMS = [
   "(p.execution_on IS NOT NULL OR p.order_origin IS NOT NULL OR p.dca_plan_id IS NOT NULL OR p.t_date IS NOT NULL OR p.status='pending')",
 ];
 
-type DirectRecordFund = { symbol: string; manager: string | null };
-const DIRECT_RECORD_FUNDS_SQL = `SELECT DISTINCT p.symbol,f.manager
-  FROM positions p LEFT JOIN funds f ON f.code=p.symbol
-  WHERE ${RECORD_TERMS.join(" AND ")} AND p.account='gf_direct'`;
+type RecordFund = { symbol: string; manager: string | null; direct: number; name?: string | null; shareClass?: string | null };
 
-function recordQuery(userId: string, filters: RecordFilters, directFunds: DirectRecordFund[]) {
+function exactFundCode(query: string) {
+  const code = query.normalize("NFKC").trim();
+  return /^\d{6}$/.test(code) ? code : null;
+}
+
+// Reuse the platform lookup for text searches. Only read identities from this owner's acquisitions.
+function recordFundsSql(query: string) {
+  if (!query || exactFundCode(query)) return `SELECT DISTINCT p.symbol,f.manager,1 AS direct
+    FROM positions p LEFT JOIN funds f ON f.code=p.symbol
+    WHERE ${RECORD_TERMS.join(" AND ")} AND p.account='gf_direct'`;
+  return `SELECT p.symbol,f.manager,f.name,r.share_class AS shareClass,MAX(p.account='gf_direct') AS direct
+    FROM positions p LEFT JOIN funds f ON f.code=p.symbol LEFT JOIN nasdaq_funds r ON r.code=p.symbol
+    WHERE ${RECORD_TERMS.join(" AND ")} GROUP BY p.symbol`;
+}
+
+function recordQuery(userId: string, filters: RecordFilters, recordFunds: RecordFund[]) {
   const terms = [...RECORD_TERMS];
   const values: (string | number)[] = [userId];
   const company = parseDirectPlatformKey(filters.account);
   if (company) {
-    const symbols = directFunds.filter(({ manager }) => directPlatformKey(manager) === company).map(({ symbol }) => symbol);
+    const symbols = recordFunds.filter(({ direct, manager }) => direct && directPlatformKey(manager) === company).map(({ symbol }) => symbol);
     terms.push("p.account='gf_direct'", "p.symbol IN (SELECT value FROM json_each(?))");
     values.push(JSON.stringify(symbols));
   } else if (filters.account) {
@@ -81,17 +91,21 @@ function recordQuery(userId: string, filters: RecordFilters, directFunds: Direct
     values.push(filters.account);
   }
   if (filters.month) { terms.push(`SUBSTR(${EXECUTION_DATE},1,7)=?`); values.push(filters.month); }
-  if (filters.fund) {
-    terms.push("(INSTR(LOWER(p.symbol),LOWER(?))>0 OR INSTR(LOWER(f.name),LOWER(?))>0)");
-    values.push(filters.fund, filters.fund);
+  const code = exactFundCode(filters.fund);
+  if (code) {
+    terms.push("p.symbol=?");
+    values.push(code);
+  } else if (filters.fund) {
+    const matching = recordFunds.filter(matchFundQuery(filters.fund)).map(fund => fund.symbol);
+    terms.push("p.symbol IN (SELECT value FROM json_each(?))");
+    values.push(JSON.stringify(matching));
   }
   if (filters.batch) {
     terms.push("EXISTS (SELECT 1 FROM platform_reconciliation_rows r WHERE r.batch_id=? AND r.user_id=p.user_id AND r.position_id=p.id)");
     values.push(filters.batch);
   }
   if (filters.status) {
-    // The overview counts unsettled orders even when their debit is a plan estimate.
-    terms.push(filters.status === "pending" ? "p.status=?" : `(${STATE})=?`);
+    terms.push("p.status=?");
     values.push(filters.status);
   }
 
@@ -103,16 +117,17 @@ function recordQuery(userId: string, filters: RecordFilters, directFunds: Direct
       p.dca_plan_id AS planId,p.execution_on AS executionOn,p.recorded_on AS recordedOn,
       p.cutoff_period AS cutoffPeriod,p.t_date AS tDate,p.confirmed_on AS confirmedOn,
       ${DEBIT} AS cashDebited,COALESCE(p.fee_amount,0) AS feeAmount,p.shares,p.status,
-      ${STATE} AS state,p.auto_generated AS automatic
+      p.auto_generated AS automatic,(p.status='settled' AND ${ESTIMATED_SETTLEMENT}) AS sharesEstimated
       ${from} ORDER BY ${EXECUTION_DATE} DESC,p.id DESC`,
     totals: `SELECT COUNT(*) AS count,
       COALESCE(SUM(CASE WHEN p.auto_generated=1 AND p.status IN ('pending','settled') THEN ${DEBIT_CENTS} END),0) AS estimatedCents,
-      COALESCE(SUM(CASE WHEN (${STATE})='pending' THEN ${DEBIT_CENTS} END),0) AS pendingCents,
-      COALESCE(SUM(CASE WHEN (${STATE})='settled' THEN ${DEBIT_CENTS} END),0) AS confirmedCents ${from}`,
+      COALESCE(SUM(CASE WHEN p.status='pending' AND p.auto_generated=0 THEN ${DEBIT_CENTS} END),0) AS pendingCents,
+      COALESCE(SUM(CASE WHEN p.status='settled' AND NOT ${ESTIMATED_SETTLEMENT} THEN ${DEBIT_CENTS} END),0) AS confirmedCents ${from}`,
   };
 }
 
-function assembleRecords(rows: InvestmentRecord[], totals: Totals, funds: PickerFund[], plans: PickerPlan[], directFunds: DirectRecordFund[]) {
+function assembleRecords(rows: InvestmentRecord[], totals: Totals, funds: PickerFund[], plans: PickerPlan[], recordFunds: RecordFund[]) {
+  const directFunds = recordFunds.filter(fund => fund.direct);
   return {
     rows,
     totals,
@@ -129,16 +144,16 @@ function assembleRecords(rows: InvestmentRecord[], totals: Totals, funds: Picker
   };
 }
 
-async function readDirectFundsD1(db: ReconcileD1, userId: string) {
-  const [funds] = await db.batch([db.prepare(DIRECT_RECORD_FUNDS_SQL).bind(userId)]);
-  return funds.results as DirectRecordFund[];
+async function readRecordFundsD1(db: ReconcileD1, userId: string, query: string) {
+  const [funds] = await db.batch([db.prepare(recordFundsSql(query)).bind(userId)]);
+  return funds.results as RecordFund[];
 }
 
 export async function readInvestmentRecords(userId: string, filters: RecordFilters, d1?: ReconcileD1) {
   const page = [RECORDS_PAGE_SIZE, (filters.page - 1) * RECORDS_PAGE_SIZE];
   if (d1) {
-    const directFunds = await readDirectFundsD1(d1, userId);
-    const { list, totals, values } = recordQuery(userId, filters, directFunds);
+    const recordFunds = await readRecordFundsD1(d1, userId, filters.fund);
+    const { list, totals, values } = recordQuery(userId, filters, recordFunds);
     const [rows, aggregate, funds, plans] = await d1.batch([
       d1.prepare(`${list} LIMIT ? OFFSET ?`).bind(...values, ...page),
       d1.prepare(totals).bind(...values),
@@ -146,35 +161,35 @@ export async function readInvestmentRecords(userId: string, filters: RecordFilte
       d1.prepare(PICKER_PLANS_SQL).bind(userId),
     ]);
     return assembleRecords(rows.results as InvestmentRecord[], aggregate.results[0] as Totals,
-      funds.results as PickerFund[], plans.results as PickerPlan[], directFunds);
+      funds.results as PickerFund[], plans.results as PickerPlan[], recordFunds);
   }
 
   const db = getDb();
   return db.transaction(() => {
-    const directFunds = db.prepare(DIRECT_RECORD_FUNDS_SQL).all(userId) as DirectRecordFund[];
-    const { list, totals, values } = recordQuery(userId, filters, directFunds);
+    const recordFunds = db.prepare(recordFundsSql(filters.fund)).all(userId) as RecordFund[];
+    const { list, totals, values } = recordQuery(userId, filters, recordFunds);
     return assembleRecords(
       db.prepare(`${list} LIMIT ? OFFSET ?`).all(...values, ...page) as InvestmentRecord[],
       db.prepare(totals).get(...values) as Totals,
       db.prepare(PENDING_FUNDS_SQL).all() as PickerFund[],
       db.prepare(PICKER_PLANS_SQL).all(userId) as PickerPlan[],
-      directFunds,
+      recordFunds,
     );
   })();
 }
 
 export async function readInvestmentRecordsForExport(userId: string, filters: RecordFilters, d1?: ReconcileD1) {
-  const byCompany = parseDirectPlatformKey(filters.account) != null;
+  const needsFunds = parseDirectPlatformKey(filters.account) != null || (filters.fund && !exactFundCode(filters.fund));
   if (d1) {
-    const directFunds = byCompany ? await readDirectFundsD1(d1, userId) : [];
-    const { list, values } = recordQuery(userId, filters, directFunds);
+    const recordFunds = needsFunds ? await readRecordFundsD1(d1, userId, filters.fund) : [];
+    const { list, values } = recordQuery(userId, filters, recordFunds);
     const [rows] = await d1.batch([d1.prepare(list).bind(...values)]);
     return rows.results as InvestmentRecord[];
   }
   const db = getDb();
   return db.transaction(() => {
-    const directFunds = byCompany ? db.prepare(DIRECT_RECORD_FUNDS_SQL).all(userId) as DirectRecordFund[] : [];
-    const { list, values } = recordQuery(userId, filters, directFunds);
+    const recordFunds = needsFunds ? db.prepare(recordFundsSql(filters.fund)).all(userId) as RecordFund[] : [];
+    const { list, values } = recordQuery(userId, filters, recordFunds);
     return db.prepare(list).all(...values) as InvestmentRecord[];
   })();
 }

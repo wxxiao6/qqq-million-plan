@@ -1,7 +1,7 @@
 "use server";
 
 import { requireUser } from "@/server/auth/context";
-import { revalidatePath } from "next/cache";
+import { revalidatePages } from "@/server/revalidate-pages";
 import type { DcaExecutionInput, DcaInput } from "@/lib/dca";
 import { validateDcaCreation, type DcaCreationMode } from "@/lib/dca-creation";
 import { beijingTodayISO } from "@/lib/format";
@@ -22,13 +22,13 @@ import {
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 function touch() {
-  revalidatePath("/");
-  revalidatePath("/dca");
-  revalidatePath("/records");
-  revalidatePath("/holdings");
-  revalidatePath("/holdings/overview");
-  revalidatePath("/holdings/manage");
-  revalidatePath("/quota");
+  revalidatePages("/");
+  revalidatePages("/dca");
+  revalidatePages("/records");
+  revalidatePages("/holdings");
+  revalidatePages("/holdings/overview");
+  revalidatePages("/holdings/manage");
+  revalidatePages("/quota");
 }
 
 function toAction(result: DcaWriteResult): ActionResult {

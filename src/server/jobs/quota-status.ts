@@ -7,6 +7,7 @@ export type QuotaDailyStatus = {
   marketClosed: boolean; overdue: boolean;
   date: string; expected: number; accepted: number; receivedAt: string | null;
   otcExpected?: number; otcAccepted?: number;
+  otcFundExpected?: number; otcFundCovered?: number;
   state: "scheduled" | "collecting" | "collected" | "uploaded" | "partial" | "failed" | "missing";
 };
 const UUID = /^[a-f0-9]{8}-[a-f0-9]{4}-4[a-f0-9]{3}-[89ab][a-f0-9]{3}-[a-f0-9]{12}$/i;
@@ -36,7 +37,7 @@ export async function recordQuotaCollection(db: ReconcileD1, raw: unknown, now =
 export async function readQuotaDailyStatus(db: ReconcileD1, now = new Date()): Promise<QuotaDailyStatus> {
   const date = beijingTodayISO(now);
   const [expectedRows, runs, receipts, closure] = await db.batch([
-    db.prepare("SELECT COALESCE(SUM(CASE WHEN venue='exchange' THEN 1 ELSE 2 END),0) AS count, COALESCE(SUM(CASE WHEN venue='otc' THEN 2 ELSE 0 END),0) AS otcCount FROM nasdaq_funds").bind(),
+    db.prepare("SELECT COALESCE(SUM(CASE WHEN venue='exchange' THEN 1 ELSE 2 END),0) AS count, COALESCE(SUM(CASE WHEN venue='otc' THEN 2 ELSE 0 END),0) AS otcCount, COALESCE(SUM(CASE WHEN venue='otc' THEN 1 ELSE 0 END),0) AS otcFundCount FROM nasdaq_funds").bind(),
     db.prepare("SELECT collection_status AS status FROM quota_collection_runs WHERE biz_date=? ORDER BY started_at DESC LIMIT 1").bind(date),
     // Count distinct current-catalog channels from genuine accepted uploads.
     // A retry or a late upload from yesterday cannot satisfy today's receipt.
@@ -56,21 +57,28 @@ export async function readQuotaDailyStatus(db: ReconcileD1, now = new Date()): P
       WHERE f.venue='exchange'
     ) SELECT (SELECT COUNT(*) FROM accepted) AS count,
       (SELECT COUNT(*) FROM accepted WHERE venue='otc') AS otcCount,
+      (SELECT COUNT(*) FROM (SELECT code,share_class FROM accepted WHERE venue='otc' GROUP BY code,share_class)) AS otcFundCovered,
       (SELECT MAX(created_at) FROM quota_ingestion_runs WHERE status='accepted') AS receivedAt`).bind(date),
     db.prepare("SELECT 1 FROM app_kv WHERE key=?").bind(`us-market-closed:${date}`),
   ]);
-  const expectedRow = expectedRows.results[0] as { count: number; otcCount?: number };
+  const expectedRow = expectedRows.results[0] as { count: number; otcCount?: number; otcFundCount?: number };
   const expected = Number(expectedRow.count);
   const otcExpected = Number(expectedRow.otcCount ?? expected);
-  const receipt = receipts.results[0] as { count: number; otcCount?: number; receivedAt: string | null };
+  const otcFundExpected = Number(expectedRow.otcFundCount ?? 0);
+  const receipt = receipts.results[0] as { count: number; otcCount?: number; otcFundCovered?: number; receivedAt: string | null };
   const accepted = Number(receipt.count ?? 0);
   const otcAccepted = Number(receipt.otcCount ?? accepted);
+  const otcFundCovered = Number(receipt.otcFundCovered ?? 0);
   const run = runs.results[0] as { status: string } | undefined;
   const hour = beijingClock(now).hour;
-  const state = accepted >= expected && expected > 0 ? "uploaded" : accepted > 0 ? "partial" :
+  const otcCoverageComplete = otcFundExpected === 0 || otcFundCovered >= otcFundExpected;
+  const exchangeExpected = expected - otcExpected;
+  const exchangeAccepted = accepted - otcAccepted;
+  const coverageComplete = otcCoverageComplete && exchangeAccepted >= exchangeExpected;
+  const state = accepted >= expected && expected > 0 ? "uploaded" : coverageComplete ? "uploaded" : accepted > 0 ? "partial" :
     run?.status === "failed" ? "failed" : run?.status === "collected" ? "collected" :
     run?.status === "collecting" && hour < 7 ? "collecting" : hour >= 7 ? "missing" : "scheduled";
-  return { date, expected, accepted, otcExpected, otcAccepted, receivedAt: receipt.receivedAt, state,
+  return { date, expected, accepted, otcExpected, otcAccepted, otcFundExpected, otcFundCovered, receivedAt: receipt.receivedAt, state,
     marketClosed: scheduledMarketClosure(date) || closure.results.length > 0, overdue: hour >= 7 };
 }
 

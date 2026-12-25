@@ -7,7 +7,7 @@ export default function manifest(): MetadataRoute.Manifest {
     short_name: "百万纳指",
     description: "查看纳指基金额度、记录持仓和管理定投。",
     lang: "zh-CN",
-    start_url: "/quota",
+    start_url: "/",
     scope: "/",
     display: "standalone",
     background_color: "#f7f3ec",

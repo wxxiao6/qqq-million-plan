@@ -1,15 +1,16 @@
 "use client";
 
-import { useMemo, useState, type ReactNode } from "react";
-import Link from "next/link";
+import { useContext, useMemo, useState, type ReactNode } from "react";
+import Link, { SiteContext } from "@/components/site-navigation";
+import { FilterPanel } from "@/components/filter-panel";
 import { dcaFilterHref } from "@/lib/dca-navigation";
 import { ChevronDown, RotateCcw } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
 import { useNamedPlatforms } from "@/components/platforms/platform-provider";
 import { purchasePlatform, type PurchasePlatformRow } from "@/lib/purchase-platform";
 import { Money, Qty } from "@/components/money";
-import { decimal } from "@/lib/decimal";
-import { fundNavDisplayDate } from "@/lib/format";
+import { GainRate } from "./gain-rate";
+import { shiftISO } from "@/lib/format";
 import { HOLDING_FUND_LABELS, type HoldingFundCategory, type HoldingFundScope } from "@/lib/fund-category";
 import type { AllocationDimension } from "@/lib/holding-allocation";
 import {
@@ -18,14 +19,30 @@ import {
 } from "@/lib/holdings-dashboard";
 import type { HoldingReturnHistory } from "@/lib/holding-return-history";
 import type { PositionDetail } from "@/server/ledger";
-import { HoldingsFilters } from "./holdings-filters";
+import { holdingPlatformLabel, HoldingsFilters } from "./holdings-filters";
 import { DeletePositionButton, PositionForm } from "./holdings-forms";
 import { PendingHoldingsDialog } from "./pending-holdings-dialog";
 import { RefreshFundNav } from "./refresh-fund-nav";
+import { MobileHoldingAnalysis, MobileCategories } from "@qmp/mobile/holdings/analysis";
 import { HoldingAnalysis } from "./holding-analysis";
+import { HoldingCategories } from "./holding-categories";
 
 function incomeLabel(incomeDate: string | null): string {
   return incomeDate ? `${incomeDate} 收益` : "单日收益";
+}
+
+function calendarDateLabel(date: string, today: string): string {
+  const [year, month, day] = date.split("-");
+  const prefix = year === today.slice(0, 4) ? "" : `${year}年`;
+  return `${prefix}${Number(month)}月${Number(day)}日`;
+}
+
+function summaryIncomeLabel(date: string | null, today: string): string {
+  if (!date) return "单日收益";
+  const label = calendarDateLabel(date, today);
+  if (date === today) return `今日收益（${label}）`;
+  if (date === shiftISO(today, -1)) return `昨日收益（${label}）`;
+  return `${label}收益`;
 }
 
 function sourceDescription({ confirmedCount, recordedCount, estimatedCount, baselineCount }: Pick<HoldingGroup, "confirmedCount" | "recordedCount" | "estimatedCount" | "baselineCount">) {
@@ -41,27 +58,22 @@ function PrivateValue({ visible, children }: { visible: boolean; children: React
   return visible ? children : <span className="font-mono" aria-label="金额已隐藏">••••</span>;
 }
 
-function GainRate({ rate }: { rate: number | null }) {
-  if (rate == null) return <span aria-label="收益率不可用">—</span>;
-  return <span className={rate > 0 ? "text-gain" : rate < 0 ? "text-loss" : undefined}>
-    {rate > 0 ? "+" : ""}{decimal(rate).times(100).toFixed(2)}%
-  </span>;
-}
-
 function SummaryMetric({ label, children, detail, prominent }: { label: string; children: ReactNode; detail: ReactNode; prominent?: boolean }) {
   return <>
     <span className="block text-xs font-medium text-muted-foreground">{label}</span>
-    <span className={`mt-1.5 block break-words text-xl font-semibold tracking-tight ${prominent ? "sm:text-3xl" : "sm:text-2xl"}`}>{children}</span>
-    <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{detail}</span>
+    <span className={`mt-1.5 block break-words text-xl font-semibold tracking-tight ${prominent ? "pc:text-3xl" : "pc:text-2xl"}`}>{children}</span>
+    {detail ? <span className="mt-1 block text-xs leading-relaxed text-muted-foreground">{detail}</span> : null}
   </>;
 }
 
-export function HoldingsExplorer({ positions, history, names, managers, qdiiFunds, fundCategories = {}, syncErrors = {}, initialFund = "", initialAccount = "all" }: {
+export function HoldingsExplorer({ positions, history, today, names, managers, qdiiFunds, shareClasses, fundCategories = {}, syncErrors = {}, initialFund = "", initialAccount = "all" }: {
   positions: PositionDetail[];
   history: HoldingReturnHistory;
+  today: string;
   names: Record<string, string>;
   managers: Record<string, string>;
   qdiiFunds: Record<string, boolean>;
+  shareClasses?: Record<string, string>;
   fundCategories?: Record<string, HoldingFundCategory>;
   syncErrors?: Record<string, string>;
   initialFund?: string;
@@ -73,92 +85,126 @@ export function HoldingsExplorer({ positions, history, names, managers, qdiiFund
   const [sort, setSort] = useState<HoldingSortOrder>("value");
   const showNumbers = useAmountVisibility();
 
-  const { groups, filteredHistory } = useMemo(() => {
-    function match<T extends PurchasePlatformRow & { account: string; exposure: PositionDetail["exposure"] }>(rows: T[]) {
-      const scoped = filterHoldingFundScope(rows, names, scope, fundCategories);
-      const matched = filterHoldingPositions(scoped, names, query, "all");
+  const { comparisonGroups, matchedSeries } = useMemo(() => {
+    function match<T extends PurchasePlatformRow & { account: string }>(rows: T[]) {
+      const matched = filterHoldingPositions(rows, names, query, "all", shareClasses);
       return filterHoldingPurchaseScope(matched, managers, platform);
     }
     return {
-      groups: groupNasdaqHoldings(match(positions), names, qdiiFunds, fundCategories),
-      filteredHistory: { dates: history.dates, series: match(history.series) },
+      comparisonGroups: groupNasdaqHoldings(match(positions), names, qdiiFunds, fundCategories),
+      matchedSeries: match(history.series),
     };
-  }, [positions, history, names, managers, qdiiFunds, fundCategories, query, platform, scope]);
+  }, [positions, history.series, names, managers, qdiiFunds, fundCategories, query, platform, shareClasses]);
 
+  const groups = useMemo(() => scope === "all" ? comparisonGroups : comparisonGroups.filter(group => group.category === scope),
+    [comparisonGroups, scope]);
   const summary = useMemo(() => summarizeNasdaqHoldings(groups), [groups]);
+  const filteredHistory = useMemo(() => ({
+    dates: history.dates,
+    series: filterHoldingFundScope(matchedSeries, names, scope, fundCategories),
+    currentAssets: summary.fundCount ? {
+      date: today,
+      marketValue: summary.unvaluedCount ? null : summary.marketValue ?? 0,
+      pendingCash: summary.pendingCash,
+    } : undefined,
+  }), [history.dates, matchedSeries, names, scope, fundCategories, summary, today]);
+
   const settledFundCount = groups.filter((group) => group.settledCount > 0).length;
   const sortedGroups = useMemo(() => sortHoldingGroups(groups, sort), [groups, sort]);
-  const isFiltered = platform !== "all" || query.trim() !== "" || scope !== "all";
+  const hasSearchOrPlatform = platform !== "all" || query.trim() !== "";
+  const isFiltered = hasSearchOrPlatform || scope !== "all";
   const canReset = query !== "" || scope !== "all" || platform !== "all" || sort !== "value";
   const hasActivePositions = positions.some((position) => position.status === "settled" || position.status === "pending");
 
-  function resetFilters() {
+  function clearFilters() {
     setQuery("");
     setScope("all");
     setPlatform("all");
+  }
+
+  function resetFilters() {
+    clearFilters();
     setSort("value");
   }
 
   function chooseAllocation(dimension: AllocationDimension, key: string) {
-    if (dimension === "fund") setQuery(key);
+    if (dimension === "fund") {
+      setQuery(key);
+      if (mobile) requestAnimationFrame(() => document.getElementById("holdings-list-title")?.scrollIntoView({ block: "start" }));
+    }
     else if (dimension === "platform") setPlatform(key);
     else setScope(key as HoldingFundScope);
   }
 
-  return <div className="holdings-desk space-y-4">
+  const mobile = useContext(SiteContext) === "mobile";
+  const { names: platformNames } = useNamedPlatforms();
+  const range = scope === "all" ? (hasSearchOrPlatform ? "当前筛选" : "全部基金") : HOLDING_FUND_LABELS[scope] + (hasSearchOrPlatform ? " · 已筛选" : "");
+  const analysisProps = { range, filtered: isFiltered, groups, comparisonGroups, managers, history: filteredHistory, narrowed: hasSearchOrPlatform, onChoose: chooseAllocation };
+  const categories = hasActivePositions && <HoldingCategories groups={comparisonGroups} scope={scope} onChange={setScope}
+    narrowed={hasSearchOrPlatform} onReset={clearFilters} />;
+
+  return <div className={mobile ? "holdings-desk phone-stack" : "holdings-desk space-y-4"}>
+    {!mobile &&
     <section aria-label="持仓总览" className="space-y-3">
-      <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border bg-card lg:grid-cols-4">
-        <div className="min-w-0 dark-metric border-r border-b border-border p-4 lg:border-b-0 sm:px-5">
+      <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border bg-card pc:grid-cols-4">
+        <div className="min-w-0 dark-metric border-r border-b border-border p-4 pc:border-b-0 pc:px-5">
           <SummaryMetric label={summary.unvaluedCount ? "持仓市值 · 已估值部分" : "持仓市值"} prominent
-            detail={summary.navAsOf ? `估值展示日最早为 ${fundNavDisplayDate(summary.navAsOf)}` : "按账本最新可用净值计算"}>
+            detail={null}>
             <PrivateValue visible={showNumbers}><Money value={summary.marketValue} /></PrivateValue>
           </SummaryMetric>
         </div>
-        <div className="min-w-0 border-b border-border p-4 lg:border-r lg:border-b-0 sm:px-5">
+        <div className="min-w-0 border-b border-border p-4 pc:border-r pc:border-b-0 pc:px-5">
           <SummaryMetric label={summary.unvaluedCount ? "持仓收益 · 已估值部分" : "持仓收益"} detail={<>
             收益率 <PrivateValue visible={showNumbers}><GainRate rate={summary.gainRate} /></PrivateValue>
           </>}>
             <PrivateValue visible={showNumbers}><Money value={summary.holdingPnl} signed /></PrivateValue>
           </SummaryMetric>
         </div>
-        <div className="min-w-0 border-r border-border p-4 sm:px-5">
-          <SummaryMetric label="当日收益" detail={summary.incomeDate ? <>
-            <time dateTime={summary.incomeDate}>{summary.incomeDate}</time> · {summary.incomeFundCount}/{settledFundCount} 只基金
+        <div className="min-w-0 border-r border-border p-4 pc:px-5">
+          <SummaryMetric label={summaryIncomeLabel(summary.incomeDate, today)} detail={summary.incomeDate ? <>
+            已计入 {summary.incomeFundCount}/{settledFundCount} 只基金
             {summary.incomeFundCount < settledFundCount ? "（部分）" : ""}
           </> : "暂无可计算的单日收益"}>
             <PrivateValue visible={showNumbers}><Money value={summary.today} signed /></PrivateValue>
           </SummaryMetric>
         </div>
-        <div className="min-w-0 p-4 sm:px-5">
+        <div className="min-w-0 p-4 pc:px-5">
           <SummaryMetric label="持仓总成本" detail="按账本中的持仓成本汇总">
             <PrivateValue visible={showNumbers}><Money value={summary.settledCount ? summary.cost : null} /></PrivateValue>
           </SummaryMetric>
         </div>
       </div>
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 px-1 text-xs leading-relaxed text-muted-foreground">
-        <p>{isFiltered ? "当前筛选" : "组合总览"} · {summary.fundCount} 只基金{sourceDescription(summary) ? ` · ${sourceDescription(summary)}` : ""}</p>
+        <div className="flex items-center gap-3">
+          <p role="status">{isFiltered ? "当前筛选" : "组合总览"} · {summary.fundCount} 只基金{sourceDescription(summary) ? ` · ${sourceDescription(summary)}` : ""}</p>
+          {isFiltered && <button type="button" className="inline-flex items-center gap-1 text-primary hover:underline" onClick={resetFilters}>
+            <RotateCcw size={13} aria-hidden />恢复全部持仓
+          </button>}
+        </div>
         <p>{summary.unvaluedCount ? `${summary.unvaluedCount} 笔缺少可用净值或份额，未计入市值与收益。` :
           summary.estimatedCount ? "市值与收益含系统按净值估算的份额。" : null}</p>
       </div>
-    </section>
+    </section>}
 
-    <HoldingsFilters rows={positions} managers={managers} query={query} scope={scope} platform={platform} sort={sort}
-      onQueryChange={setQuery} onScopeChange={setScope} onPlatformChange={setPlatform} onSortChange={setSort} />
+    <FilterPanel label="搜索、筛选与排序" active={canReset}>
+      <HoldingsFilters rows={positions} managers={managers} query={query} scope={scope} platform={platform} sort={sort}
+        onQueryChange={setQuery} onScopeChange={setScope} onPlatformChange={setPlatform} onSortChange={setSort} />
+    </FilterPanel>
 
-    {isFiltered && <div className="flex flex-wrap items-center gap-4 text-sm">
-      <span>当前筛选 · {groups.length} 只基金</span>
-      <button type="button" className="inline-flex items-center gap-1 text-primary" onClick={resetFilters}><RotateCcw size={14} aria-hidden />恢复全部持仓</button>
-    </div>}
-    <HoldingAnalysis groups={groups} managers={managers} history={filteredHistory} filtered={isFiltered} onChoose={chooseAllocation} />
+    {mobile ? <>
+      {isFiltered && <div className="active-holdings"><span role="status">{[query, scope !== "all" && HOLDING_FUND_LABELS[scope], platform !== "all" && holdingPlatformLabel(platform, platformNames)].filter(Boolean).join(" · ")} · {groups.length} 只</span>
+        <button type="button" onClick={clearFilters}>清除筛选</button></div>}
+      <MobileHoldingAnalysis {...analysisProps} summary={summary} />
+    </> : <><HoldingAnalysis {...analysisProps} />{categories}</>}
 
     <section aria-labelledby="holdings-list-title" className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="holdings-list-title" className="text-xl font-semibold tracking-tight">基金持仓</h2>
-          <p className="mt-1 text-sm text-muted-foreground">按基金汇总，可展开查看各购买平台。</p>
+          <h2 id="holdings-list-title" className="text-xl font-semibold tracking-tight">基金持仓{scope !== "all" && ` · ${HOLDING_FUND_LABELS[scope]}`}</h2>
+          {!mobile && <p className="mt-1 text-sm text-muted-foreground">按基金汇总，可展开查看各购买平台。</p>}
         </div>
         <div className="flex items-center gap-3">
-          <p aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">显示 {groups.length} 只基金</p>
+          <p aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">{scope !== "all" && <span className="sr-only">{HOLDING_FUND_LABELS[scope]}，</span>}显示 {groups.length} 只基金{groups.length > settledFundCount && `，其中 ${groups.length - settledFundCount} 只仅待确认`}</p>
           <button type="button" onClick={resetFilters} disabled={!canReset}
             className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-copper disabled:opacity-40">
             <RotateCcw className="size-3.5" aria-hidden="true" />恢复默认
@@ -166,6 +212,8 @@ export function HoldingsExplorer({ positions, history, names, managers, qdiiFund
         </div>
       </div>
 
+      {mobile && categories && <MobileCategories>{categories}</MobileCategories>}
+      {mobile && sortedGroups.length > 0 && <div className="flex justify-between px-2 text-xs text-muted-foreground"><span>基金 / 代码</span><span>持仓市值 / 持仓收益</span></div>}
       <div id="holdings-results" className="space-y-3">
         {sortedGroups.length ? sortedGroups.map((group) => <HoldingCard key={group.symbol} group={group} showNumbers={showNumbers}
           syncError={syncErrors[group.symbol]} fundOptions={names} fundManagers={managers} />) : (
@@ -190,29 +238,44 @@ function HoldingCard({ group, showNumbers, fundOptions, fundManagers, syncError 
   syncError?: string;
 }) {
   const channels = groupHoldingChannels(group.positions);
+  const mobile = useContext(SiteContext) === "mobile";
   return <details id={`holding-${group.symbol}`} className="group scroll-mt-24 overflow-hidden rounded-2xl border border-border bg-card open:border-copper/40">
-    <summary className="grid cursor-pointer list-none items-center gap-x-4 gap-y-3 px-5 py-4 hover:bg-muted/25 lg:grid-cols-[minmax(0,1fr)_minmax(0,32rem)_auto] [&::-webkit-details-marker]:hidden">
+    {mobile ? <summary className="phone-holding-row">
+      <span className="font-medium leading-snug wrap-anywhere">{group.name}</span>
+      <strong><PrivateValue visible={showNumbers}><Money value={group.marketValue} /></PrivateValue></strong>
+      <span className="text-xs text-muted-foreground">{group.symbol}{group.pendingCount > 0 && ` · ${group.pendingCount} 笔待确认`}{group.unvaluedCount > 0 && " · 缺估值"}</span>
+      <span className="text-xs"><PrivateValue visible={showNumbers}><Money value={group.holdingPnl} signed /></PrivateValue></span>
+      <ChevronDown size={15} aria-hidden />
+    </summary> : <summary className="grid cursor-pointer list-none items-center gap-x-4 gap-y-3 px-5 py-4 hover:bg-muted/25 pc:grid-cols-[minmax(0,1fr)_minmax(0,32rem)_auto] [&::-webkit-details-marker]:hidden">
       <div className="min-w-0">
         <h3 className="text-sm font-semibold leading-snug">{group.name}</h3>
         <p className="mt-1 text-xs text-muted-foreground">
           <span className="font-mono text-copper">{group.symbol}</span>
-          {group.category !== "nasdaq" ? ` · ${HOLDING_FUND_LABELS[group.category]}` : ""}
-          {group.incomeDate ? ` · 估值展示日 ${group.incomeDate}` : ""}
+          {` · ${HOLDING_FUND_LABELS[group.category]}`}
+          {group.navAsOf ? ` · 净值日 ${group.navAsOf}` : ""}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          {sourceDescription(group) || `${group.pendingCount} 笔待确认申购`}
+          {[sourceDescription(group), group.pendingCount > 0 && `${group.pendingCount} 笔待确认申购`].filter(Boolean).join(" · ")}
           {group.unvaluedCount ? ` · ${group.unvaluedCount} 笔估值缺口` : ""}
         </p>
       </div>
-      <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+      <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 pc:grid-cols-4">
         <CardMetric label={group.unvaluedCount ? "已估值市值" : "持仓市值"}><PrivateValue visible={showNumbers}><Money value={group.marketValue} /></PrivateValue></CardMetric>
         <CardMetric label="持仓收益"><PrivateValue visible={showNumbers}><Money value={group.holdingPnl} signed /></PrivateValue></CardMetric>
         <CardMetric label="收益率"><PrivateValue visible={showNumbers}><GainRate rate={group.gainRate} /></PrivateValue></CardMetric>
         <CardMetric label={incomeLabel(group.incomeDate)}><PrivateValue visible={showNumbers}><Money value={group.today} signed /></PrivateValue></CardMetric>
       </div>
       <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
-    </summary>
+    </summary>}
     <div className="space-y-3 border-t border-border bg-background/45 px-5 py-4">
+      {mobile && <>
+        <h3 className="text-sm font-semibold">{group.name}</h3>
+        <p className="text-xs text-muted-foreground">{[HOLDING_FUND_LABELS[group.category], sourceDescription(group), group.navAsOf && `净值日 ${group.navAsOf}`].filter(Boolean).join(" · ")}</p>
+        <div className="grid grid-cols-2 gap-2">
+          <CardMetric label="收益率"><PrivateValue visible={showNumbers}><GainRate rate={group.gainRate} /></PrivateValue></CardMetric>
+          <CardMetric label={incomeLabel(group.incomeDate)}><PrivateValue visible={showNumbers}><Money value={group.today} signed /></PrivateValue></CardMetric>
+        </div>
+      </>}
       {syncError ? <p className="text-xs text-limit">净值更新暂缓，估值沿用账本中最近可用的净值。</p> : null}
       {group.unvaluedCount > 0 ? <p className="text-xs text-limit">{group.unvaluedCount} 笔持仓缺少可用净值或份额，未计入市值与收益。</p> : null}
       {syncError || group.unvaluedCount > 0 ? <RefreshFundNav code={group.symbol} /> : null}
@@ -249,7 +312,7 @@ function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers
       </div>
       <ChannelActions channel={channel} fundOptions={fundOptions} fundManagers={fundManagers} />
     </div>
-    <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3 lg:grid-cols-6">
+    <div className="grid grid-cols-2 gap-x-4 gap-y-3 pc:grid-cols-6">
       <CardMetric label={channel.unvaluedCount ? "已估值市值" : "持仓市值"}><PrivateValue visible={showNumbers}><Money value={channel.marketValue} /></PrivateValue></CardMetric>
       <CardMetric label="持仓成本"><PrivateValue visible={showNumbers}><Money value={settled ? channel.cost : null} /></PrivateValue></CardMetric>
       <CardMetric label="持有份额"><PrivateValue visible={showNumbers}><Qty value={channel.shares} /></PrivateValue></CardMetric>

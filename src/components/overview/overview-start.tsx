@@ -1,8 +1,8 @@
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { ArrowRight, Radar, Wallet } from "lucide-react";
 
 export function OverviewStart() {
-  return <section aria-labelledby="overview-start" className="flex min-w-0 flex-col rounded-2xl border border-border bg-card px-5 py-5 shadow-sm lg:px-6">
+  return <section aria-labelledby="overview-start" className="flex min-w-0 flex-col rounded-2xl border border-border bg-card px-5 py-5 shadow-sm pc:px-6">
     <h2 id="overview-start" className="text-base font-semibold">开始记录</h2>
     <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">把已有持仓或计划加入账本，这里会汇总各平台的进度。</p>
     <div className="mt-4 grid gap-2">

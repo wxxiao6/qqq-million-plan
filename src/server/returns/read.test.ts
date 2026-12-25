@@ -1,6 +1,7 @@
 import { expect, it } from "vitest";
 import { isolatedLedger } from "@/test/isolated-ledger";
 import { localFundDatabase } from "@/server/funds/database";
+import { summarizeHoldingAssets } from "@/lib/holding-asset-history";
 import { summarizeHoldingReturnHistory } from "@/lib/holding-return-history";
 import { readHoldingReturnHistory } from "./read";
 
@@ -28,6 +29,10 @@ it("reads owner-scoped raw holdings, authoritative NAVs, and the dated baseline 
   expect(result.series.map(({ account }) => account)).toEqual(["jd"]);
   expect(trend.points.map(({ daily }) => daily)).toEqual([0, 100, 120]);
   expect(trend.pendingCash).toBe(100);
+  expect(result.series[0].assets).toBeUndefined();
+  const holdings = await readHoldingReturnHistory(localFundDatabase(fixture.db), "trend-owner", "2026-11-06", { includeAssets: true });
+  expect(summarizeHoldingReturnHistory(holdings.dates, holdings.series)).toEqual(trend);
+  expect(summarizeHoldingAssets(holdings.series, 7).points.map(p => p.total)).toEqual([100, 1420, 1540, 1540, 1540]);
   expect(fixture.db.prepare("SELECT total_changes() AS n").get()).toEqual(before);
 });
 
@@ -58,4 +63,15 @@ it("keeps each named platform's units and dated calibrations separate from legac
   expect(last(a)).toMatchObject({ daily: 120, cumulative: 220 });
   expect(last(b)).toMatchObject({ daily: 20, cumulative: 40 });
   expect(last(undefined)).toMatchObject({ daily: 7, cumulative: 14 });
+});
+
+it("carries a pre-window NAV, with a closed subscription counted only during its pending interval", async () => {
+  fixture.db.exec(`INSERT INTO users(id,email,password_hash,role,created_at) VALUES ('asset-owner','asset@example.invalid','fixture','admin','2026-09-01');
+    INSERT INTO positions(account,exposure,symbol,shares,cost,status,recorded_on,updated_at,execution_on,closed_on,user_id)
+    VALUES ('jd','nasdaq','016452',10,100,'settled','2026-09-01','2026-09-01',NULL,NULL,'asset-owner'),
+      ('jd','nasdaq','016452',NULL,17,'cancelled','2026-11-03','2026-11-05','2026-11-03','2026-11-05','asset-owner');
+    INSERT INTO nav_snapshots(symbol,as_of,nav,source) VALUES ('016452','2026-09-21',13,'manual');`);
+  const history = await readHoldingReturnHistory(localFundDatabase(fixture.db), "asset-owner", "2026-11-06", { includeAssets: true });
+  expect(summarizeHoldingAssets(history.series, 30).points).toHaveLength(30);
+  expect(summarizeHoldingAssets(history.series, 7).points.map(p => p.total)).toEqual([130, 130, 130, 147, 147, 130, 130]);
 });

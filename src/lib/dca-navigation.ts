@@ -15,7 +15,9 @@ export function readDcaFilters(params: Query): DcaFilters {
   const channel = params.planChannel === "direct" || params.planChannel === "agency" ? params.planChannel : "all";
   const detail = typeof params.platform === "string" && isSafePlatformDetail(params.platform) ? params.platform : "all";
   return {
-    status: params.planStatus === "active" || params.planStatus === "paused" || params.planStatus === "ended" ? params.planStatus : "all",
+    // The plan page opens on plans that can still run. Paused and ended plans
+    // remain in the data model and history views, but are not the default list.
+    status: params.planStatus === "paused" || params.planStatus === "ended" ? params.planStatus : "active",
     channel,
     detail: channel === "direct" && detail !== "all" ? normalizeDirectPlatformDetail(detail) : detail,
     query: typeof params.q === "string" ? params.q.trim().slice(0, 100) : "",

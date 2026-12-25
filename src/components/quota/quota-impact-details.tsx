@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { dcaFilterHref } from "@/lib/dca-navigation";
 import { formatMoney } from "@/lib/format";
 import type { DatedQuotaRule, QuotaAssessment, QuotaImpact } from "@/lib/quota-impact";

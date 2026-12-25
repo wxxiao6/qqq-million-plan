@@ -1,4 +1,4 @@
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { ArrowUpRight, ChevronDown, Clock3 } from "lucide-react";
 import { parseRecordFilters, recordsHref } from "@/lib/record-filters";
 import type { InvestmentOverview } from "@/server/overview/model";

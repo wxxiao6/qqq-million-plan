@@ -3,7 +3,7 @@
 import { fundDatabase } from "../funds/database";
 import { attachFundNavStatement, readPersonalFund } from "../funds/personal";
 import { requireUser } from "@/server/auth/context";
-import { revalidatePath } from "next/cache";
+import { revalidatePages } from "@/server/revalidate-pages";
 import { resolveHoldingNumbers } from "@/lib/holding-input";
 import { isISODate, todayISO } from "@/lib/format";
 import { getDb } from "../db";
@@ -57,13 +57,13 @@ function touch() {
 }
 
 function invalidateViews() {
-  revalidatePath("/");
-  revalidatePath("/holdings");
-  revalidatePath("/holdings/overview");
-  revalidatePath("/holdings/manage");
-  revalidatePath("/dca");
-  revalidatePath("/records");
-  revalidatePath("/quota");
+  revalidatePages("/");
+  revalidatePages("/holdings");
+  revalidatePages("/holdings/overview");
+  revalidatePages("/holdings/manage");
+  revalidatePages("/dca");
+  revalidatePages("/records");
+  revalidatePages("/quota");
 }
 
 async function cloudDatabase(): Promise<ReconcileD1> {

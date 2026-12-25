@@ -1,6 +1,7 @@
 import { recordQueryRules } from "./record-filters";
 import { isSafePlatformDetail } from "./purchase-platform";
 import { FUND_THEME_LABELS } from "./fund-theme";
+import { researchPaths } from "./research-paths";
 
 type QueryValue = string | string[] | undefined;
 type Filter = (value: string) => boolean;
@@ -14,6 +15,8 @@ const holdingsFilters = { fund: (value: string) => /^\d{6}$/.test(value), accoun
 const DESTINATIONS: Record<string, Destination> = {
   "/": { label: "总览" },
   "/market": { label: "行情" },
+  "/market/temperature": { label: "纳指温度计" },
+  ...Object.fromEntries(researchPaths.map((path) => [path, { label: "纳指策略实验室" }])),
   "/holdings": { label: "收益与持仓", filters: holdingsFilters },
   "/holdings/manage": { label: "收益与持仓", filters: holdingsFilters },
   "/dca": {

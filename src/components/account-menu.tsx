@@ -1,5 +1,7 @@
 "use client";
 
+import { useSiteHref } from "@/components/site-navigation";
+
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { DropdownMenu } from "radix-ui";
@@ -8,6 +10,7 @@ import { toast } from "sonner";
 
 export function AccountMenu({ email }: { email: string }) {
   const router = useRouter();
+  const resolveHref = useSiteHref();
   const [busy, setBusy] = useState(false);
   const name = email.split("@")[0];
 
@@ -16,7 +19,7 @@ export function AccountMenu({ email }: { email: string }) {
     try {
       const response = await fetch("/api/auth/logout", { method: "POST" });
       if (!response.ok) throw new Error("logout failed");
-      router.replace("/market");
+      router.replace(resolveHref("/market"));
       router.refresh();
     } catch {
       toast.error("退出失败，请稍后重试");
@@ -28,8 +31,8 @@ export function AccountMenu({ email }: { email: string }) {
     <DropdownMenu.Root>
       <DropdownMenu.Trigger asChild>
         <button type="button" className="account-trigger" aria-label={`账号菜单：${email}，已登录`}>
-          <span className="account-avatar relative" aria-hidden="true">{Array.from(name)[0]?.toUpperCase() || "U"}<span className="absolute right-0 bottom-0 size-2.5 rounded-full border-2 border-card bg-gain sm:hidden" /></span>
-          <span className="hidden min-w-0 text-left sm:block">
+          <span className="account-avatar relative" aria-hidden="true">{Array.from(name)[0]?.toUpperCase() || "U"}<span className="absolute right-0 bottom-0 size-2.5 rounded-full border-2 border-card bg-gain pc:hidden" /></span>
+          <span className="hidden min-w-0 text-left pc:block">
             <span className="block max-w-28 truncate text-sm font-medium">{name}</span>
             <span className="mt-0.5 flex items-center gap-1 text-[11px] text-muted-foreground"><span className="size-1.5 rounded-full bg-gain" />已登录</span>
           </span>

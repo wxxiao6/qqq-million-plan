@@ -144,7 +144,7 @@ export function BulkPlanDialog() {
 
   return <Dialog open={open} onOpenChange={(next) => { if (!busy) setOpen(next); }}>
     <DialogTrigger asChild><Button type="button" variant="outline"><ListPlus aria-hidden="true" />批量添加</Button></DialogTrigger>
-    <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-4xl" showCloseButton={!busy}>
+    <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 pc:max-w-4xl" showCloseButton={!busy}>
       <DialogHeader className="shrink-0 border-b border-border px-6 py-5 pr-12 text-left">
         <DialogTitle>{submitted ? "批量添加结果" : preview ? "核对批量定投" : "批量添加定投"}</DialogTitle>
         <DialogDescription>把京东、支付宝等平台的已有计划整理到一个账本。请以各平台的实际扣款为准。</DialogDescription>
@@ -178,7 +178,7 @@ export function BulkPlanDialog() {
             <p>受理时段留空按 15:00 前处理。手续费类型可填费率或固定金额，费率列的 0.1 表示 0.1%。</p>
           </div>
         </div> : <div className="space-y-4">
-          <table className="w-full border-collapse text-left text-sm">
+          <table className="stacked-list bulk-plan-list w-full border-collapse text-left text-sm">
             <thead className="text-xs text-muted-foreground"><tr>{["表格行", "基金与平台", "每期投入", "首期 / 下次安排", "记账预览", "结果"].map((heading) => <th key={heading} scope="col" className="border-b border-border px-2 py-2 font-medium">{heading}</th>)}</tr></thead>
             <tbody>{preview.rows.map((row) => <BulkPlanRow key={row.line} row={row} outcome={outcomes[row.line]}
               checked={selected.has(row.line)} selectable={!submitted && !busy && row.state === "ready"} onToggle={() => toggle(row.line)} />)}</tbody>
@@ -209,12 +209,12 @@ function BulkPlanRow({ row, outcome, checked, selectable, onToggle }: {
   const status = outcome?.state ?? row.state;
   const statusLabel = { created: "已添加", skipped: "已跳过", failed: "未成功", ready: "可添加", invalid: "需修改" }[status];
   return <tr className="border-b border-border/60 align-top last:border-0">
-    <td className="whitespace-nowrap px-2 py-3 font-mono text-xs">{selectable ? <input type="checkbox" aria-label={`选中第 ${row.line} 行`} checked={checked} onChange={onToggle} className="mr-2 size-3.5 accent-[var(--copper)]" /> : null}{row.line}</td>
+    <td data-label="表格行" className="whitespace-nowrap px-2 py-3 font-mono text-xs">{selectable ? <input type="checkbox" aria-label={`选中第 ${row.line} 行`} checked={checked} onChange={onToggle} className="mr-2 size-3.5 accent-[var(--copper)]" /> : null}{row.line}</td>
     <td className="min-w-40 px-2 py-3"><p className="font-medium">{row.label ?? (row.symbol || "基金未填写")}</p><p className="mt-1 text-xs text-muted-foreground">{row.symbol || "—"} · {row.platformName ?? (row.account ? dcaAccountLabel(row.account) : "平台未填写")}</p></td>
-    <td className="whitespace-nowrap px-2 py-3">{row.amount == null ? "—" : <DcaAmount value={row.amount} />}{row.frequency ? <p className="mt-1 text-xs text-muted-foreground">{row.frequency}</p> : null}</td>
-    <td className="whitespace-nowrap px-2 py-3 font-mono text-xs">{row.firstDate ?? "—"}{row.nextDate && row.nextDate !== row.firstDate ? <p className="mt-1 text-muted-foreground">{row.nextDate}</p> : null}</td>
-    <td className="whitespace-nowrap px-2 py-3 text-xs">{row.receipt ? <>{row.receipt.count} 笔 · <DcaAmount value={row.receipt.total} />{row.requiresConfirmation ? <p className="mt-1 text-muted-foreground">历史 {row.historicalCount} 笔</p> : null}</> : "—"}</td>
-    <td className="min-w-36 px-2 py-3 text-xs"><p className={status === "invalid" || status === "failed" ? "font-medium text-loss" : "font-medium"}>{statusLabel}</p>
+    <td data-label="每期投入" className="whitespace-nowrap px-2 py-3">{row.amount == null ? "—" : <DcaAmount value={row.amount} />}{row.frequency ? <p className="mt-1 text-xs text-muted-foreground">{row.frequency}</p> : null}</td>
+    <td data-label="首期 / 下次安排" className="whitespace-nowrap px-2 py-3 font-mono text-xs">{row.firstDate ?? "—"}{row.nextDate && row.nextDate !== row.firstDate ? <p className="mt-1 text-muted-foreground">{row.nextDate}</p> : null}</td>
+    <td data-label="记账预览" className="whitespace-nowrap px-2 py-3 text-xs">{row.receipt ? <>{row.receipt.count} 笔 · <DcaAmount value={row.receipt.total} />{row.requiresConfirmation ? <p className="mt-1 text-muted-foreground">历史 {row.historicalCount} 笔</p> : null}</> : "—"}</td>
+    <td data-label="结果" className="min-w-36 px-2 py-3 text-xs"><p className={status === "invalid" || status === "failed" ? "font-medium text-loss" : "font-medium"}>{statusLabel}</p>
       {outcome?.reason || row.reason ? <p className="mt-1 leading-relaxed text-muted-foreground">{outcome?.reason ?? row.reason}</p> : null}</td>
   </tr>;
 }

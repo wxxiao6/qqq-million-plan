@@ -244,6 +244,11 @@ export function seedNasdaqFundCatalog(database: Database.Database): number {
     channelUnavailable.run("https://www.nffund.com/new/personal-financing/detail.html?fundCode=021000",
       "暂设仅直销：南方基金该 I 类份额官网销售机构栏目当前仅列直销，未列代销",
       new Date().toISOString().slice(0, 10), "021000");
+    const gfFSource = "https://gfwx.gffunds.com.cn/funds/?fundcode=021778";
+    channelVerify.run(gfFSource, "广发基金人民币 F 份额页列出网上及柜台直销，并提供购买和定投入口",
+      "2026-12-14", "021778", "direct", "基金管理人直销");
+    channelUnavailable.run(gfFSource, "人民币 F 份额仅直销：广发基金该份额销售机构栏仅列直销，未列代销",
+      "2026-12-14", "021778");
     // 天弘基金 022525 官方份额页明确列示这六家代销机构。
     for (const seller of [
       "腾安基金销售（深圳）有限公司",

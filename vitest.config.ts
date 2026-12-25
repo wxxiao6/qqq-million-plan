@@ -7,6 +7,8 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      "@qmp/pc": path.resolve(__dirname, "apps/pc/src"),
+      "@qmp/mobile": path.resolve(__dirname, "apps/mobile/src"),
       "@": path.resolve(__dirname, "src"),
     },
   },

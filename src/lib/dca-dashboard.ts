@@ -1,20 +1,12 @@
 import { sumMoney, roundMoney, decimal } from "./decimal";
-import { advanceDebitDate, DCA_SHARE_CLASSES, type DcaPlanView } from "./dca";
+import { advanceDebitDate, type DcaPlanView } from "./dca";
 import { dcaInstallments, dcaTermsOn, nextDcaInstallment } from "./dca-schedule";
 import { shiftISO } from "./format";
 import { filterBySalesChannel, rowSalesChannel, salesDetail, type SalesChannelFilter } from "./sales-channel-filter";
 
 type Execution = { planId: number; executionOn: string | null; recordedOn: string | null };
 
-export function matchDcaFundQuery(query: string) {
-  const terms = query.normalize("NFKC").toLowerCase().trim().split(/\s+/).filter(Boolean);
-  return (plan: Pick<DcaPlanView, "symbol" | "name" | "shareClass">) => {
-    const name = (plan.name ?? "").normalize("NFKC").toLowerCase();
-    return terms.every((term) => /^\d{6}$/.test(term) ? plan.symbol === term
-      : DCA_SHARE_CLASSES.some((share) => share.toLowerCase() === term) ? plan.shareClass.toLowerCase() === term
-      : name.includes(term) || plan.symbol.includes(term));
-  };
-}
+export { matchFundQuery as matchDcaFundQuery } from "./fund-search";
 
 /** Pending includes earlier months and paused/ended plans; failed/cancelled never count as assets. */
 export function summarizeDcaProgress(records: Array<{ status: string; executionOn: string | null; recordedOn: string | null; cashDebited: number }>, today: string) {

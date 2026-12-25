@@ -19,7 +19,9 @@
       }
     ],
     "paths": {
-      "@/*": ["./src/*"]
+      "@/*": ["./src/*"],
+      "@qmp/pc/*": ["./apps/pc/src/*"],
+      "@qmp/mobile/*": ["./apps/mobile/src/*"]
     }
   },
   "include": [

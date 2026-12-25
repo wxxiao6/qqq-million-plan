@@ -1,12 +1,14 @@
 import { decimal, roundMoney, sumMoney } from "./decimal";
 import { isISODate, isWeekdayISO, shiftISO } from "./format";
+import { buildAssetDays, type AssetDay } from "./holding-asset-history";
 import { effectivePlatformKey } from "./named-platform";
 
 export const RETURN_WINDOW_DAYS = 30;
 
 type HistoryIdentity = { account: string; platformKey?: string | null; symbol: string; exposure: "nasdaq" | "fund" };
 export type HistoryLot = HistoryIdentity & {
-  status: "settled" | "pending"; shares: number | null; cost: number; cashDebited: number;
+  status: "settled" | "pending" | "failed" | "cancelled"; shares: number | null; cost: number; cashDebited: number;
+  executionOn?: string | null; recordedOn?: string | null; confirmedOn?: string | null; closedOn?: string | null;
   tDate: string | null; coveredOn: string | null; estimated: number;
 };
 export type HistoryBaseline = HistoryIdentity & { id: number; asOf: string; shares: number };
@@ -17,12 +19,13 @@ type HoldingDay = {
 };
 export type HoldingReturnSeries = HistoryIdentity & {
   days: HoldingDay[];
+  assets?: ReturnType<typeof buildAssetDays>;
   undatedCount: number;
   estimated: boolean;
   pendingCash: number;
   pendingCount: number;
 };
-export type HoldingReturnHistory = { dates: string[]; series: HoldingReturnSeries[] };
+export type HoldingReturnHistory = { dates: string[]; series: HoldingReturnSeries[]; currentAssets?: AssetDay };
 export type HoldingReturnPoint = {
   date: string; cumulative: number | null; daily: number | null;
   missingFundCount: number; bookedCost: number;
@@ -34,7 +37,7 @@ export function holdingReturnStart(today: string) {
 
 type HoldingEvent = { date: string; shares: number; cost: number; balance: boolean; estimated: boolean };
 
-function prepareSeries(identity: HistoryIdentity, lots: HistoryLot[], balances: HistoryBaseline[], dates: string[], start: string, quotes: Map<string, number>): HoldingReturnSeries {
+function prepareSeries(identity: HistoryIdentity, lots: HistoryLot[], balances: HistoryBaseline[], dates: string[], start: string, quotes: Map<string, number>, assetDates?: string[]): HoldingReturnSeries {
   // Retain the most recent revision for a cutoff. It applies after the price
   // movement for that date and may cover rows imported later.
   const revisions = new Map<string, HistoryBaseline>();
@@ -88,12 +91,13 @@ function prepareSeries(identity: HistoryIdentity, lots: HistoryLot[], balances: 
   });
   return {
     ...identity, days, undatedCount, estimated,
+    ...(assetDates && { assets: buildAssetDays(lots, revisions, assetDates, quotes) }),
     pendingCash: sumMoney(pending.map((lot) => lot.cashDebited)), pendingCount: pending.length,
   };
 }
 
 /** Prepare an independently filterable time series for each fund share and purchase platform. */
-export function buildHoldingReturnHistory(lots: HistoryLot[], balances: HistoryBaseline[], navs: HistoryNav[], today: string): HoldingReturnHistory {
+export function buildHoldingReturnHistory(lots: HistoryLot[], balances: HistoryBaseline[], navs: HistoryNav[], today: string, includeAssets = false): HoldingReturnHistory {
   const start = holdingReturnStart(today);
   const quoteDates = new Set<string>();
   const quotes = new Map<string, Map<string, number>>();
@@ -104,8 +108,9 @@ export function buildHoldingReturnHistory(lots: HistoryLot[], balances: HistoryB
     quotes.get(symbol)!.set(date, nav);
   }
   const isValuationDay = (date: string) => isWeekdayISO(date) || quoteDates.has(date);
-  const dates: string[] = [];
-  for (let date = start; date <= today; date = shiftISO(date, 1)) if (isValuationDay(date)) dates.push(date);
+  const calendar: string[] = [];
+  for (let date = start; date <= today; date = shiftISO(date, 1)) calendar.push(date);
+  const dates = calendar.filter(isValuationDay);
   const keys = new Map<string, { identity: HistoryIdentity; lots: HistoryLot[]; balances: HistoryBaseline[] }>();
   function byIdentity({ account, platformKey, symbol, exposure }: HistoryIdentity) {
     const key = JSON.stringify([effectivePlatformKey(account, platformKey), symbol]);
@@ -115,7 +120,7 @@ export function buildHoldingReturnHistory(lots: HistoryLot[], balances: HistoryB
   for (const lot of lots) byIdentity(lot).lots.push(lot);
   for (const baseline of balances) byIdentity(baseline).balances.push(baseline);
   return { dates, series: [...keys.values()].map(({ identity, lots, balances }) =>
-    prepareSeries(identity, lots, balances, dates, start, quotes.get(identity.symbol) ?? new Map())) };
+    prepareSeries(identity, lots, balances, dates, start, quotes.get(identity.symbol) ?? new Map(), includeAssets ? calendar : undefined)) };
 }
 
 /** Include gains only when all active fund shares in the chosen scope are comparable. */

@@ -1,5 +1,5 @@
 import { dcaFilterHref } from "@/lib/dca-navigation";
-import Link from "next/link";
+import Link from "@/components/site-navigation";
 import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { QuotaRuleBasis } from "@/components/quota/quota-impact-details";
 import type { QuotaAssessment, QuotaImpact } from "@/lib/quota-impact";

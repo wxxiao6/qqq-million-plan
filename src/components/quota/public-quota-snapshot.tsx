@@ -1,10 +1,14 @@
+import { matchFundQuery } from "@/lib/fund-search";
+import { Button } from "@/components/ui/button";
+import { PageForm as Form } from "@/components/site-navigation";
+import { FundSearch } from "@/components/fund-search";
 import catalog from "../../../config/nasdaq-funds.json";
 import snapshot from "../../../config/quota-public-snapshot.json";
 import { PageHeader } from "@/components/region";
 import { formatBeijingDateTime } from "@/lib/format";
 
 const quotes = new Map(snapshot.items.map((item) => [`${item.fundCode}:${item.channel}`, item]));
-const expected = catalog.funds.reduce((sum, fund) => sum + (fund.venue === "otc" ? 2 : 1), 0);
+const expected = catalog.funds.filter((fund) => fund.venue === "otc").length * 2;
 
 function PublicQuote({ code, channel, currency }: { code: string; channel: string; currency: string }) {
   const item = quotes.get(`${code}:${channel}`);
@@ -17,7 +21,8 @@ function PublicQuote({ code, channel, currency }: { code: string; channel: strin
 
 export function PublicQuotaSnapshot({ search }: { search?: string }) {
   const query = search?.trim().slice(0, 100) ?? "";
-  const visible = catalog.funds.filter((f) => `${f.code} ${f.name}`.toLowerCase().includes(query.toLowerCase()));
+  const matches = matchFundQuery(query);
+  const visible = catalog.funds.filter(({ code, name, shareClass, venue }) => venue === "otc" && matches({ symbol: code, name, shareClass }));
   const currencies = [...new Set(visible.map((f) => f.currency))];
   return <>
     <PageHeader title="额度雷达" lead="最近一次成功接收的公开额度快照" />
@@ -30,24 +35,23 @@ export function PublicQuotaSnapshot({ search }: { search?: string }) {
           这些金额仅代表快照当天；共享额度不能相加。点击额度可查看公告依据。
         </p>
       </div>
-      <form action="/quota" method="get" className="flex flex-wrap items-center gap-2">
-        <input aria-label="基金名称或代码" name="q" defaultValue={query} placeholder="基金名称或代码" maxLength={100}
-          className="h-9 rounded-md border border-input bg-background px-3 text-sm" />
-        <button type="submit" className="h-9 rounded-md border border-border px-3 text-sm">搜索</button>
-      </form>
+      <Form action="/quota" scroll={false} role="search" aria-label="快照基金查询" className="workspace-panel flex items-end gap-3">
+        <div className="min-w-0 flex-1 max-w-[32rem]"><FundSearch name="q" query={query} /></div>
+        <Button type="submit" className="h-10 px-5">查询</Button>
+        <span role="status" className="ml-auto inline-flex h-10 items-center text-sm text-muted-foreground">共 {visible.length} 只基金</span>
+      </Form>
       {currencies.map((currency) => <section key={currency} className="space-y-2" aria-label={currency}>
         <h2 className="text-lg font-semibold">{currency === "CNY" ? "人民币" : currency === "USD" ? "美元" : currency}额度</h2>
         <div className="overflow-x-auto rounded-xl border border-border">
-          <table className="w-full min-w-[39rem] text-left text-sm">
+          <table className="stacked-list snapshot-list w-full pc:min-w-[39rem] text-left text-sm">
             <thead className="bg-muted/30"><tr>
-              {["基金", "直销", "代销", "场内"].map((label) => <th key={label} scope="col" className="p-3 font-medium">{label}</th>)}
+              {["基金", "直销", "代销"].map((label) => <th key={label} scope="col" className="p-3 font-medium">{label}</th>)}
             </tr></thead>
             <tbody>
               {visible.filter((fund) => fund.currency === currency).map((fund) => <tr key={fund.code} className="border-t border-border">
                 <th scope="row" className="p-3 font-normal"><span className="mr-2 font-mono">{fund.code}</span>{fund.name}</th>
-                {["direct", "agency", "exchange"].map((channel) => <td key={channel} className="whitespace-nowrap p-3 tabular-nums">
-                  {(fund.venue === "exchange") === (channel === "exchange")
-                    ? <PublicQuote code={fund.code} channel={channel} currency={currency} /> : "—"}
+                {["direct", "agency"].map((channel) => <td key={channel} data-label={channel === "direct" ? "直销" : "代销"} className="whitespace-nowrap p-3 tabular-nums">
+                  <PublicQuote code={fund.code} channel={channel} currency={currency} />
                 </td>)}
               </tr>)}
             </tbody>

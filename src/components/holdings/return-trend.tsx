@@ -3,7 +3,7 @@
 import { useId, useMemo, useState } from "react";
 import { EyeOff, TrendingUp } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
-import { formatMoney, formatSignedMoney, fundNavDisplayDate } from "@/lib/format";
+import { formatMoney, formatSignedMoney } from "@/lib/format";
 import {
   RETURN_WINDOW_DAYS, summarizeHoldingReturnHistory, type HoldingReturnHistory, type HoldingReturnPoint,
 } from "@/lib/holding-return-history";
@@ -16,7 +16,7 @@ const PLOT = { left: 107, right: 928, top: 12, bottom: 183 };
 function ReturnChart({ points, mode, compact = false }: { points: HoldingReturnPoint[]; mode: ReturnMode; compact?: boolean }) {
   const width = compact ? 480 : WIDTH;
   const plot = compact ? { ...PLOT, left: 100, right: 460 } : PLOT;
-  const axisText = compact ? "text-[16px] sm:text-[11px]" : "text-[11px]";
+  const axisText = compact ? "text-[16px] pc:text-[11px]" : "text-[11px]";
   const [selectedDate, setSelectedDate] = useState("");
   const match = points.findIndex(({ date }) => date === selectedDate);
   const index = match < 0 ? points.length - 1 : match;
@@ -78,19 +78,19 @@ function ReturnChart({ points, mode, compact = false }: { points: HoldingReturnP
   </div>;
 }
 
-export function HoldingReturnTrend({ history, filtered = false, embedded = false }: { history: HoldingReturnHistory; filtered?: boolean; embedded?: boolean }) {
+export function HoldingReturnTrend({ history, range = "全部基金", embedded = false }: { history: HoldingReturnHistory; range?: string; embedded?: boolean }) {
   const title = useId();
   const visible = useAmountVisibility();
   const [mode, setMode] = useState<ReturnMode>("cumulative");
   const summary = useMemo(() => summarizeHoldingReturnHistory(history.dates, history.series), [history]);
-  const points = summary.points.map((point) => ({ ...point, date: fundNavDisplayDate(point.date) }));
+  const points = summary.points;
   const latest = points.at(-1);
   const hasChart = points.some(({ daily }) => daily != null);
-  return <section aria-labelledby={title} className={embedded ? "min-w-0 space-y-4 p-4 sm:p-5" : "min-w-0 space-y-4 rounded-2xl border border-border bg-card px-5 py-5 shadow-[0_5px_18px_rgba(24,46,87,.035)]"}>
+  return <section aria-labelledby={title} className={embedded ? "flex h-full min-w-0 flex-col justify-between gap-4 p-4 pc:p-5" : "min-w-0 space-y-4 rounded-2xl border border-border bg-card px-5 py-5 shadow-[0_5px_18px_rgba(24,46,87,.035)]"}>
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 id={title} className="flex items-center gap-2 text-lg font-semibold tracking-tight"><TrendingUp className="size-4 text-copper" aria-hidden />近期收益趋势</h2>
-        <p className="mt-1 text-sm text-muted-foreground">近 {RETURN_WINDOW_DAYS} 天 · {filtered ? "当前筛选" : "全部基金"} · 按收益日</p>
+        <p className="mt-1 text-sm text-muted-foreground">近 {RETURN_WINDOW_DAYS} 天 · {range} · 按实际净值日</p>
       </div>
       {visible && hasChart ? <div className="inline-flex gap-1 rounded-lg border border-border bg-muted/30 p-1" role="group" aria-label="收益曲线类型">
         {(["cumulative", "daily"] as const).map((choice) => <button key={choice} type="button"
