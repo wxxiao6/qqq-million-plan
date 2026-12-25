@@ -7,6 +7,8 @@ import { filterBySalesChannel, rowSalesChannel, salesDetail, type SalesChannelFi
 
 type Execution = { planId: number; executionOn: string | null; recordedOn: string | null };
 
+export { matchFundQuery as matchDcaFundQuery } from "./fund-search";
+
 /** Pending includes earlier months and paused/ended plans; failed/cancelled never count as assets. */
 export function summarizeDcaProgress(records: Array<{ status: string; executionOn: string | null; recordedOn: string | null; cashDebited: number }>, today: string) {
   const pending = records.filter((record) => record.status === "pending");

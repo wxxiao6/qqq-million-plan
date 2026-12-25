@@ -19,8 +19,8 @@ const from = `FROM dca_quota_reviews r JOIN dca_plans p ON p.id=r.plan_id
 export async function listQuotaReviews(db: ReconcileD1, userId: string, today: string) {
   const [rows] = await db.batch([db.prepare(`SELECT p.id AS planId,r.execution_on AS date,f.name,p.symbol,p.channel_kind AS channel,
     r.planned_amount AS planned,r.daily_limit AS cap,r.outcome,x.cash_debited AS cash,x.id AS recordId,x.updated_at AS version
-    ${from} JOIN nasdaq_funds f ON f.code=p.symbol WHERE p.user_id=? AND r.execution_on<=? AND (r.outcome='pending' OR r.execution_on=?)
-    ORDER BY r.execution_on DESC,p.id`).bind(userId,today,today)]);
+    ${from} JOIN nasdaq_funds f ON f.code=p.symbol WHERE p.user_id=? AND r.execution_on<=?
+    ORDER BY r.execution_on DESC,p.id`).bind(userId,today)]);
   return rows.results as QuotaReview[];
 }
 export type ReviewInput = Pick<QuotaReview,'planId'|'date'|'recordId'|'version'> & { cash: number | null };

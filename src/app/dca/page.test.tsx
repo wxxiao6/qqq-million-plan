@@ -1,3 +1,6 @@
+vi.mock("next/navigation", async original => ({
+  ...await original<typeof import("next/navigation")>(), useRouter: () => ({ refresh: vi.fn() }),
+}));
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 

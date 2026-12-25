@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PositionDetail } from "@/server/ledger";
-import { filterHoldingPositions, filterHoldingPurchaseScope, fundIncomeDate, groupHoldingChannels, groupNasdaqHoldings, isQdiiFund, sortHoldingGroups, summarizeNasdaqHoldings } from "./holdings-dashboard";
+import { compareHoldingCategories, filterHoldingPositions, filterHoldingPurchaseScope, fundIncomeDate, groupHoldingChannels, groupNasdaqHoldings, isQdiiFund, sortHoldingGroups, summarizeNasdaqHoldings } from "./holdings-dashboard";
 
 function row(input: Partial<PositionDetail> & Pick<PositionDetail, "id" | "symbol" | "status">): PositionDetail {
   return {
@@ -197,5 +197,50 @@ describe("持仓排序", () => {
     ], {});
     expect(sortHoldingGroups(incomplete, "gainRate").map((group) => group.symbol)).toEqual(["001", "002", "003"]);
     expect(sortHoldingGroups(incomplete, "dayGain").map((group) => group.symbol)).toEqual(["001", "002", "003"]);
+  });
+});
+
+describe("持仓分类对比", () => {
+  const names = { "016452": "南方纳斯达克100", "008986": "广发上海金", "007721": "天弘标普500" };
+  it("同一基金跨平台去重，仓位与收益按金额合并，待确认只列笔数", () => {
+    const rows = [
+      row({ id: 1, symbol: "016452", status: "settled", marketValue: 180 }),
+      row({ id: 2, symbol: "016452", status: "settled", account: "jd", marketValue: 120, cost: 150 }),
+      row({ id: 3, symbol: "008986", status: "settled", marketValue: 100, cost: 125 }),
+      row({ id: 4, symbol: "007721", status: "pending", marketValue: 2000 }),
+      row({ id: 5, symbol: "016452", status: "pending", cashDebited: 1000 }),
+      row({ id: 6, symbol: "900000", status: "failed" }),
+    ];
+    const { categories, total } = compareHoldingCategories(groupNasdaqHoldings(rows, names));
+    expect(total).toMatchObject({ marketValue: 400, holdingPnl: 25, pendingCount: 2 });
+    expect(categories).toMatchObject([
+      { key: "nasdaq", heldFunds: 1, share: 0.75, summary: { holdingPnl: 50, gainRate: 0.2, pendingCount: 1 } },
+      { key: "sp500", heldFunds: 0, share: null, summary: { marketValue: null, holdingPnl: null, gainRate: null } },
+      { key: "gold", heldFunds: 1, share: 0.25, summary: { holdingPnl: -25, gainRate: -0.2 } },
+    ]);
+    const jd = filterHoldingPurchaseScope(rows, {}, "jd");
+    expect(compareHoldingCategories(groupNasdaqHoldings(jd, names)).categories).toMatchObject([
+      { key: "nasdaq", share: 1, summary: { marketValue: 120, holdingPnl: -30 } },
+    ]);
+  });
+
+  it("部分缺估值时仅合计已估值损益，不生成该类收益率，也不遗漏其他类别", () => {
+    const groups = groupNasdaqHoldings([
+      row({ id: 1, symbol: "016452", status: "settled" }),
+      row({ id: 2, symbol: "016452", status: "settled", marketValue: null }),
+      row({ id: 3, symbol: "888888", exposure: "fund", status: "settled", marketValue: null }),
+      row({ id: 4, symbol: "008986", status: "settled", marketValue: 0 }),
+    ], names);
+    expect(compareHoldingCategories(groups).categories).toMatchObject([
+      { key: "nasdaq", share: 1, summary: { marketValue: 120, holdingPnl: 20, unvaluedCount: 1, gainRate: null } },
+      { key: "gold", share: 0, summary: { marketValue: 0, holdingPnl: -100, gainRate: -1 } },
+      { key: "fund", share: null, summary: { marketValue: null, unvaluedCount: 1, gainRate: null } },
+    ]);
+  });
+
+  it("空组合或市值合计为零时不显示虚假的仓位", () => {
+    expect(compareHoldingCategories([]).categories).toEqual([]);
+    const groups = groupNasdaqHoldings([row({ id: 1, symbol: "008986", status: "settled", marketValue: 0 })], names);
+    expect(compareHoldingCategories(groups).categories[0].share).toBeNull();
   });
 });

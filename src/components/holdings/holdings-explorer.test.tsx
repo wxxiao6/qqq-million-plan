@@ -62,3 +62,14 @@ it("有净值但缺少份额的基金不计入市值日期分布", () => {
   expect(text).not.toContain("12月1日");
   expect(text).toContain("已计入 1/2 只基金（部分）");
 });
+
+it("全部类别逐只展示 38 只基金，跨平台同一基金合并并在折叠时提示待确认", () => {
+  const funds = Array.from({ length: 38 }, (_, index) => holding(index + 1, index < 35 ? "nasdaq" : "fund", "2026-12-02", 2));
+  const pending: PositionDetail = { ...funds[0], account: "jd", id: 39, status: "pending", shares: null, marketValue: null, today: null, holdingPnl: null };
+  const html = renderToStaticMarkup(<HoldingsExplorer positions={[...funds, pending]} today="2026-12-03"
+    history={{ dates: [], series: [] }} names={{}} managers={{}} qdiiFunds={{}} />);
+  const $ = load(html);
+  const cards = $("#holdings-results > details");
+  expect(cards.map((_, card) => $(card).attr("id")).get().sort()).toEqual(funds.map(row => `holding-${row.symbol}`));
+  expect($("#holding-000001 > summary").text()).toContain("1 笔待确认申购");
+});

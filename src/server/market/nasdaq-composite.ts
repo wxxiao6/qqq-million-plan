@@ -37,6 +37,18 @@ export function lastClosedDate(now: Date, calendar?: CalendarPayload) {
   return day;
 }
 
+function closedSessionCutoff(now: Date, calendar?: CalendarPayload) {
+  const { date, time } = easternTime(now);
+  const current = calendar?.data?.clndr_dt?.slice(0, 10) === date ? calendar : undefined;
+  // A previous-session field can lag behind a published Friday close.
+  // Use the clock and today's hours to bound candles, rather than truncating
+  // both providers to that older field.
+  let day = current?.data?.isBusinessDay !== false && time >= sessionClose(date, current)
+    ? date : shiftISO(date, -1);
+  while (!isWeekdayISO(day)) day = shiftISO(day, -1);
+  return day;
+}
+
 function indexValue(value: unknown) {
   if (typeof value !== "string" || !/^(?:\d+|\d{1,3}(?:,\d{3})+)(?:\.\d+)?$/.test(value)) return NaN;
   return Number(value.replaceAll(",", ""));
@@ -114,30 +126,29 @@ export async function loadCompositeHistory(): Promise<CompositeHistory> {
   const { date } = easternTime(now);
   const from = shiftISO(date, -91);
   const query = new URLSearchParams({ assetclass: "index", fromdate: from, todate: date, limit: "100" });
-  const [calendar, primary] = await Promise.all([
+  const [calendar, primary, secondary] = await Promise.all([
     fetchData<CalendarPayload>("https://api.nasdaq.com/api/market-info"),
     fetchData<NasdaqPayload>(`https://api.nasdaq.com/api/quote/COMP/historical?${query}`),
+    fetchData<TencentPayload>("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=us.IXIC,day,,,100,qfq"),
   ]);
-  const through = lastClosedDate(now, calendar);
+  const through = closedSessionCutoff(now, calendar);
+  const expected = lastClosedDate(now, calendar);
   let bars = primary && usableHistory(() => readCompositeBars(primary, from, through), from);
   let source: CompositeHistory["source"] = "nasdaq";
-  if (bars?.at(-1)?.date !== through) {
-    const payload = await fetchData<TencentPayload>("https://web.ifzq.gtimg.cn/appstock/app/fqkline/get?param=us.IXIC,day,,,100,qfq");
-    const closeTime = through === date ? sessionClose(date, calendar) : undefined;
-    const backup = payload && usableHistory(() => readTencentBars(payload, from, through, closeTime), from);
-    if (backup && (!bars || backup[backup.length - 1].date > bars[bars.length - 1].date)) {
-      bars = backup;
-      source = "tencent";
-    }
+  const closeTime = through === date ? sessionClose(date, calendar) : undefined;
+  const backup = secondary && usableHistory(() => readTencentBars(secondary, from, through, closeTime), from);
+  if (backup && (!bars || backup[backup.length - 1].date > bars[bars.length - 1].date)) {
+    bars = backup;
+    source = "tencent";
   }
   const end = bars?.at(-1)?.date;
   if (bars && end && end >= cached.bars[cached.bars.length - 1].date) {
-    cached = { bars, source, historical: end !== through };
+    cached = { bars, source, historical: end < expected };
   } else {
     cached = { ...cached, historical: true };
   }
-  // Aligned boundaries recheck at the exchange close even after a late intraday request.
-  const interval = cached.historical ? 60_000 : 30 * 60_000;
+  // Recheck published prices at most one minute later, including at the close.
+  const interval = 60_000;
   retryAt = (Math.floor(now.getTime() / interval) + 1) * interval;
   return cached;
 }

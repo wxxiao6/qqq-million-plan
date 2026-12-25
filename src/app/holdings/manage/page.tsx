@@ -29,7 +29,7 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
   }
 
   const valuationDay = beijingTodayISO();
-  const [{ positions, names, managers, plans, pendingNames, syncErrors, qdiiFunds, fundCategories }, baselines, history] = await Promise.all([
+  const [{ positions, names, managers, plans, pendingNames, syncErrors, qdiiFunds, shareClasses, fundCategories }, baselines, history] = await Promise.all([
     loadHoldingsManagement(user.id),
     loadHoldingBalanceBaselines(user.id),
     loadHoldingReturnHistory(user.id, valuationDay),
@@ -37,7 +37,7 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
   return <>
     <PageHeader
       title="收益与持仓"
-      lead="看清各平台的持仓市值、成本和收益，待确认申购单独列示。"
+      lead="查看各平台的持仓市值、成本和收益。"
       aside={<div className="flex flex-wrap items-center gap-2">
         <HoldingsDataDialog kind="nav" defaultSymbol={initialFund || undefined} />
         <HoldingsDataDialog kind="positions" />
@@ -47,6 +47,6 @@ export default async function HoldingsManagePage({ searchParams }: { searchParam
       </div>}
     />
     <HoldingsExplorer key={`${initialFund}:${initialAccount}`} positions={positions} history={history} today={valuationDay} names={names} managers={managers}
-      initialFund={initialFund} initialAccount={initialAccount} syncErrors={syncErrors} qdiiFunds={qdiiFunds} fundCategories={fundCategories} />
+      initialFund={initialFund} initialAccount={initialAccount} syncErrors={syncErrors} qdiiFunds={qdiiFunds} shareClasses={shareClasses} fundCategories={fundCategories} />
   </>;
 }

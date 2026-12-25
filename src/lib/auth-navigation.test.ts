@@ -4,6 +4,7 @@ import { INVESTMENT_NAV, loginHref, resolveLoginDestination } from "./auth-navig
 describe("login navigation", () => {
   it("includes the market alongside overview and preserves the old holdings link", () => {
     expect(INVESTMENT_NAV.map(({ href }) => href)).toEqual(["/", "/market", "/holdings", "/dca", "/quota", "/records"]);
+    expect(loginHref("/market/temperature")).toBe("/login?next=%2Fmarket%2Ftemperature");
     expect(loginHref("/")).toBe("/login?next=%2F");
     for (const item of INVESTMENT_NAV) expect(resolveLoginDestination(item.href)).toEqual(item);
     expect(loginHref("/holdings/manage")).toBe("/login?next=%2Fholdings%2Fmanage");
@@ -43,4 +44,9 @@ describe("login navigation", () => {
   it.each(["/dca?record=1&record=2", "/dca?record=0", "/dca?record=9007199254740992", "/dca?record=%2F%2Fevil.example", "/dca?next=//example.com"])("discards invalid or unknown parameters in %s", (next) => {
     expect(resolveLoginDestination(next).href).toBe("/dca");
   });
+});
+
+it("preserves a public quota search through sign-in while rejecting duplicate status values", () => {
+  expect(resolveLoginDestination("/quota?type=all&q=016452&status=unknown").href).toBe("/quota?type=all&q=016452&status=unknown");
+  expect(resolveLoginDestination("/quota?status=open&status=paused&q=016452").href).toBe("/quota?q=016452");
 });

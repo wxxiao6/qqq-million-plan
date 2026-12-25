@@ -9,7 +9,7 @@ import { isQdiiFund } from "@/lib/holdings-dashboard";
 import { classifyHoldingFund } from "@/lib/fund-category";
 
 type PendingFund = { code: string; name: string; manager: string | null };
-type HoldingFund = PendingFund & { fundType: string | null; isNasdaq: number; syncError: string | null };
+type HoldingFund = PendingFund & { shareClass?: string | null; fundType: string | null; isNasdaq: number; syncError: string | null };
 
 export function assembleFundHoldings(
   allPositions: PositionDetail[],
@@ -27,7 +27,8 @@ export function assembleFundHoldings(
   const syncErrors = Object.fromEntries(funds.flatMap((fund) => fund.syncError ? [[fund.code, fund.syncError] as const] : []));
   const qdiiFunds = Object.fromEntries(funds.map((fund) => [fund.code, isQdiiFund(fund.name, fund.fundType, Boolean(fund.isNasdaq))]));
   const fundCategories = Object.fromEntries(funds.map((fund) => [fund.code, classifyHoldingFund(fund.name, fund.fundType, Boolean(fund.isNasdaq))]));
-  return { positions, names, managers, syncErrors, qdiiFunds, fundCategories, pendingNames };
+  const shareClasses = Object.fromEntries(funds.flatMap(fund => fund.shareClass ? [[fund.code, fund.shareClass] as const] : []));
+  return { positions, names, managers, shareClasses, syncErrors, qdiiFunds, fundCategories, pendingNames };
 }
 
 /** Read-only valuation inputs shared by the holdings page and the overview. */

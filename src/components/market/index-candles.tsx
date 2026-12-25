@@ -9,7 +9,11 @@ function axisStep(range: number) {
   return ([1, 2, 2.5, 5, 10].find((step) => step * power >= rough) ?? 10) * power;
 }
 
-export function IndexCandles({ bars }: { bars: IndexBar[] }) {
+export function IndexCandles({ bars: history }: { bars: IndexBar[] }) {
+  const [period, setPeriod] = useState(0);
+  const [line, setLine] = useState(false);
+  const bars = period ? history.slice(-period) : history;
+  const move = (bars.at(-1)!.close / bars[0].close - 1) * 100;
   const container = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ width: 1280, height: 455 });
   const [selectedDate, setSelectedDate] = useState<string | null>(null);
@@ -48,6 +52,11 @@ export function IndexCandles({ bars }: { bars: IndexBar[] }) {
   const quoteColor = latest.close >= bars[bars.length - 2].close ? "var(--gain)" : "var(--loss)";
 
   return <div className="space-y-3 tabular-nums">
+    <div className="market-tools flex flex-wrap items-center justify-between gap-3">
+      <div className="choice-strip" role="group" aria-label="行情图类型">{[false,true].map(value => <button type="button" key={String(value)} aria-pressed={line === value} onClick={() => setLine(value)}>{value ? "收盘走势" : "日 K 线"}</button>)}</div>
+      <span className="text-xs text-muted-foreground">{bars[0].date} 至 {latest.date} · 首尾收盘涨跌 <strong className={move > 0 ? "text-gain" : move < 0 ? "text-loss" : ""}>{move > 0 ? "+" : ""}{move.toFixed(2)}%</strong></span>
+      <div className="choice-strip" role="group" aria-label="行情区间">{[5,20,0].map(value => <button type="button" key={value} aria-pressed={period === value} disabled={value > history.length} onClick={() => {setSelectedDate(null);setPeriod(value)}}>{value ? `近 ${value} 日` : "近三个月"}</button>)}</div>
+    </div>
     <div id="market-ohlc" aria-live="polite" className="flex flex-wrap items-baseline gap-x-6 gap-y-1 rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
       <time dateTime={current.date}>{current.date}</time>
       {([["开", current.open], ["高", current.high], ["低", current.low], ["收", current.close]] as const).map(([label, value]) =>
@@ -55,7 +64,7 @@ export function IndexCandles({ bars }: { bars: IndexBar[] }) {
       <span className="ml-auto text-xs">指数点</span>
     </div>
     <div className="h-[clamp(20rem,calc(100dvh-27rem),48rem)] cursor-crosshair rounded-lg focus-visible:outline-2 focus-visible:outline-ring"
-      ref={container} tabIndex={0} role="group" aria-label="日 K 线，左右方向键浏览交易日"
+      ref={container} tabIndex={0} role="group" aria-label={`${line ? "收盘走势" : "日 K 线"}，左右方向键浏览交易日`}
       aria-describedby="market-ohlc" onBlur={() => setSelectedDate(null)}
       onPointerLeave={() => setSelectedDate(null)}
       onKeyDown={(event) => {
@@ -83,7 +92,10 @@ export function IndexCandles({ bars }: { bars: IndexBar[] }) {
           <text x={x(i)} y={height - 10} textAnchor={j === 0 ? "start" : "middle"}>{bars[i].date.slice(5).replace("-", "/")}</text>
         </g>)}
         <path d={`M${right} 2V${bottom}H0`} fill="none" className="stroke-border" />
-        {bars.map((bar, i) => {
+        {line ? <g>
+          <polyline points={bars.map((bar, i) => `${x(i)},${y(bar.close)}`).join(" ")} fill="none" stroke="var(--primary)" strokeWidth="2.5" strokeLinejoin="round" />
+          <circle cx={x(selected < 0 ? bars.length - 1 : selected)} cy={y(current.close)} r={5} fill="var(--primary)" stroke="white" strokeWidth={2} />
+        </g> : bars.map((bar, i) => {
           const color = bar.close >= bar.open ? "var(--gain)" : "var(--loss)";
           return <g key={bar.date} data-candle-date={bar.date}>
             <line x1={x(i)} x2={x(i)} y1={y(bar.high)} y2={y(bar.low)} stroke={color} strokeWidth={1.35} />

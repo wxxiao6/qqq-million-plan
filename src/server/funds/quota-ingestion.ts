@@ -45,21 +45,6 @@ function isIsoDateTime(value: unknown): value is string {
   return typeof value === "string" && !Number.isNaN(Date.parse(value));
 }
 
-export function quotaSourceHosts(): string[] {
-  return (process.env.QUOTA_SOURCE_HOSTS ?? "")
-    .split(",").map((host) => host.trim().toLowerCase()).filter(Boolean);
-}
-
-function sourceAllowed(sourceUrl: string): boolean {
-  try {
-    const url = new URL(sourceUrl);
-    if (url.protocol !== "https:") return false;
-    return quotaSourceHosts().includes(url.hostname.toLowerCase());
-  } catch {
-    return false;
-  }
-}
-
 function canonicalHash(value: unknown): string {
   return createHash("sha256").update(JSON.stringify(value)).digest("hex");
 }
@@ -89,7 +74,7 @@ function validatePayload(database: Database.Database, payload: unknown): { paylo
     if (item.currency !== "CNY" && item.currency !== "USD") errors.push({ index, error: "currency 无效" });
     if (fund && item.currency !== fund.currency) errors.push({ index, error: "currency 与基金目录不匹配" });
     if (typeof item.effectiveOn !== "string" || !DATE.test(item.effectiveOn)) errors.push({ index, error: "effectiveOn 必须是 YYYY-MM-DD" });
-    if (typeof item.sourceUrl !== "string" || !sourceAllowed(item.sourceUrl)) errors.push({ index, error: "sourceUrl 必须是允许来源的 HTTPS 地址" });
+    if (typeof item.sourceUrl !== "string" || !item.sourceUrl.trim()) errors.push({ index, error: "sourceUrl 必须是非空文本" });
     if (item.sourceType != null && !SOURCE_TYPES.has(item.sourceType)) errors.push({ index, error: "sourceType 必须是 announcement_pdf、official_page 或 api" });
     if (item.sourcePublishedAt != null && (typeof item.sourcePublishedAt !== "string" || !isIsoDateTime(item.sourcePublishedAt))) errors.push({ index, error: "sourcePublishedAt 必须是 ISO 时间" });
     if (item.evidenceLocator != null && (typeof item.evidenceLocator !== "string" || item.evidenceLocator.length > 500)) errors.push({ index, error: "evidenceLocator 必须是不超过 500 字符的文本" });

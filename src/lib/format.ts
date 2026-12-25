@@ -55,6 +55,11 @@ export function shiftISO(iso: string, days: number): string {
   return `${yy}-${mm}-${dd}`;
 }
 
+/** Only shift fund NAV dates for display. Storage and calculations use the original date. */
+export function fundNavDisplayDate(navDate: string): string {
+  return shiftISO(navDate, 1);
+}
+
 /** 工作日近似：周一至周五。节假日及中美共同休市以正式净值确认作为最终边界。 */
 export function isWeekdayISO(iso: string): boolean {
   const [y, m, d] = iso.split("-").map(Number);

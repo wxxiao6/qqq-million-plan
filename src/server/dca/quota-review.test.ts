@@ -41,7 +41,9 @@ describe('quota review lifecycle',()=>{
     expect(fixture.db.prepare('SELECT cash_debited,status,shares FROM positions').all()).toEqual([{cash_debited:40,status:'pending',shares:null}]);
     expect(fixture.db.prepare('SELECT next_debit_date,invested_total FROM dca_plans ORDER BY id').all()).toEqual([{next_debit_date:'2026-12-01',invested_total:40},{next_debit_date:'2026-12-01',invested_total:0}]);
     expect((await listQuotaReviews(db,'owner',day)).map(r=>r.outcome)).toEqual(['debited','not_debited']);
-    expect(await listQuotaReviews(db,'owner','2026-12-01')).toEqual([]);
+    expect((await listQuotaReviews(db,'owner','2026-12-01')).map(r=>[r.outcome,r.cash])).toEqual([['debited',40],['not_debited',null]]);
+    expect(await listQuotaReviews(db,'another','2026-12-01')).toEqual([]);
+    expect(await listQuotaReviews(db,'owner','2026-11-29')).toEqual([]);
   });
   it('recovers the two provisional debits in migration and corrects the same ledger IDs and net totals',async()=>{
     const db=setup();

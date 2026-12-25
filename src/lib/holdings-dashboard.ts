@@ -1,9 +1,10 @@
+import { matchFundQuery } from "./fund-search";
 import { effectivePlatformKey } from "./named-platform";
 import { parseDirectPlatformKey, purchaseChannel, purchasePlatform, type PurchasePlatformRow } from "./purchase-platform";
 import { decimal, roundMoney, sumDecimal, sumMoney } from "./decimal";
 import type { PositionDetail } from "@/server/ledger";
 import { advanceWeekdays } from "./format";
-import { classifyHoldingFund, type HoldingFundCategory, type HoldingFundScope } from "./fund-category";
+import { classifyHoldingFund, HOLDING_FUND_SCOPES, type HoldingFundCategory, type HoldingFundScope } from "./fund-category";
 
 export function holdingFundCategory(position: Pick<PositionDetail, "symbol" | "exposure">, names: Record<string, string>, categories: Record<string, HoldingFundCategory> = {}): HoldingFundCategory {
   return categories[position.symbol] ?? classifyHoldingFund(names[position.symbol] ?? "", null, position.exposure === "nasdaq");
@@ -24,13 +25,11 @@ export function fundIncomeDate(navDate: string | null, isQdii: boolean): string 
 }
 
 /** Apply the same fund and account filters to both the list and the overview. */
-export function filterHoldingPositions<T extends { symbol: string; account: string; platformKey?: string | null }>(positions: T[], names: Record<string, string>, query: string, account: string): T[] {
-  const normalized = query.trim().toLocaleLowerCase();
-  const exactCode = /^\d{6}$/.test(normalized);
-  return positions.filter((position) =>
-    (account === "all" || effectivePlatformKey(position.account, position.platformKey) === account) &&
-    (!normalized || (exactCode ? position.symbol === normalized :
-      `${position.symbol} ${names[position.symbol] ?? ""}`.toLocaleLowerCase().includes(normalized))),
+export function filterHoldingPositions<T extends { symbol: string; account: string; platformKey?: string | null }>(positions: T[], names: Record<string, string>, query: string, account: string, shareClasses: Record<string, string> = {}): T[] {
+  const matches = matchFundQuery(query);
+  return positions.filter(({ symbol, account: rawAccount, platformKey }) =>
+    (account === "all" || effectivePlatformKey(rawAccount, platformKey) === account) &&
+    matches({ symbol, name: names[symbol], shareClass: shareClasses[symbol] }),
   );
 }
 
@@ -252,4 +251,19 @@ export function summarizeNasdaqHoldings(groups: HoldingGroup[]) {
     navAsOf: navDates[0]?.[0] ?? null,
     navDates,
   };
+}
+
+/** Search and platform narrow the comparison base. Selecting a category only narrows the detail view. */
+export function compareHoldingCategories(groups: HoldingGroup[]) {
+  const total = summarizeNasdaqHoldings(groups);
+  const categories = HOLDING_FUND_SCOPES.flatMap(({ value, label }) => {
+    if (value === "all") return [];
+    const members = groups.filter(group => group.category === value);
+    if (!members.length) return [];
+    const summary = summarizeNasdaqHoldings(members);
+    const share = summary.marketValue != null && total.marketValue != null && total.marketValue > 0
+      ? decimal(summary.marketValue).div(total.marketValue).toNumber() : null;
+    return [{ key: value, label, share, summary, heldFunds: members.filter(group => group.settledCount > 0).length }];
+  });
+  return { categories, total };
 }

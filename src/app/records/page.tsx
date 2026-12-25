@@ -1,3 +1,5 @@
+import Form from "next/form";
+import { FundSearch } from "@/components/fund-search";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Download } from "lucide-react";
@@ -9,7 +11,7 @@ import { ReconciliationDialog } from "@/components/records/reconciliation-dialog
 import { isNamedPlatformKey } from "@/lib/named-platform";
 import { loadNamedPlatforms } from "@/server/platforms/read";
 import { parseDirectPlatformKey, rawAccountForPlatform, salesPlatform } from "@/lib/purchase-platform";
-import { formatBeijingDateTime } from "@/lib/format";
+import { beijingTodayISO, formatBeijingDateTime, shiftISO } from "@/lib/format";
 import { readRecentReconciliations } from "@/server/records/reconciliation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,7 +22,7 @@ import { investmentRecordsD1, readInvestmentRecords, RECORDS_PAGE_SIZE } from "@
 
 export const dynamic = "force-dynamic";
 
-const selectClass = "h-10 rounded-lg border border-input bg-card px-3 text-sm text-foreground";
+const selectClass = "h-10 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-sm text-foreground";
 
 export default async function RecordsPage({ searchParams }: { searchParams: Promise<RecordSearch> }) {
   const filters = parseRecordFilters(await searchParams);
@@ -42,7 +44,9 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
   const pageCount = Math.max(1, Math.ceil(totals.count / RECORDS_PAGE_SIZE));
   if (filters.page > pageCount) redirect(recordsHref({ ...filters, page: pageCount }));
 
-  return <div className="space-y-5">
+  const month = beijingTodayISO().slice(0, 7);
+  const previous = shiftISO(`${month}-01`, -1).slice(0, 7);
+  return <div className="records-desk space-y-4">
     <PageHeader title="投资记录" lead="查看各平台的申购与扣款，集中处理差异或待确认份额。"
       aside={<div className="flex flex-wrap items-center gap-2">
         {totals.count > 0 ? <Button asChild variant="outline" size="sm">
@@ -55,39 +59,46 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
           initialAccount={namedSelected ? namedExists ? namedSelected : undefined : rawAccountForPlatform(filters.account) ?? undefined} initialSymbol={filters.fund} />
       </div>}
     />
-    <form action="/records" method="get" key={recordsHref({ ...filters, page: 1 })}
-      className="flex flex-wrap items-end gap-3 rounded-xl border border-border bg-card px-4 py-4" aria-label="投资记录筛选">
-      {filters.batch && <input type="hidden" name="batch" value={filters.batch} />}
-      <label className="grid min-w-28 gap-1.5 text-xs text-muted-foreground">购买平台
-        <select name="account" defaultValue={filters.account} className={selectClass}>
-          <option value="">全部平台</option>
-          {PLATFORM_ORDER.map((value) => <option key={value} value={value}>{value === "gf_direct" ? "全部基金公司直销" : value === "other" ? "其他（未归类）" : ACCOUNT_LABELS[value]}</option>)}
-          {named.length ? <optgroup label="自定义代销平台">
-            {named.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
-          </optgroup> : null}
-          {namedSelected && !namedExists ? <option value={namedSelected}>未识别购买平台</option> : null}
-          {companyOptions.length > 0 ? <optgroup label="基金公司直销">
-            {companyOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
-          </optgroup> : null}
-        </select>
-      </label>
-      <label className="grid min-w-32 gap-1.5 text-xs text-muted-foreground">申购月份
-        <Input type="month" name="month" defaultValue={filters.month} className="h-10 bg-card text-foreground" />
-      </label>
-      <label className="grid min-w-40 flex-1 gap-1.5 text-xs text-muted-foreground">基金
-        <Input type="search" name="fund" defaultValue={filters.fund} maxLength={60} placeholder="基金名称或代码" className="h-10 bg-card text-foreground" />
-      </label>
-      <label className="grid min-w-28 gap-1.5 text-xs text-muted-foreground">记录状态
-        <select name="status" defaultValue={filters.status} className={selectClass}>
-          <option value="">全部状态</option>
-          {RECORD_STATES.map((value) => <option key={value} value={value}>{RECORD_STATE_LABELS[value]}</option>)}
-        </select>
-      </label>
-      <Button type="submit" className="h-10">筛选</Button>
-      <Button asChild variant="ghost" className="h-10"><Link href="/records">清空筛选</Link></Button>
-    </form>
-    {filters.batch && <p className="text-sm text-muted-foreground">当前仅查看本批已更新的记录。<Link className="ml-2 text-copper underline" href={recordsHref({ ...filters, batch: undefined, page: 1 })}>清除批次筛选</Link></p>}
     <RecordsSummary totals={totals} />
+    <div className="workspace-panel record-filters">
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+        <nav aria-label="按记录状态快速筛选" className="choice-strip">
+          {(["", ...RECORD_STATES] as const).map(status => <Link key={status} aria-current={filters.status === status ? "page" : undefined} scroll={false}
+            href={recordsHref({ ...filters, status, page:1 })}>{status ? RECORD_STATE_LABELS[status] : "全部记录"}</Link>)}
+        </nav>
+        <nav aria-label="按申购月份快速筛选" className="choice-strip">
+          {[["", "全部月份"], [month, "本月"], [previous, "上月"]].map(([value, label]) => <Link key={value} scroll={false} aria-current={filters.month === value ? "page" : undefined}
+            href={recordsHref({ ...filters, month:value, page:1 })}>{label}</Link>)}
+        </nav>
+      </div>
+      <Form action="/records" scroll={false} role="search" key={recordsHref({ ...filters, fund: "", page: 1 })}
+        className="flex flex-wrap items-end gap-3 border-t border-border pt-4" aria-label="投资记录筛选">
+        {filters.batch && <input type="hidden" name="batch" value={filters.batch} />}
+        <div className="min-w-0 flex-1 max-w-[32rem]"><FundSearch name="fund" query={filters.fund} /></div>
+        <label className="grid w-48 gap-1.5 text-xs text-muted-foreground">购买平台
+          <select name="account" defaultValue={filters.account} className={selectClass}>
+            <option value="">全部平台</option>
+            {PLATFORM_ORDER.map((value) => <option key={value} value={value}>{value === "gf_direct" ? "全部基金公司直销" : value === "other" ? "其他（未归类）" : ACCOUNT_LABELS[value]}</option>)}
+            {named.length ? <optgroup label="自定义代销平台">
+              {named.map(({ key, name }) => <option key={key} value={key}>{name}</option>)}
+            </optgroup> : null}
+            {namedSelected && !namedExists ? <option value={namedSelected}>未识别购买平台</option> : null}
+            {companyOptions.length > 0 ? <optgroup label="基金公司直销">
+              {companyOptions.map(({ value, label }) => <option key={value} value={value}>{label}</option>)}
+            </optgroup> : null}
+          </select>
+        </label>
+        <label className="grid w-44 gap-1.5 text-xs text-muted-foreground">申购月份
+          <Input type="month" name="month" defaultValue={filters.month} className="h-10 bg-card text-foreground" />
+        </label>
+        <input type="hidden" name="status" value={filters.status} />
+        <Button type="submit" className="h-10 px-5">查询</Button>
+        {(filters.account || filters.month || filters.fund || filters.status || filters.batch) &&
+          <Link href="/records" scroll={false} className="inline-flex h-10 items-center text-sm text-primary hover:underline">重置筛选</Link>}
+        <span role="status" className="ml-auto inline-flex h-10 items-center text-sm text-muted-foreground">共 {totals.count} 笔</span>
+      </Form>
+    </div>
+    {filters.batch && <p className="text-sm text-muted-foreground">当前仅查看本批已更新的记录。<Link className="ml-2 text-copper underline" href={recordsHref({ ...filters, batch: undefined, page: 1 })}>清除批次筛选</Link></p>}
     <p className="text-xs leading-relaxed text-muted-foreground">系统估算来自定投计划或成交净值。实际扣款以购买平台记录为准，份额待确认时可以单笔处理。</p>
     <RecordsTable rows={rows} />
     {batches.length > 0 && <section className="space-y-2 rounded-xl border border-border bg-card p-4" aria-label="最近核对批次">

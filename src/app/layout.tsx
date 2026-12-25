@@ -7,6 +7,7 @@ import { AppNav } from "@/components/app-nav";
 import { getCurrentUser } from "@/server/auth/context";
 import { UiProviders } from "@/components/ui-providers";
 import "./globals.css";
+import "./workspace.css";
 
 const display = Newsreader({
   subsets: ["latin"],

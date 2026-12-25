@@ -20,7 +20,7 @@ const plan = (id: number, fields: Partial<DcaPlanView> = {}): DcaPlanView => ({
 });
 
 const holdings = (...positions: PositionDetail[]) => ({
-  positions, names: {}, managers: {}, qdiiFunds: {}, fundCategories: {}, pendingNames: {}, syncErrors: {},
+  positions, names: {}, managers: {}, shareClasses: {}, qdiiFunds: {}, fundCategories: {}, pendingNames: {}, syncErrors: {},
 });
 
 describe("投资总览", () => {
@@ -63,4 +63,22 @@ describe("投资总览", () => {
     const { dca } = buildInvestmentOverview(holdings(), plans, [], managers, date);
     expect(dca).toMatchObject({ todayPeriods: 5, todayPlatformCount: 3 });
   });
+});
+
+it("按持仓页收益日拆分单日贡献，剔除旧日和无收益的基金，待确认按渠道单列", () => {
+  const input = holdings(
+    row(1, { today: -10.25 }), row(2, { account: "alipay", today: 0.15 }),
+    row(3, { symbol: "008986", exposure: "fund", navAsOf: "2026-11-09", today: 3.12 }),
+    row(4, { symbol: "019547", navAsOf: "2026-11-05", today: 999 }),
+    row(5, { symbol: "019548", today: null }),
+    row(6, { status: "pending", cashDebited: 12.34, account: "gf_direct" }),
+    row(7, { status: "pending", cashDebited: 56.78, account: "jd" }),
+  );
+  input.fundCategories = { "008986": "gold" };
+  const result = buildInvestmentOverview(input, [], [], {}, date);
+  expect(result.portfolio).toMatchObject({ incomeDate: "2026-11-09", today: -6.98, pendingCash: 69.12 });
+  expect(result.contributions).toMatchObject([{ category: "nasdaq", amount: -10.1, funds: [{ symbol: "016452" }] }, { category: "gold", amount: 3.12 }]);
+  expect(result.settledFunds).toBe(4);
+  expect(result.pendingChannels).toEqual([{ channel: "direct", count: 1, amount: 12.34 }, { channel: "agency", count: 1, amount: 56.78 }]);
+  expect(buildInvestmentOverview(holdings(), [], [], {}, date).contributions).toEqual([]);
 });

@@ -65,10 +65,65 @@ it("preserves the last successful series and labels it historical on failure", a
   expect(first.historical).toBe(false);
   expect(first.bars.at(-1)?.date).toBe("2026-11-30");
   await loadCompositeHistory();
-  expect(fetch).toHaveBeenCalledTimes(2); // Calendar and official history, no backup.
+  expect(fetch).toHaveBeenCalledTimes(3); // Compare both histories even when the official date looks current.
   vi.advanceTimersByTime(31 * 60_000);
   fetch.mockRejectedValue(new Error("upstream unavailable"));
   expect(await loadCompositeHistory()).toEqual({ ...first, historical: true });
+});
+
+it.each([
+  ["on Sunday", "2026-12-14T01:45:00Z", "2026-12-13", false],
+  ["before Monday's open", "2026-12-14T14:00:00Z", "2026-12-14", true],
+])("takes the newest completed close when the calendar's previous session is stale %s", async (_, now, date, isBusinessDay) => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date(now));
+  const thursday = { date: "12/10/2026", open: "23872.02", high: "24194.92", low: "23303.29", close: "23334.34" };
+  const friday = ["2026-12-11", "23358.51", "23587.96", "23717.38", "23278.07"];
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.includes("/market-info")) return Response.json({
+      data: { clndr_dt: `${date}T00:00:00`, isBusinessDay, prevTrdDTRaw: "2026-12-10T00:00:00", closeRaw: `${date}T16:00:00` },
+    });
+    if (url.includes("/historical?")) return Response.json(payload([...raw, thursday]));
+    return Response.json(tencent([...backupRows, ["2026-12-10", thursday.open, thursday.close, thursday.high, thursday.low], friday], "2026-12-11 17:15:59"));
+  }));
+  const { loadCompositeHistory } = await import("./nasdaq-composite");
+  const result = await loadCompositeHistory();
+  expect(result).toMatchObject({ source: "tencent", historical: false });
+  expect(closingQuote(result.bars)).toMatchObject({
+    latest: { date: "2026-12-11", close: 23587.96 }, points: "+253.62", percent: "+1.09%",
+  });
+});
+
+it("rechecks a successful source after one minute instead of retaining a corrected close for thirty minutes", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-01T02:00:00Z"));
+  const fetch = feeds(payload([...raw, { ...row, date: "11/30/2026" }]));
+  const { loadCompositeHistory } = await import("./nasdaq-composite");
+  expect((await loadCompositeHistory()).bars.at(-1)?.close).toBe(24129.50);
+  fetch.mockImplementation(async (url: string) => url.includes("/historical?")
+    ? Response.json(payload([...raw, { ...row, date: "11/30/2026", close: "24,140.00" }]))
+    : new Response(null, { status: 503 }));
+  vi.advanceTimersByTime(60_000);
+  expect((await loadCompositeHistory()).bars.at(-1)?.close).toBe(24140);
+});
+
+it("does not select a holiday's candle even when both providers return it", async () => {
+  vi.useFakeTimers();
+  vi.setSystemTime(new Date("2026-12-25T23:00:00Z"));
+  const christmasEve = { ...row, date: "12/24/2026" };
+  const christmas = { ...row, date: "12/25/2026" };
+  vi.stubGlobal("fetch", vi.fn(async (url: string) => {
+    if (url.includes("/market-info")) return Response.json({
+      data: { clndr_dt: "2026-12-25T00:00:00", isBusinessDay: false, prevTrdDTRaw: "2026-12-24T00:00:00" },
+    });
+    if (url.includes("/historical?")) return Response.json(payload([...raw, christmasEve, christmas]));
+    return Response.json(tencent([...backupRows,
+      ["2026-12-24", row.open, row.close, row.high, row.low],
+      ["2026-12-25", row.open, row.close, row.high, row.low],
+    ], "2026-12-25 17:15:59"));
+  }));
+  const { loadCompositeHistory } = await import("./nasdaq-composite");
+  expect((await loadCompositeHistory()).bars.at(-1)?.date).toBe("2026-12-24");
 });
 
 it("rechecks at the close, takes a complete newer IXIC series, and excludes future candles", async () => {

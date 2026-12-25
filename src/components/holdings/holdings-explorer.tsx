@@ -1,12 +1,14 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
+import { dcaFilterHref } from "@/lib/dca-navigation";
 import { ChevronDown, RotateCcw } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
 import { useNamedPlatforms } from "@/components/platforms/platform-provider";
 import { purchasePlatform, type PurchasePlatformRow } from "@/lib/purchase-platform";
 import { Money, Qty } from "@/components/money";
-import { decimal } from "@/lib/decimal";
+import { GainRate } from "./gain-rate";
 import { shiftISO } from "@/lib/format";
 import { HOLDING_FUND_LABELS, type HoldingFundCategory, type HoldingFundScope } from "@/lib/fund-category";
 import type { AllocationDimension } from "@/lib/holding-allocation";
@@ -21,6 +23,7 @@ import { DeletePositionButton, PositionForm } from "./holdings-forms";
 import { PendingHoldingsDialog } from "./pending-holdings-dialog";
 import { RefreshFundNav } from "./refresh-fund-nav";
 import { HoldingAnalysis } from "./holding-analysis";
+import { HoldingCategories } from "./holding-categories";
 
 function incomeLabel(incomeDate: string | null): string {
   return incomeDate ? `${incomeDate} 收益` : "单日收益";
@@ -53,13 +56,6 @@ function PrivateValue({ visible, children }: { visible: boolean; children: React
   return visible ? children : <span className="font-mono" aria-label="金额已隐藏">••••</span>;
 }
 
-function GainRate({ rate }: { rate: number | null }) {
-  if (rate == null) return <span aria-label="收益率不可用">—</span>;
-  return <span className={rate > 0 ? "text-gain" : rate < 0 ? "text-loss" : undefined}>
-    {rate > 0 ? "+" : ""}{decimal(rate).times(100).toFixed(2)}%
-  </span>;
-}
-
 function SummaryMetric({ label, children, detail, prominent }: { label: string; children: ReactNode; detail: ReactNode; prominent?: boolean }) {
   return <>
     <span className="block text-xs font-medium text-muted-foreground">{label}</span>
@@ -68,13 +64,14 @@ function SummaryMetric({ label, children, detail, prominent }: { label: string; 
   </>;
 }
 
-export function HoldingsExplorer({ positions, history, today, names, managers, qdiiFunds, fundCategories = {}, syncErrors = {}, initialFund = "", initialAccount = "all" }: {
+export function HoldingsExplorer({ positions, history, today, names, managers, qdiiFunds, shareClasses, fundCategories = {}, syncErrors = {}, initialFund = "", initialAccount = "all" }: {
   positions: PositionDetail[];
   history: HoldingReturnHistory;
   today: string;
   names: Record<string, string>;
   managers: Record<string, string>;
   qdiiFunds: Record<string, boolean>;
+  shareClasses?: Record<string, string>;
   fundCategories?: Record<string, HoldingFundCategory>;
   syncErrors?: Record<string, string>;
   initialFund?: string;
@@ -86,29 +83,40 @@ export function HoldingsExplorer({ positions, history, today, names, managers, q
   const [sort, setSort] = useState<HoldingSortOrder>("value");
   const showNumbers = useAmountVisibility();
 
-  const { groups, filteredHistory } = useMemo(() => {
-    function match<T extends PurchasePlatformRow & { account: string; exposure: PositionDetail["exposure"] }>(rows: T[]) {
-      const scoped = filterHoldingFundScope(rows, names, scope, fundCategories);
-      const matched = filterHoldingPositions(scoped, names, query, "all");
+  const { comparisonGroups, matchedSeries } = useMemo(() => {
+    function match<T extends PurchasePlatformRow & { account: string }>(rows: T[]) {
+      const matched = filterHoldingPositions(rows, names, query, "all", shareClasses);
       return filterHoldingPurchaseScope(matched, managers, platform);
     }
     return {
-      groups: groupNasdaqHoldings(match(positions), names, qdiiFunds, fundCategories),
-      filteredHistory: { dates: history.dates, series: match(history.series) },
+      comparisonGroups: groupNasdaqHoldings(match(positions), names, qdiiFunds, fundCategories),
+      matchedSeries: match(history.series),
     };
-  }, [positions, history, names, managers, qdiiFunds, fundCategories, query, platform, scope]);
+  }, [positions, history.series, names, managers, qdiiFunds, fundCategories, query, platform, shareClasses]);
+
+  const groups = useMemo(() => scope === "all" ? comparisonGroups : comparisonGroups.filter(group => group.category === scope),
+    [comparisonGroups, scope]);
+  const filteredHistory = useMemo(() => ({
+    dates: history.dates,
+    series: filterHoldingFundScope(matchedSeries, names, scope, fundCategories),
+  }), [history.dates, matchedSeries, names, scope, fundCategories]);
 
   const summary = useMemo(() => summarizeNasdaqHoldings(groups), [groups]);
   const settledFundCount = groups.filter((group) => group.settledCount > 0).length;
   const sortedGroups = useMemo(() => sortHoldingGroups(groups, sort), [groups, sort]);
-  const isFiltered = platform !== "all" || query.trim() !== "" || scope !== "all";
+  const hasSearchOrPlatform = platform !== "all" || query.trim() !== "";
+  const isFiltered = hasSearchOrPlatform || scope !== "all";
   const canReset = query !== "" || scope !== "all" || platform !== "all" || sort !== "value";
   const hasActivePositions = positions.some((position) => position.status === "settled" || position.status === "pending");
 
-  function resetFilters() {
+  function clearFilters() {
     setQuery("");
     setScope("all");
     setPlatform("all");
+  }
+
+  function resetFilters() {
+    clearFilters();
     setSort("value");
   }
 
@@ -118,10 +126,10 @@ export function HoldingsExplorer({ positions, history, today, names, managers, q
     else setScope(key as HoldingFundScope);
   }
 
-  return <div className="space-y-6">
+  return <div className="holdings-desk space-y-4">
     <section aria-label="持仓总览" className="space-y-3">
       <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border bg-card lg:grid-cols-4">
-        <div className="min-w-0 border-r border-b border-border bg-copper/5 p-4 lg:border-b-0 sm:px-5">
+        <div className="min-w-0 dark-metric border-r border-b border-border p-4 lg:border-b-0 sm:px-5">
           <SummaryMetric label={summary.unvaluedCount ? "持仓市值 · 已估值部分" : "持仓市值"} prominent
             detail={summary.navDates.length ? summary.navDates.map(([date, count]) => (
               <span key={date} className="block">{count} 只按 <time dateTime={date}>{calendarDateLabel(date, today)}</time>净值</span>
@@ -151,7 +159,12 @@ export function HoldingsExplorer({ positions, history, today, names, managers, q
         </div>
       </div>
       <div className="flex flex-wrap justify-between gap-x-4 gap-y-1 px-1 text-xs leading-relaxed text-muted-foreground">
-        <p>{isFiltered ? "当前筛选" : "组合总览"} · {summary.fundCount} 只基金{sourceDescription(summary) ? ` · ${sourceDescription(summary)}` : ""}</p>
+        <div className="flex items-center gap-3">
+          <p role="status">{isFiltered ? "当前筛选" : "组合总览"} · {summary.fundCount} 只基金{sourceDescription(summary) ? ` · ${sourceDescription(summary)}` : ""}</p>
+          {isFiltered && <button type="button" className="inline-flex items-center gap-1 text-primary hover:underline" onClick={resetFilters}>
+            <RotateCcw size={13} aria-hidden />恢复全部持仓
+          </button>}
+        </div>
         <p>{summary.unvaluedCount ? `${summary.unvaluedCount} 笔缺少可用净值或份额，未计入市值与收益。` :
           summary.estimatedCount ? "市值与收益含系统按净值估算的份额。" : null}</p>
       </div>
@@ -160,16 +173,20 @@ export function HoldingsExplorer({ positions, history, today, names, managers, q
     <HoldingsFilters rows={positions} managers={managers} query={query} scope={scope} platform={platform} sort={sort}
       onQueryChange={setQuery} onScopeChange={setScope} onPlatformChange={setPlatform} onSortChange={setSort} />
 
-    <HoldingAnalysis groups={groups} managers={managers} history={filteredHistory} filtered={isFiltered} onChoose={chooseAllocation} />
+    <HoldingAnalysis groups={groups} comparisonGroups={comparisonGroups} managers={managers} history={filteredHistory}
+      scope={scope} narrowed={hasSearchOrPlatform} onChoose={chooseAllocation} />
+
+    {hasActivePositions && <HoldingCategories groups={comparisonGroups} scope={scope} onChange={setScope}
+      narrowed={hasSearchOrPlatform} onReset={clearFilters} />}
 
     <section aria-labelledby="holdings-list-title" className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 id="holdings-list-title" className="text-xl font-semibold tracking-tight">基金持仓</h2>
+          <h2 id="holdings-list-title" className="text-xl font-semibold tracking-tight">基金持仓{scope !== "all" && ` · ${HOLDING_FUND_LABELS[scope]}`}</h2>
           <p className="mt-1 text-sm text-muted-foreground">按基金汇总，可展开查看各购买平台。</p>
         </div>
         <div className="flex items-center gap-3">
-          <p aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">显示 {groups.length} 只基金</p>
+          <p aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">{scope !== "all" && <span className="sr-only">{HOLDING_FUND_LABELS[scope]}，</span>}显示 {groups.length} 只基金{groups.length > settledFundCount && `，其中 ${groups.length - settledFundCount} 只仅待确认`}</p>
           <button type="button" onClick={resetFilters} disabled={!canReset}
             className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-copper disabled:opacity-40">
             <RotateCcw className="size-3.5" aria-hidden="true" />恢复默认
@@ -207,11 +224,11 @@ function HoldingCard({ group, showNumbers, fundOptions, fundManagers, syncError 
         <h3 className="text-sm font-semibold leading-snug">{group.name}</h3>
         <p className="mt-1 text-xs text-muted-foreground">
           <span className="font-mono text-copper">{group.symbol}</span>
-          {group.category !== "nasdaq" ? ` · ${HOLDING_FUND_LABELS[group.category]}` : ""}
-          {group.navAsOf ? ` · 净值 ${group.navAsOf}` : ""}
+          {` · ${HOLDING_FUND_LABELS[group.category]}`}
+          {group.navAsOf ? ` · 净值日 ${group.navAsOf}` : ""}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          {sourceDescription(group) || `${group.pendingCount} 笔待确认申购`}
+          {[sourceDescription(group), group.pendingCount > 0 && `${group.pendingCount} 笔待确认申购`].filter(Boolean).join(" · ")}
           {group.unvaluedCount ? ` · ${group.unvaluedCount} 笔估值缺口` : ""}
         </p>
       </div>
@@ -241,13 +258,21 @@ function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers
   fundManagers: Record<string, string>;
 }) {
   const { names: platformNames } = useNamedPlatforms();
-  const label = purchasePlatform({ account: channel.account, platformKey: channel.platformKey, symbol: group.symbol }, fundManagers, platformNames).label;
+  const platform = purchasePlatform({ account: channel.account, platformKey: channel.platformKey, symbol: group.symbol }, fundManagers, platformNames);
+  const label = platform.label;
   const settled = channel.settledPositions.length > 0;
   const balanceAsOf = channel.settledPositions.find((position) => position.balanceAsOf)?.balanceAsOf;
   return <article aria-label={`${label}持仓明细`} className="space-y-3 rounded-xl border border-border bg-card px-4 py-3">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
-        <h4 className="text-sm font-semibold">{label}</h4>
+        <div className="flex flex-wrap items-center gap-4 text-xs text-primary">
+          <h4 className="text-sm font-semibold text-foreground">{label}</h4>
+          <Link href={`/records?${new URLSearchParams({ fund: group.symbol, account: platform.key })}`}>申购记录 ↗</Link>
+          {group.positions.some(position => position.exposure === "nasdaq") && <>
+            <Link href={`${dcaFilterHref({ channel: platform.channel, detail: platform.detail, query: group.symbol })}#dca-plans`}>关联定投 ↗</Link>
+            <Link href={`/quota?type=all&q=${group.symbol}&channel=${platform.channel}#quota-results`}>渠道额度 ↗</Link>
+          </>}
+        </div>
         <p className="mt-1 text-xs text-muted-foreground">{sourceDescription(channel) || "尚无已入账份额"}{balanceAsOf ? ` · 覆盖至 ${balanceAsOf}` : ""}</p>
       </div>
       <ChannelActions channel={channel} fundOptions={fundOptions} fundManagers={fundManagers} />

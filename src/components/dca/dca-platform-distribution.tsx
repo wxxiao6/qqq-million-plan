@@ -23,7 +23,7 @@ export function DcaPlatformDistribution({ platforms, monthProjected, filters, pl
     .sort((a, b) => (showAmounts ? b.monthProjected - a.monthProjected : 0) || a.platform.label.localeCompare(b.platform.label, "zh-CN"));
   if (!rows.length) return null;
 
-  return <section aria-labelledby="dca-platform-distribution" className="section-band">
+  return <section aria-labelledby="dca-platform-distribution" className="section-band platform-distribution">
     <div className="flex flex-wrap items-start justify-between gap-2">
       <div>
         <h2 id="dca-platform-distribution" className="text-lg font-semibold tracking-tight">定投平台分布</h2>
@@ -55,7 +55,7 @@ export function DcaPlatformDistribution({ platforms, monthProjected, filters, pl
               <span className="block text-xs font-normal text-muted-foreground sm:sr-only">本月预计投入 </span>
               <DcaAmount value={amount} />
             </span>
-            <span className="text-xs text-muted-foreground sm:text-right"><span className="sm:sr-only">占比 </span><span className="tabular-nums">{share}</span></span>
+            <span className="text-xs text-muted-foreground sm:text-right"><span className="sm:sr-only">占比 </span>{showAmounts && monthProjected > 0 && <span className="mr-3 inline-block h-1.5 w-16 overflow-hidden rounded-full bg-secondary align-middle" aria-hidden><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.min(100,amount/monthProjected*100)}%` }} /></span>}<span className="tabular-nums">{share}</span></span>
             <span className="text-right text-xs text-muted-foreground"><span className="sm:sr-only">进行中 </span>{activeCount} 项</span>
           </Link>
         </li>;

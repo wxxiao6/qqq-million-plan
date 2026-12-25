@@ -327,7 +327,7 @@ export function HoldingsDataDialog({ kind, defaultSymbol }: { kind: "positions" 
     <DialogContent className="max-h-[90dvh] overflow-y-auto sm:max-w-xl">
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
-        <DialogDescription>{isNav ? "按基金代码和净值日保存单位净值，或批量导入净值 CSV。"
+        <DialogDescription>{isNav ? "手动录入和 CSV 导入均使用基金公司公布的原始净值日。"
           : "粘贴持仓 CSV。已有持仓与待确认记录会按购买平台和基金检查重复。"}</DialogDescription>
       </DialogHeader>
       {isNav ? <>
@@ -382,7 +382,7 @@ export function NavForm({ defaultSymbol = "016452", onSaved }: { defaultSymbol?:
         <Input id="nav-symbol" name="symbol" defaultValue={defaultSymbol} className="font-mono" pattern="[0-9]{6}" required disabled={pending} />
       </div>
       <div className="grid gap-1.5">
-        <Label htmlFor="nav-asof">净值日</Label>
+        <Label htmlFor="nav-asof">原始净值日</Label>
         <Input id="nav-asof" name="asOf" type="date" defaultValue={todayISO()} required disabled={pending} />
       </div>
       <div className="grid gap-1.5">
