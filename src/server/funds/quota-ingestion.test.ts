@@ -6,7 +6,6 @@ import { afterAll, afterEach, describe, expect, it, vi } from "vitest";
 const tmp = mkdtempSync(path.join(os.tmpdir(), "quota-ingestion-"));
 vi.stubEnv("P0_TEST_DB", path.join(tmp, "ledger.sqlite"));
 vi.stubEnv("QUOTA_INGEST_TOKEN", "test-token");
-vi.stubEnv("QUOTA_SOURCE_HOSTS", "fund.eastmoney.com");
 
 afterEach(() => { vi.resetModules(); });
 
@@ -28,7 +27,7 @@ describe("额度上报", () => {
     expect(getDb().prepare("SELECT COUNT(*) AS count FROM quota_observations WHERE code='016452'").get()).toEqual({ count: 1 });
   });
 
-  it("拒绝目录外基金、暂停状态额度和不允许来源", async () => {
+  it("继续拒绝目录外基金和暂停状态的非空额度", async () => {
     const { getDb } = await import("@/server/db");
     const { ingestQuotaPayload, QuotaIngestionError } = await import("./quota-ingestion");
     expect(() => ingestQuotaPayload(getDb(), { schemaVersion: 1, observedAt: "2026-10-28T02:00:00Z", sourceProvider: "test", items: [{ fundCode: "999999", shareClass: "A", channel: "agency", status: "paused", dailyLimit: 10, currency: "CNY", effectiveOn: "2026-10-28", sourceUrl: "https://evil.example/item" }] }, "run-bad")).toThrowError(QuotaIngestionError);
@@ -69,6 +68,56 @@ describe("额度上报", () => {
       evidence_locator: "第2页：申购限额",
       source_hash: "a".repeat(64),
     });
+  });
+
+  it.each([
+    "https://www.wjasset.com/upload/pdf/notice.pdf",
+    "https://st.gtfund.com/report/2026/12/notice.pdf",
+    "http://other.example/notice.pdf",
+    "公告归档：第2页",
+  ])("不再根据域名、协议或网址格式限制公告来源：%s", async (sourceUrl) => {
+    const { getDb } = await import("@/server/db");
+    const { ingestQuotaPayload } = await import("./quota-ingestion");
+    const key = `source-unrestricted:${sourceUrl}`;
+    expect(ingestQuotaPayload(getDb(), {
+      schemaVersion: 1, observedAt: "2026-12-14T02:00:00Z", sourceProvider: "test",
+      items: [{
+        fundCode: "016452", shareClass: "A", channel: "direct", status: "limited", dailyLimit: 10,
+        currency: "CNY", effectiveOn: "2026-12-14", sourceUrl, sourceType: "announcement_pdf",
+        evidenceLocator: "第2页：申购限额", sourceHash: "a".repeat(64),
+      }],
+    }, key)).toMatchObject({ accepted: 1, rejected: 0 });
+    expect(getDb().prepare("SELECT source_url,source_hash FROM quota_observations WHERE idempotency_key=?").get(key))
+      .toEqual({ source_url: sourceUrl, source_hash: "a".repeat(64) });
+  });
+
+  it.each([undefined, null, "", " ", 42])("继续拒绝缺失或无效的来源文本：%s", async (sourceUrl) => {
+    const { getDb } = await import("@/server/db");
+    const { ingestQuotaPayload } = await import("./quota-ingestion");
+    expect(() => ingestQuotaPayload(getDb(), {
+      schemaVersion: 1, observedAt: "2026-12-14T02:00:00Z", sourceProvider: "test",
+      items: [{
+        fundCode: "016452", shareClass: "A", channel: "direct", status: "limited", dailyLimit: 10,
+        currency: "CNY", effectiveOn: "2026-12-14", sourceUrl,
+      }],
+    }, `source-missing:${sourceUrl}`)).toThrow("额度数据校验失败");
+  });
+
+  it("继续将深交所暂停申购证据写入独立的场内快照", async () => {
+    const { getDb } = await import("@/server/db");
+    const { ingestQuotaPayload } = await import("./quota-ingestion");
+    const sourceUrl = "https://reportdocs.static.szse.cn/files/text/ETFDown/pcf_159509_20261209.xml";
+    expect(ingestQuotaPayload(getDb(), {
+      schemaVersion: 1, observedAt: "2026-12-09T02:10:00.000Z", sourceProvider: "test-szse",
+      items: [{
+        fundCode: "159509", shareClass: "A", channel: "exchange", status: "paused", dailyLimit: null,
+        currency: "CNY", effectiveOn: "2026-12-09", sourceType: "official_page", sourceUrl,
+        evidenceLocator: "TradingDay=20261209; Creation=N", sourceHash: "a".repeat(64),
+      }],
+    }, "szse-pcf")).toMatchObject({ accepted: 1, rejected: 0 });
+    expect(getDb().prepare("SELECT status,daily_limit,source_url FROM quota_exchange_current WHERE code='159509'").get())
+      .toEqual({ status: "paused", daily_limit: null, source_url: sourceUrl });
+    expect(getDb().prepare("SELECT COUNT(*) AS count FROM quota_current WHERE code='159509'").get()).toEqual({ count: 0 });
   });
 });
 

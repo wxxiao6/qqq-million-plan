@@ -21,10 +21,8 @@ export function uploadPlan(body, previous, env = process.env) {
   if (endpoint.protocol !== "https:" || endpoint.username || endpoint.password || endpoint.pathname !== "/api/ingestion/quota" || endpoint.search || endpoint.hash) {
     throw new Error("QUOTA_INGEST_URL must be an HTTPS /api/ingestion/quota endpoint");
   }
-  const hosts = (env.QUOTA_SOURCE_HOSTS ?? defaults.sourceHosts.join(",")).split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
   for (const item of payload.items) {
-    const source = new URL(item.sourceUrl);
-    if (source.protocol !== "https:" || source.username || source.password || !hosts.includes(source.hostname)) throw new Error(`Source outside HTTPS allowlist: ${item.sourceUrl}`);
+    if (typeof item.sourceUrl !== "string" || !item.sourceUrl.trim()) throw new Error("sourceUrl must be non-empty text");
   }
   const payloadSha256 = createHash("sha256").update(body).digest("hex");
   // An existing frozen receipt owns its key. Never silently change the body on retry.

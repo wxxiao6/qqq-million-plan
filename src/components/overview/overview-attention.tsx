@@ -1,4 +1,4 @@
-import { QuotaReviews } from "@/components/dca/quota-reviews";
+import { QuotaReviewDialog } from "@/components/dca/quota-reviews";
 import type { QuotaReview } from "@/server/dca/quota-review";
 import Link from "next/link";
 import { ArrowRight, Clock3 } from "lucide-react";
@@ -12,10 +12,8 @@ const pendingHref = recordsHref(parseRecordFilters({ status: "pending" }));
 
 export function OverviewAttention({ portfolio, quotaImpacts = [], reviews = [] }: { portfolio: PortfolioSummary; quotaImpacts?: QuotaImpact[]; reviews?: QuotaReview[] }) {
   if (!portfolio.pendingCount && !quotaImpacts.length && !reviews.length) return null;
-  return <section aria-labelledby="overview-attention" className="space-y-3">
-    <h2 id="overview-attention" className="text-xl font-semibold tracking-tight">今日注意事项</h2>
-    <QuotaReviews rows={reviews} />
-    {quotaImpacts.length ? <div className="grid gap-3 lg:grid-cols-2">
+  return <QuotaReviewDialog title="今日注意事项" rows={reviews}>
+    {quotaImpacts.length ? <div className="grid gap-3">
       {quotaImpacts.map((impact) => <article key={impact.key} className="rounded-2xl border border-copper/25 bg-card px-5 py-4">
         <h3 className="mb-2 font-semibold">下一期可能超过额度</h3>
         <QuotaImpactDetails impact={impact} links />
@@ -35,5 +33,5 @@ export function OverviewAttention({ portfolio, quotaImpacts = [], reviews = [] }
         查看待确认记录 <ArrowRight className="size-4" aria-hidden />
       </Link>
     </div> : null}
-  </section>;
+  </QuotaReviewDialog>;
 }

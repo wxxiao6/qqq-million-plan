@@ -8,7 +8,6 @@ import { readQuotaDailyStatus } from "@/server/jobs/quota-status";
 
 const directory = mkdtempSync(path.join(os.tmpdir(), "quota-catalog-"));
 vi.stubEnv("P0_TEST_DB", path.join(directory, "test.sqlite"));
-vi.stubEnv("QUOTA_SOURCE_HOSTS", "pdf.dfcfw.com,www.sse.com.cn");
 afterAll(() => { vi.unstubAllEnvs(); rmSync(directory, { recursive: true, force: true }); });
 
 const endpoint = "https://example.test/api/ingestion/quota/catalog";
@@ -16,7 +15,7 @@ type Catalog = {
   funds: Array<{ fundCode: string; theme: string; venue: string; currency: string; channels: string[] }>;
   fundCount: number;
   channelCount: number;
-  allowedSourceHosts: string[];
+  allowedSourceHosts: null;
 };
 
 it("returns Nasdaq shares by default and every audited channel for the full collection", async () => {
@@ -26,7 +25,7 @@ it("returns Nasdaq shares by default and every audited channel for the full coll
   expect(nasdaq.funds).toEqual(all.funds.filter((fund) => fund.theme.startsWith("nasdaq_")));
   expect(all.fundCount).toBeGreaterThan(nasdaq.fundCount);
   expect(all.fundCount).toBe(all.funds.length);
-  expect(all.allowedSourceHosts).toEqual(["pdf.dfcfw.com", "www.sse.com.cn"]);
+  expect(all.allowedSourceHosts).toBeNull();
   expect(all.channelCount).toBe((await readQuotaDailyStatus(await fundDatabase())).expected);
   for (const fund of all.funds) {
     expect(fund.channels).toEqual(fund.venue === "exchange" ? ["exchange"] : ["direct", "agency"]);

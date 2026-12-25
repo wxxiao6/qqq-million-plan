@@ -25,14 +25,39 @@ it("resolves the configured production endpoint and Beijing date without shell c
   expect(plan.idempotencyKey).toMatch(/^nasdaq-quota-ai:2026-11-02:/);
   const config = JSON.parse(await readFile(new URL("../config/quota-ingestion.json", import.meta.url), "utf8"));
   const worker = JSON.parse(await readFile(new URL("../wrangler.jsonc", import.meta.url), "utf8"));
-  expect(worker.vars.QUOTA_SOURCE_HOSTS.split(",")).toEqual(config.sourceHosts);
+  expect(config).not.toHaveProperty("sourceHosts");
+  expect(worker.vars).not.toHaveProperty("QUOTA_SOURCE_HOSTS");
   expect(new URL(config.endpoint).hostname).toBe(worker.routes[0].pattern);
 });
 
-it("rejects HTTP and unapproved source hosts before sending credentials", () => {
+it("still rejects an HTTP upload endpoint before sending credentials", () => {
   expect(() => uploadPlan(body, null, { QUOTA_INGEST_URL: "http://localhost/api/ingestion/quota" })).toThrow("HTTPS");
-  expect(() => uploadPlan(body.replace("pdf.dfcfw.com", "evil.example"), null, {})).toThrow("allowlist");
-  expect(() => uploadPlan(body, null, { QUOTA_SOURCE_HOSTS: "" })).toThrow("allowlist");
+});
+
+it.each([
+  "https://www.wjasset.com/upload/pdf/notice.pdf",
+  "https://st.gtfund.com/report/2026/12/notice.pdf",
+  "http://other.example/notice.pdf",
+  "公告归档：第2页",
+])("does not restrict source addresses even with a legacy host configuration: %s", (sourceUrl) => {
+  const sourceBody = JSON.stringify({ ...payload, items: [{ ...payload.items[0], sourceUrl }] });
+  for (const hosts of ["", "pdf.dfcfw.com"]) {
+    expect(uploadPlan(sourceBody, null, { QUOTA_SOURCE_HOSTS: hosts }).itemCount).toBe(1);
+  }
+});
+
+it.each([undefined, null, "", " ", 42])("still requires non-empty source text: %s", (sourceUrl) => {
+  const sourceBody = JSON.stringify({ ...payload, items: [{ ...payload.items[0], sourceUrl }] });
+  expect(() => uploadPlan(sourceBody, null, {})).toThrow("sourceUrl");
+});
+
+it("accepts SZSE PCF evidence for exchange records", () => {
+  const sourceUrl = "https://reportdocs.static.szse.cn/files/text/ETFDown/pcf_159509_20261209.xml";
+  const szseBody = JSON.stringify({ ...payload, items: [{
+    ...payload.items[0], fundCode: "159509", channel: "exchange", status: "paused", dailyLimit: null,
+    sourceType: "official_page", sourceUrl,
+  }] });
+  expect(uploadPlan(szseBody, null, {}).itemCount).toBe(1);
 });
 
 it("keeps an existing frozen key and refuses a changed retry body", () => {

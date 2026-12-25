@@ -1,6 +1,5 @@
 import { beijingTodayISO } from "@/lib/format";
 import { fundDatabase } from "@/server/funds/database";
-import { quotaSourceHosts } from "@/server/funds/quota-ingestion";
 
 export const dynamic = "force-dynamic";
 
@@ -39,7 +38,7 @@ export async function GET(request: Request) {
     scope,
     fundCount: funds.length,
     channelCount: funds.reduce((count, fund) => count + fund.channels.length, 0),
-    allowedSourceHosts: quotaSourceHosts(),
+    allowedSourceHosts: null,
     funds,
   }, { headers: { "Cache-Control": "no-store" } });
 }

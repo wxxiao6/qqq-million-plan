@@ -1,4 +1,3 @@
 {
-  "endpoint": "https://qqq-million-plan.cc.cd/api/ingestion/quota",
-  "sourceHosts": ["pdf.dfcfw.com", "www.sse.com.cn", "www.gffunds.com.cn", "gfwx.gffunds.com.cn"]
+  "endpoint": "https://qqq-million-plan.cc.cd/api/ingestion/quota"
 }

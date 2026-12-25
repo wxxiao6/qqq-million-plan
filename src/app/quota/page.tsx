@@ -1,4 +1,4 @@
-import { formatBeijingDateTime, formatNav, formatPercent } from "@/lib/format";
+import { formatBeijingDateTime, formatNav, formatPercent, fundNavDisplayDate } from "@/lib/format";
 import { fundDatabase } from "@/server/funds/database";
 import { readQuotaDailyStatus } from "@/server/jobs/quota-status";
 import { RefreshMarketButton } from "@/components/quota/refresh-market";
@@ -145,12 +145,16 @@ function FundTable({ rows, channel, query, today, marketClosed, sourceRows, scop
         </Link>
       </TableHead>}
       <TableHead>购买手续费</TableHead>
-      <TableHead>净值日期</TableHead>
+      <TableHead>净值展示日</TableHead>
     </TableRow></TableHeader>
     {companyGroups.map((group, groupIndex) => <TableBody key={`${channel}-${group.rows[0].code}`}>
       {group.rows.map((row, rowIndex) => {
       const original = sourceRows.get(row.code) ?? row;
+      const navDisplayDate = row.navDate ? fundNavDisplayDate(row.navDate) : null;
       const rule = channel === "exchange" ? null : quotaRule(original, channel, today);
+      const showNoticeLimit = channel !== "exchange" && rule?.current && rule.state === "unknown" &&
+        original[`${channel}Status`] === "unverified" && original[`${channel}QuoteSourceType`] === "announcement_pdf" &&
+        original[`${channel}TradeStatus`] === "limited" && (original[`${channel}DailyLimit`] ?? 0) > 0;
       const checkedAt = rule?.observedAt ? formatBeijingDateTime(rule.observedAt) : null;
       const agencyEvidence = channel === "agency" ? quotaEvidenceUrl(row.agencySellers.find((seller) => seller.sourceUrl)?.sourceUrl) : null;
       const pool = channel === "exchange" ? null : documentedQuotaPool(original, channel);
@@ -177,7 +181,10 @@ function FundTable({ rows, channel, query, today, marketClosed, sourceRows, scop
         </TableCell>
         <TableCell>{THEME[row.theme]}</TableCell>
         {channel !== "exchange" ? <TableCell>
-          <span>{amount(row, channel)}</span>
+          {showNoticeLimit ? <>
+            <span>公告限额 {amount(original, channel)}</span>
+            <span className="ml-2 text-xs text-muted-foreground">销售渠道待核实</span>
+          </> : <span>{amount(row, channel)}</span>}
           {agencyEvidence ? <EvidenceDialog kind="sales" fundName={row.name} code={row.code} sourceUrl={agencyEvidence}
             sellers={row.agencySellers} /> : null}
           {shared && ((shared.channels.size > 1) || (shared.funds.size > 1))
@@ -210,7 +217,7 @@ function FundTable({ rows, channel, query, today, marketClosed, sourceRows, scop
         </TableCell>
         <TableCell className="font-mono tabular-nums">{row.trackingErrorPct == null ? "—" : formatPercent(row.trackingErrorPct)}</TableCell>
         <TableCell className="font-mono tabular-nums">{fee(row, channel)}</TableCell>
-        <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">{row.navDate ?? "—"}</TableCell>
+        <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">{navDisplayDate ? <time dateTime={navDisplayDate}>{navDisplayDate}</time> : "—"}</TableCell>
       </TableRow>;
     })}</TableBody>)}
   </Table></div>;
