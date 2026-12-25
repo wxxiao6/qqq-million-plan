@@ -1,5 +1,3 @@
-import { QuotaPlanReview } from "@/components/quota/plan-review";
-import { reviewPlans } from "@/lib/plan-review";
 import { readQuotaChanges } from "@/server/funds/quota-changes";
 import { QuotaMovements } from "@/components/quota/quota-movements";
 import { QuotaRefresh } from "@/components/quota/quota-refresh";
@@ -312,7 +310,6 @@ async function liveQuotaPage(params: Record<string, string | string[] | undefine
       <PlanQuotaAlert warnings={warnings} />
       <CollectionStatus status={quotaStatus} noCurrentRules={!funds.some(fund =>
         fund.venue === "otc" && (fund.agencyTradeStatus || fund.directTradeStatus))} />
-      <QuotaPlanReview rows={reviewPlans(assessments, warnings)} />
       <QuotaMovements changes={changes} rules={rules} today={today} names={new Map(allFunds.map(row => [row.code, row.name]))} />
       <div id="quota-results" className="quota-filter flex scroll-mt-4 flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-4"><h2 className="text-lg font-semibold">基金查询</h2>
