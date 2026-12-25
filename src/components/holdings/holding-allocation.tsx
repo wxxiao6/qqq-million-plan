@@ -23,7 +23,7 @@ export function HoldingAllocation({ groups, comparisonGroups, managers, range, n
   const source = dimension === "category" ? comparisonGroups : groups;
   const caption = dimension === "category" ? (narrowed ? "筛选内各类别" : "全部类别") : range;
   const data = useMemo(() => holdingAllocation(source, dimension, managers, names), [source, dimension, managers, names]);
-  return <section aria-labelledby={title} className="flex h-full min-w-0 flex-col justify-between gap-4 p-4 pc:p-5">
+  return <section aria-labelledby={title} className="min-w-0 space-y-4 p-4 pc:p-5">
     <header className="flex flex-wrap items-start justify-between gap-3">
       <div>
         <h2 id={title} className="flex items-center gap-2 text-lg font-semibold tracking-tight"><ChartPie className="size-4 text-copper" aria-hidden />持仓占比</h2>
