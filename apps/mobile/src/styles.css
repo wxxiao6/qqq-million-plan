@@ -1,0 +1,266 @@
+/* Phone shell and navigation */
+html { --tabs-height: calc(64px + env(safe-area-inset-bottom)); scroll-padding-bottom: calc(var(--tabs-height) + 12px); }
+body { padding-inline:env(safe-area-inset-left) env(safe-area-inset-right); background:#f3f6f6; }
+.mobile-shell { padding-top:env(safe-area-inset-top); background:white; border-bottom:1px solid var(--border); }
+.mobile-toolbar,.app-main { max-width:44rem; margin:auto; }
+.mobile-toolbar { display:flex; align-items:center; gap:2px; padding:6px 11px 6px 15px; }
+.mobile-toolbar .brand { display:flex; align-items:center; margin-right:auto; gap:7px; font-size:15px; font-weight:650; white-space:nowrap; }
+.mobile-toolbar .brand svg { width:29px; height:29px; }
+.mobile-toolbar .brand small, .mobile-toolbar .account-trigger > svg { display:none; }
+.mobile-toolbar .market-entry,.mobile-toolbar .assistant-inline,.mobile-toolbar > button { display:inline-flex; align-items:center; justify-content:center; gap:3px; min-width:36px; min-height:40px; padding:0; border:0; color:var(--foreground); background:none; }
+.mobile-toolbar .market-entry { padding:0 6px; font-size:13px; color:var(--primary); font-weight:600; }
+.mobile-toolbar .market-entry[aria-current] { background:var(--secondary); border-radius:12px; }
+.mobile-toolbar .assistant-inline svg { color:var(--primary); }
+.mobile-toolbar .account-avatar { background:var(--secondary); color:var(--primary); }
+.mobile-toolbar .account-trigger { padding:0; }
+.mobile-shell > nav { display:grid; grid-template-columns:repeat(5,minmax(0,1fr)); position:fixed; z-index:30; inset:auto 0 0; height:var(--tabs-height); background:#fff; border-top:1px solid var(--border); padding:4px max(env(safe-area-inset-right), (100vw - 44rem)/2) calc(4px + env(safe-area-inset-bottom)) max(env(safe-area-inset-left), (100vw - 44rem)/2); box-shadow:0 -4px 20px #102e3e07; }
+.mobile-shell > nav a { display:grid; justify-items:center; align-content:center; gap:4px; color:var(--muted-foreground); font-size:12px; position:relative; }
+.mobile-shell > nav a[aria-current] { color:var(--primary); font-weight:650; }
+.mobile-shell > nav a[aria-current]::before { content:""; position:absolute; top:3px; height:28px; width:45px; border-radius:18px; background:var(--secondary); z-index:-1; }
+.app-main { padding:14px 14px calc(var(--tabs-height) + 24px); }
+.app-main:has(.login-desk) { padding-block:10px max(16px, env(safe-area-inset-bottom)); }
+.pwa-update { position:relative; inset:auto; margin:0 14px calc(var(--tabs-height) + 12px); }
+@media (max-width: 375px) {
+  .mobile-toolbar { padding-inline:10px; }
+  .mobile-toolbar .brand-copy { display:none; }
+  .app-main { padding-inline:10px; }
+}
+.phone-stack { display:grid; grid-template-columns:minmax(0,1fr); gap:12px; }
+.phone-panel, .asset-sheet { min-width:0; background:white; border:1px solid var(--border); border-radius:18px; box-shadow:0 3px 10px #0b334304; }
+.app-main .phone-warning { color:var(--limit); font-size:12px; line-height:1.55; }
+.phone-login { margin:4vh auto 12px; padding:24px; border:1px solid var(--border); border-radius:22px; background:white; box-shadow:var(--panel-shadow); }
+.phone-login > svg { color:var(--primary); background:var(--secondary); padding:9px; width:46px; height:46px; border-radius:15px; margin-bottom:16px; }
+.phone-login input { min-height:48px; }
+.phone-login form { margin-top:22px; }
+.app-main .page-header, .app-main .workspace-heading { margin-bottom: 12px; }
+.app-main h1 { font-size: 22px; }
+.app-main .page-header > div { gap: 10px; }
+.app-main .page-stack, .review-feed, .review-aside { gap: 12px; }
+.app-main :is(.workspace-panel, .section-band), .app-main .record-stats [data-slot=card] { padding: 14px; }
+.app-main .choice-strip { max-width: 100%; flex-wrap: wrap; }
+.app-main .choice-strip :is(button, a) { padding: 8px 9px; }
+.app-main .market-tabs { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); width:100%; }
+.app-main .market-tabs a { justify-content:center; min-height:40px; padding-inline:0; gap:4px; }
+@media (max-width:359px) { .market-tabs svg { display:none; } }
+.app-main :is(input, select), [role=dialog] :is(input, select, textarea) { font-size: 16px; }
+.app-main kbd { display: none; }
+.app-main [aria-label="快照基金查询"] { flex-wrap: wrap; }
+.app-main [aria-label="快照基金查询"] > div:first-child { flex-basis: 100%; }
+.app-main [role=search] [data-slot=select-trigger] { min-width: 0; max-width: 100%; }
+.app-main .quota-desk .section-band nav { display: flex; width: fit-content; }
+.app-main .quota-desk .section-band > div:first-child { display: flex; margin-right: 0; }
+.app-main .quota-desk .movements { padding: 12px; }
+.movements summary strong, .movements summary svg { flex-shrink: 0; }
+.movements summary span { font-size: 12px; }
+.app-main [aria-label="持仓筛选"] > div:last-child { grid-template-columns: repeat(2,minmax(0,1fr)); }
+.app-main [aria-label="持仓筛选"] > div:last-child > :last-child { grid-column: 1 / -1; }
+.app-main .dca-desk [role=search] > div:first-child { flex-basis: 100%; }
+.app-main .dca-desk [role=search] .contents > * { width: 100%; }
+#holding-categories header { flex-wrap: wrap; padding: 14px; gap: 8px; }
+.market-desk [data-slot=card-footer], .market-desk [data-slot=card-footer] > div { flex-wrap: wrap; gap: 10px; }
+.market-desk [data-slot=card] > * { padding-inline: 14px; }
+.market-desk .market-tools { gap: 8px; }
+.market-desk .market-tools .choice-strip { flex: 1 0 auto; justify-content: space-around; }
+.market-desk .market-tools > span { order: 1; }
+.market-desk [role=group][tabindex] { height: 280px; touch-action: pan-y; }
+.app-main .temperature-page, .app-main .heat-overview, .app-main .heat-metrics { grid-template-columns: minmax(0,1fr); gap: 12px; }
+.app-main .heat-dial { padding: 16px 14px; }
+.app-main .temperature-page :is(header, header > div, .temp-readout, summary) { flex-wrap: wrap; gap: 8px; }
+.app-main .temp-chart header h2 { flex-basis: 100%; }
+.app-main .temp-chart .temp-plot { height: 190px; touch-action: pan-y; }
+.app-main .temp-chart .temp-plot text { font-size: 13px; }
+.app-main .heat-method summary span { display: none; }
+[role=dialog] { max-height: 92dvh; overflow-y: auto; }
+
+/* Filters stay in the form even while folded. */
+.mobile-disclosure { min-width: 0; background: var(--card); border: 1px solid var(--border); border-radius: 13px; padding-inline: 13px; }
+.mobile-disclosure > summary, .fund-card summary { display: flex; align-items: center; gap: 8px; cursor: pointer; list-style: none; min-height: 44px; font-size: 13px; font-weight: 500; }
+.mobile-disclosure > summary::-webkit-details-marker, .fund-card summary::-webkit-details-marker { display: none; }
+.mobile-disclosure > summary > svg:last-child { margin-left: auto; }
+.mobile-disclosure[open] > summary > svg:last-child, .fund-card details[open] summary svg { transform: rotate(180deg); }
+.filter-fields { min-width: 0; padding-bottom: 12px; }
+.mobile-filters { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px 10px; align-items: end; }
+.mobile-filters .filter-panel { grid-row: 2; grid-column: 1 / -1; border: 0; padding: 0; }
+.mobile-filters .filter-fields { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.mobile-filters select, .mobile-filters input { width: 100%; min-width: 0; }
+.mobile-filters button[type=submit] { grid-area: 1 / 2; padding-inline: 14px; }
+.mobile-filters [role=status] { grid-column: 2; height: auto; font-size: 12px; }
+.mobile-filters > a { height: auto; font-size: 13px; }
+.mobile-filters:not(:has(> a)) .filter-panel:not([open]) { grid-column: 1; }
+.mobile-filters:not(:has(> a)) .filter-panel:not([open]) ~ [role=status] { grid-row: 2; align-self: center; }
+.mobile-filters .filter-panel[open] { border-top: 1px solid var(--border); }
+.app-main :is(.quota-filter, .record-filters) { padding-bottom: 6px; }
+.app-main .holdings-desk [aria-label="持仓筛选"] { padding: 0; box-shadow: none; border: 0; }
+.holdings-desk [aria-labelledby="holdings-list-title"] > div:first-child { gap: 2px 10px; }
+.holdings-desk [aria-labelledby="holdings-list-title"] h2 { font-size: 18px; }
+.holdings-desk #holding-analysis { scroll-margin-top: 12px; }
+.dca-desk #dca-plans { scroll-margin-top: 12px; }
+.dca-desk .filter-panel { margin-top: 10px; padding: 0; border: 0; border-top: 1px solid var(--border); border-radius: 0; }
+.dca-desk .filter-fields > div { margin-top: 4px; padding-bottom: 0; border: 0; }
+.app-main .dca-desk [aria-label="计划状态筛选"] { display: grid; gap: 4px; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; text-align: center; }
+.app-main .dca-desk [aria-label="计划状态筛选"] a { padding-inline: 1px; font-size: 12px; }
+
+/* Fund cards share source data, eligibility and verification dialogs with PC. */
+.app-main .quota-desk .section-band { padding: 13px; }
+.app-main .quota-desk .section-band > div:first-child, .app-main .quota-desk .section-band nav { margin-bottom: 8px; }
+.fund-sort { display: flex; align-items: center; gap: 20px; color: var(--muted-foreground); font-size: 13px; }
+.fund-sort a { min-height: 40px; }
+.fund-card { padding: 14px 0 2px; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+.fund-card h3 { font-size: 15px; font-weight: 600; line-height: 1.5; }
+.fund-card summary { color: var(--muted-foreground); font-size: 12px; font-weight: 400; flex-wrap: wrap; gap: 6px 12px; }
+.fund-card details { border: none; }
+.fund-card dl { display: grid; gap: 7px; background: var(--muted); padding: 12px; margin-bottom: 10px; border-radius: 10px; font-size: 13px; }
+.fund-card dl > div { display: flex; justify-content: space-between; }
+.fund-card dt { color: var(--muted-foreground); }
+.fund-quote { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 10px; margin-top: 4px; font-size: 13px; }
+.fund-quote .trade-state { font-weight: 600; font-size: 14px; }
+.fund-quote :is(a,button) { display: inline-flex; align-items: center; margin-top: 0; min-height: 36px; }
+.fund-quote a { margin-left: auto; font-size: 13px; }
+
+/* Stack table rows without dropping headers, controls or source links. */
+.stacked-list, .stacked-list tbody { display: block; position: relative; min-width: 0; }
+.stacked-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.stacked-list tbody tr { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; padding: 14px 0; border-top: 1px solid var(--border); border-bottom: 0; }
+:is(.app-main, [role=dialog]) table.stacked-list tbody tr :is(td, th) { min-width: 0; width: auto; max-width: none; white-space: normal; overflow-wrap: anywhere; text-align: left; padding: 0; border: 0; }
+.stacked-list tbody :is(th, td:first-child, td:last-child), .heat-details tbody td:nth-child(5), .bulk-plan-list tbody td:nth-child(2) { grid-column: 1 / -1; }
+.stacked-list td[data-label]::before { display: block; content: attr(data-label); margin-bottom: 3px; font-size: 12px; font-weight: 400; color: var(--muted-foreground); }
+#holding-categories tbody tr, .snapshot-list tbody tr { padding-inline: 14px; }
+#holding-categories tbody th { padding-right: 22px; }
+#holding-categories tbody td:last-child { position: absolute; right: 12px; top: 22px; }
+#holding-categories td[colspan] { grid-column: 1 / -1; }
+#holding-categories tbody th button { flex-wrap: wrap; gap: 7px; }
+.app-main .heat-details tbody tr td:last-child { grid-area: 3 / 2; justify-self: end; align-self: end; }
+.reconciliation-list tbody tr { padding-inline: 10px; }
+.reconciliation-list tbody td:nth-child(4) { grid-column: 1 / -1; }
+.app-main .heat-details tbody th { font-weight: 600; font-size: 15px; }
+.app-main .heat-details tbody td:nth-child(4) { grid-area: 3 / 1; }
+.market-desk [data-slot=card-header] { gap: 5px; }
+.temperature-page .page-header p > span { gap: 5px 10px; }
+@media (min-width: 360px) {
+  .app-main .heat-metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  .app-main .heat-metrics article { padding: 12px; }
+  .heat-metrics strong { font-size: 20px; }
+  .heat-metrics h3 { flex-wrap: wrap; }
+}
+
+/* Portfolio overview */
+.wallet { position:relative; isolation:isolate; padding:16px 18px 12px; overflow:hidden; border-radius:20px; color:white; background:linear-gradient(115deg,#102e3d,#084c4c 76%,#006a58); --primary:#8df3d5; --muted-foreground:#c1dcdb; --gain:#ffafa4; --loss:#70edc5; }
+.wallet::before { content:""; position:absolute; inset:0; z-index:-1; background:url('/contours.svg') 120% 0 / auto 75% no-repeat; opacity:.34; }
+.wallet header a { display:inline-flex; align-items:center; gap:3px; color:var(--primary); font-size:13px; min-height:32px; }
+.wallet h1 { font-size:14px; font-weight:500; }
+.wallet-amount { display:block; font-size:clamp(28px,8.5vw,38px); line-height:1.25; font-weight:600; letter-spacing:-.035em; margin-bottom:6px; overflow-wrap:anywhere; }
+.wallet > section { margin-top:16px; border-top:1px solid #ffffff29; padding-top:13px; gap:6px 10px; }
+.wallet > section dl, .holding-returns, .month-totals { display:grid; width:100%; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; font-variant-numeric:tabular-nums; }
+.wallet > section dl { grid-template-columns:1.16fr 1fr .85fr; }
+.wallet > section dt, .holding-returns dt,.month-totals dt { font-size:12px; color:var(--muted-foreground); }
+.wallet > section dd,.holding-returns dd,.month-totals dd { font-size:clamp(14px,3.9vw,17px); margin-top:4px; font-weight:600; overflow-wrap:anywhere; }
+.wallet > section > button { min-height:32px; font-size:12px; }
+.today-board header, .pnl-section header, .plan-overview header, .plan-item header, .record-overview header, .quote-heading > div { display:flex; justify-content:space-between; flex-wrap:wrap; align-items:center; gap:6px; }
+.today-board h2,.phone-home .overview-trend h2 { font-size:17px; font-weight:600; }
+.today-board time { color:var(--muted-foreground); font-size:12px; }
+.today-board > :not(:first-child):not(:empty) { margin-top:10px; }
+.today-board > a,.today-board > details > summary { min-height:34px; font-size:14px; }
+.today-actions { display:flex; flex-wrap:wrap; justify-content:space-around; padding-top:9px; border-top:1px solid var(--border); align-items:center; }
+.today-actions a,.today-actions button[data-slot=button] { background:transparent; box-shadow:none; border:none; padding-inline:6px; font-weight:500; font-size:13px; color:var(--primary); display:inline-flex; min-height:36px; align-items:center; }
+.market-brief { display:flex; flex-wrap:wrap; align-items:center; gap:9px; }
+.market-brief > a:first-child { display:grid; grid-template-columns:1fr auto auto; align-items:center; width:100%; font-size:14px; }
+.market-brief > a:first-child span:nth-child(4) { grid-column:1 / -1; font-size:12px; color:var(--muted-foreground); }
+.market-brief > a:first-child > svg { display:none; }
+.phone-home .holding-clock { display:flex; align-items:baseline; gap:8px; text-align:left; flex-wrap:wrap; padding:0 0 12px; }
+.phone-home .holding-clock strong { color:var(--foreground); font-size:17px; }
+.phone-home .goal-panel > section { border-top:1px solid var(--border); padding-top:12px; }
+.phone-home .overview-trend > header { display:grid; grid-template-columns:1fr auto; }
+.phone-home .overview-trend > header > :last-child { grid-column:1/-1; justify-self:start; }
+.phone-home .overview-trend svg[viewBox] { height:160px; }
+.phone-home .overview-trend svg[viewBox] text { font-size:14px; }
+
+/* Holdings and contribution lists */
+#holding-analysis header [role=group] button { font-size:13px; padding-inline:5px; }
+#holding-analysis .asset-sheet > section { gap:12px; padding-bottom:12px; }
+.asset-sheet [tabindex="0"] { height:136px; }
+.asset-sheet .phone-warning { margin:6px 15px; }
+.holding-returns { grid-template-columns:1fr .88fr 1.18fr; border-top:1px solid var(--border); padding:13px 15px 0; }
+.asset-notes { font-size:12px; color:var(--muted-foreground); padding-inline:15px; }
+.asset-notes p { margin-bottom:8px; }
+.asset-notes summary,.pnl-section summary,.more-analysis > details > summary,.plan-item summary,.ledger-feed summary,.quota-update summary,.quota-overview summary { display:flex; align-items:center; gap:7px; min-height:41px; cursor:pointer; list-style:none; }
+.app-main details > summary::-webkit-details-marker { display:none; }
+.app-main details[open] > summary > svg:last-child { transform:rotate(180deg); }
+.pnl-section details,.plan-item details,.asset-notes,.more-analysis > details,.ledger-feed details { border:0; }
+.more-analysis > details + details,.ledger-feed details + details,.plan-item { border-top:1px solid var(--border); }
+.more-analysis > details > summary { padding-inline:15px; min-height:48px; font-size:14px; font-weight:500; gap:10px; }
+.more-analysis summary > svg:first-child { color:var(--primary); }
+.more-analysis summary > svg:last-child,.asset-notes summary svg { margin-left:auto; color:var(--muted-foreground); }
+.active-holdings { display:flex; align-items:center; justify-content:space-between; gap:8px; font-size:13px; overflow-wrap:anywhere; }
+.active-holdings button { color:var(--primary); flex:none; }
+.pnl-section { padding:14px 0 6px; }
+.pnl-section header { margin-bottom:4px; font-size:16px; font-weight:600; }
+.pnl-section h3 { font-size:14px; }
+.pnl-section h3 span { font-size:12px; font-weight:400; color:var(--muted-foreground); margin-left:3px; }
+.pnl-section summary { justify-content:center; font-size:12px; color:var(--primary); }
+.pnl-fund { display:grid; grid-template-columns:minmax(0,1fr) max(5.5rem, 28%); overflow-wrap:anywhere; gap:5px 12px; align-items:center; width:100%; text-align:left; padding:8px 0; font-size:13px; }
+.pnl-fund > :nth-child(even) { text-align:right; }
+#holdings-list-title { scroll-margin-top:16px; }
+#holdings-results:has(>details) { border-radius:16px; overflow:hidden; background:white; border:1px solid var(--border); }
+#holdings-results > details { margin:0; border:0; border-radius:0; }
+#holdings-results > details + details { border-top:1px solid var(--border); }
+.phone-holding-row { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:5px 9px; align-items:center; list-style:none; padding:14px; font-size:14px; }
+.phone-holding-row > :nth-child(even) { text-align:right; overflow-wrap:anywhere; }
+.phone-holding-row > svg { grid-area:1 / 3 / 3; color:var(--muted-foreground); }
+.holdings-desk #holding-categories { border:0; box-shadow:none; }
+.holdings-desk #holding-categories header { padding-inline:0; }
+
+/* Scheduled investments */
+.plan-overview { overflow:hidden; }
+.plan-overview .dark-metric { border-radius:0; padding:15px 16px 8px; }
+.plan-overview header,.record-overview header { font-size:14px; font-weight:500; }
+.plan-overview time,.record-overview header span { color:var(--muted-foreground); font-weight:400; font-size:12px; }
+.plan-overview .dark-metric > strong,.record-overview > strong { font-size:28px; display:block; letter-spacing:-.03em; margin-top:4px; overflow-wrap:anywhere; }
+.plan-overview .month-totals { padding:14px 15px 0; }
+.plan-tools { display:grid; grid-template-columns:1fr 1fr; padding:5px 10px; gap:8px; border-top:1px solid var(--border); }
+.plan-tools button[data-slot=button] { min-height:38px; background:none; box-shadow:none; border:0; font-size:13px; color:var(--primary); }
+.plan-item { padding-top:14px; overflow-wrap:anywhere; }
+.plan-item header { align-items:baseline; font-size:14px; flex-wrap:nowrap; gap:12px; }
+.plan-item h3 { font-weight:550; }
+.plan-item strong { flex-shrink:0; max-width:46%; font-size:16px; }
+.plan-item > p, .plan-item details { font-size:12px; color:var(--muted-foreground); margin-top:4px; }
+.plan-item .next-plan { display:flex; flex-wrap:wrap; gap:8px; justify-content:space-between; align-items:center; margin-top:9px; font-size:13px; }
+.plan-item details[open] { padding-bottom:12px; }
+.plan-item details p { margin:6px 0 12px; }
+.plan-item details summary { color:var(--primary); }
+.plan-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.plan-actions button { min-height:40px; }
+
+/* Ledger */
+.record-overview { padding:16px; }
+.record-overview .month-totals { grid-template-columns:1fr 1fr; margin-top:12px; border-top:1px solid var(--border); padding-top:12px; }
+.ledger-feed summary { display:grid; grid-template-columns:minmax(0,1fr) auto auto; gap:8px; font-size:14px; padding:14px; overflow-wrap:anywhere; }
+.ledger-feed summary > svg { color:var(--muted-foreground); }
+.ledger-feed summary strong { margin-bottom:4px; }
+.ledger-details { margin:0 12px 12px; padding:12px; border-radius:12px; background:var(--muted); font-size:13px; }
+.ledger-details p { margin-top:6px; color:var(--muted-foreground); }
+.ledger-details a { display:inline-flex; align-items:center; min-height:38px; color:var(--primary); }
+.ledger-details button { margin-top:8px; }
+
+/* Quota and market */
+.quota-desk .quota-update { padding-inline:12px; border-radius:12px; font-size:12px; color:var(--muted-foreground); background:white; }
+.quota-desk .quota-update.is-warning { color:#864c0a; background:#fff2d9; }
+.quota-update summary { flex-wrap:wrap; padding-block:8px; }
+.quota-update summary span { margin-left:auto; white-space:nowrap; }
+.quota-update summary::after { content:"＋"; }
+.quota-update[open] summary::after { content:"−"; }
+.quota-update p,.quota-overview p { padding-bottom:10px; line-height:1.65; }
+.quota-overview { padding-inline:14px; font-size:12px; color:var(--muted-foreground); }
+.quota-overview summary { min-height:48px; }
+.quota-overview strong { margin-left:auto; font-size:16px; color:var(--foreground); }
+.quota-overview dl > div { display:grid; grid-template-columns:1fr auto; padding-block:6px; border-top:1px solid var(--border); }
+.quota-overview dd:last-child { grid-column:1/-1; }
+.quota-overview dd:first-of-type { font-weight:600; color:var(--foreground); }
+.quote-heading { padding:14px; }
+.quote-heading h1 { font-size:18px; font-weight:600; }
+.quote-heading p { font-size:12px; color:var(--muted-foreground); }
+.quote-heading strong { font-size:29px; letter-spacing:-.025em; }
+.quote-heading > div + div,.quote-heading p + div { margin-top:10px; font-size:14px; }
+.quote-heading dl { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); margin-top:12px; padding-top:12px; border-top:1px solid var(--border); font-size:12px; }
+.quote-heading dt { color:var(--muted-foreground); }
+.quote-heading dd { margin-top:5px; font-weight:550; }
+@media (max-width:350px) { .quote-heading dl { grid-template-columns:1fr 1fr; gap:10px; } }

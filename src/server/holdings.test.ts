@@ -198,7 +198,7 @@ describe("动态仓资产类型", () => {
     const db = getDb();
     const { savePosition } = await import("@/server/ledger/actions");
     const { listNasdaqHoldingManagers } = await import("@/server/ledger");
-    expect(listNasdaqHoldingManagers()["016452"]).toBe("南方基金管理股份有限公司");
+    expect(listNasdaqHoldingManagers()["016452"]).toBe("南方基金");
     expect(await savePosition({ account: "jd", symbol: "016452", shares: 100, cost: 50, status: "settled" })).toEqual({ ok: true });
     expect(db.prepare("SELECT account, symbol FROM positions WHERE account = 'jd'").get()).toEqual({ account: "jd", symbol: "016452" });
   });

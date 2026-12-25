@@ -3,8 +3,7 @@
 import { fundDatabase } from "../funds/database";
 import { attachFundNavStatement, readPersonalFund } from "../funds/personal";
 import { requireUser } from "@/server/auth/context";
-import { revalidatePath } from "next/cache";
-import { roundMoney } from "@/lib/decimal";
+import { revalidatePages } from "@/server/revalidate-pages";
 import { resolveHoldingNumbers } from "@/lib/holding-input";
 import { isISODate, todayISO } from "@/lib/format";
 import { getDb } from "../db";
@@ -15,6 +14,7 @@ import {
   type PositionStatus,
   upsertTodaySnapshot,
 } from "./index";
+import { resolveNamedPlatform } from "../platforms/named";
 import { deletePositionD1, savePositionD1 } from "./positions-d1";
 import { createPendingSubscriptionD1, resolvePendingSubscriptionD1 } from "./pending-d1";
 import { writeWithSnapshotD1 } from "./snapshot-write-d1";
@@ -24,13 +24,13 @@ import type { ReconcileD1 } from "./reconcile-d1";
 export type ActionResult = { ok: true } | { ok: false; error: string };
 
 export async function addPendingSubscription(input: PendingInput): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
   if (process.env.CLOUDFLARE_RUNTIME === "1") {
-    const result = await createPendingSubscriptionD1(await cloudDatabase(), input);
+    const result = await createPendingSubscriptionD1(await cloudDatabase(), input, user.id);
     if (result.ok) invalidateViews();
     return result.ok ? { ok: true } : result;
   }
-  const result = createPendingSubscription(input);
+  const result = createPendingSubscription(input, user.id);
   if (result.ok) touch();
   return result.ok ? { ok: true } : result;
 }
@@ -57,12 +57,13 @@ function touch() {
 }
 
 function invalidateViews() {
-  revalidatePath("/");
-  revalidatePath("/holdings");
-  revalidatePath("/holdings/overview");
-  revalidatePath("/holdings/manage");
-  revalidatePath("/dca");
-  revalidatePath("/quota");
+  revalidatePages("/");
+  revalidatePages("/holdings");
+  revalidatePages("/holdings/overview");
+  revalidatePages("/holdings/manage");
+  revalidatePages("/dca");
+  revalidatePages("/records");
+  revalidatePages("/quota");
 }
 
 async function cloudDatabase(): Promise<ReconcileD1> {
@@ -79,7 +80,7 @@ async function cloudWriteWithSnapshot(sql: string, values: (string | number | nu
 }
 
 function duplicateNasdaqHoldingMessage(db: ReturnType<typeof getDb>, account: string, symbol: string): string | null {
-  const rows = db.prepare("SELECT status FROM positions WHERE exposure IN ('nasdaq','fund') AND account = ? AND symbol = ? AND dca_plan_id IS NULL AND status IN ('pending', 'settled')").all(account, symbol) as { status: string }[];
+  const rows = db.prepare("SELECT status FROM positions WHERE exposure IN ('nasdaq','fund') AND COALESCE(platform_key,account) = ? AND symbol = ? AND dca_plan_id IS NULL AND status IN ('pending', 'settled')").all(account, symbol) as { status: string }[];
   if (!rows.length) return null;
   if (rows.some((row) => row.status === "settled")) return "该购买平台已有此基金的持仓，请在持仓管理中编辑已有持仓";
   return "该购买平台已有此基金的待确认申购，请在持仓管理中处理原有记录";
@@ -88,6 +89,7 @@ function duplicateNasdaqHoldingMessage(db: ReturnType<typeof getDb>, account: st
 export async function savePosition(input: {
   id?: number;
   account: Account;
+  platformKey?: string | null;
   exposure?: Exposure;
   symbol: string;
   shares?: number | null;
@@ -96,7 +98,11 @@ export async function savePosition(input: {
   status: PositionStatus;
   note?: string;
 }): Promise<ActionResult> {
-  await requireUser();
+  const user = await requireUser();
+  if (input.platformKey != null) {
+    const destination = await resolveNamedPlatform(await fundDatabase(), user.id, input.account, input.platformKey);
+    if (!destination.ok) return destination;
+  }
   if (["nasdaq", "fund"].includes(input.exposure ?? "nasdaq")) {
     const database = await fundDatabase();
     const fund = await readPersonalFund(database, input.symbol.trim());
@@ -105,8 +111,8 @@ export async function savePosition(input: {
     await database.batch([attachFundNavStatement(database, fund.code)]);
   }
 
-  if (process.env.CLOUDFLARE_RUNTIME === "1") {
-    const result = await savePositionD1(await cloudDatabase(), input);
+  if (process.env.CLOUDFLARE_RUNTIME === "1" || input.platformKey != null) {
+    const result = await savePositionD1(await fundDatabase(), input, user.id);
     if (result.ok) invalidateViews();
     return result;
   }
@@ -126,10 +132,11 @@ export async function savePosition(input: {
   try {
     db.transaction(() => {
       const existing = input.id ? db.prepare(
-        "SELECT status, dca_plan_id, account, symbol, exposure FROM positions WHERE id = ?",
-      ).get(input.id) as { status: PositionStatus; dca_plan_id: number | null; account: string; symbol: string; exposure: Exposure } | undefined : undefined;
+        "SELECT status, dca_plan_id, account, platform_key, symbol, exposure FROM positions WHERE id = ?",
+      ).get(input.id) as { status: PositionStatus; dca_plan_id: number | null; account: string; platform_key: string | null; symbol: string; exposure: Exposure } | undefined : undefined;
       if (input.id && !existing) throw new Error("找不到持仓");
       if (existing && (existing.status !== "settled" || existing.dca_plan_id != null)) throw new Error("请使用待确认处理操作；定投持仓不可在此改写");
+      if (existing?.platform_key) throw new Error("请选择原购买平台后保存");
       const keyChanged = !existing || existing.account !== input.account || existing.symbol !== symbol || existing.exposure !== exposure;
       const duplicateMessage = (exposure === "nasdaq" || exposure === "fund") && keyChanged ? duplicateNasdaqHoldingMessage(db, input.account, symbol) : null;
       if (duplicateMessage) throw new Error(duplicateMessage);
@@ -220,48 +227,11 @@ function parseCsv(text: string): string[][] {
     .filter((row) => row.some((cell) => cell.length > 0));
 }
 
-export async function importPositionsCsv(csv: string): Promise<ActionResult> {
-  await requireUser();
-  if (process.env.CLOUDFLARE_RUNTIME === "1") {
-    const result = await importPositionsCsvD1(await cloudDatabase(), csv);
-    if (result.ok) invalidateViews();
-    return result;
-  }
-  const rows = parseCsv(csv);
-  if (rows.length === 0) return { ok: false, error: "CSV 为空" };
-  const start = /account|账户/i.test(rows[0][0] ?? "") ? 1 : 0;
-  const db = getDb();
-  const now = new Date().toISOString();
-  const insert = db.prepare(
-    `INSERT INTO positions (
-       account, exposure, symbol, shares, cost, status, note, recorded_on, updated_at
-     ) VALUES (?, 'nasdaq', ?, ?, ?, ?, NULL, ?, ?)`,
-  );
-  try {
-    const run = db.transaction(() => {
-      for (const row of rows.slice(start)) {
-        const [account, symbol, sharesRaw, costRaw, statusRaw] = row;
-        if (!ACCOUNTS.includes(account as Account)) {
-          throw new Error(`账户不合法：${account}`);
-        }
-        if (!symbol) throw new Error("基金代码不能为空");
-        const shares = Number(sharesRaw);
-        const cost = Number(costRaw);
-        const status = (statusRaw || "settled") as PositionStatus;
-        if (!Number.isFinite(shares) || shares <= 0) throw new Error("份额不合法");
-        if (!Number.isFinite(cost) || cost < 0) throw new Error("成本不合法");
-        if (!STATUSES.includes(status)) throw new Error("状态不合法");
-        const duplicateMessage = duplicateNasdaqHoldingMessage(db, account, symbol);
-        if (duplicateMessage) throw new Error(`${symbol}：${duplicateMessage}`);
-        insert.run(account, symbol, shares, roundMoney(cost), status, todayISO(), now);
-      }
-    });
-    run.immediate();
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "导入失败" };
-  }
-  touch();
-  return { ok: true };
+export async function importPositionsCsv(csv: string, defaultPlatform = ""): Promise<ActionResult> {
+  const user = await requireUser();
+  const result = await importPositionsCsvD1(await fundDatabase(), csv, user.id, defaultPlatform);
+  if (result.ok) invalidateViews();
+  return result;
 }
 
 export async function importNavCsv(csv: string): Promise<ActionResult> {

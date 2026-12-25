@@ -1,6 +1,11 @@
-import { decimal, roundMoney, sumMoney } from "./decimal";
+import { sumMoney } from "./decimal";
+import { beijingDateISOFromInstant, isISODate } from "./format";
+import { defaultQuotaScope, type ChannelKind } from "./quota-math";
+
 export type QuotaSummaryRow = {
   code: string;
+  shareClass?: string;
+  currency?: string;
   directStatus: "verified" | "unverified" | "unavailable" | null;
   agencyStatus: "verified" | "unverified" | "unavailable" | null;
   directTradeStatus: "open" | "limited" | "paused" | null;
@@ -12,37 +17,126 @@ export type QuotaSummaryRow = {
   agencyScopeSourceUrl?: string | null;
   directQuoteSourceUrl: string | null;
   agencyQuoteSourceUrl: string | null;
+  directQuoteObservedAt?: string | null;
+  agencyQuoteObservedAt?: string | null;
+  directQuoteEffectiveOn?: string | null;
+  agencyQuoteEffectiveOn?: string | null;
 };
 
-export function sumVerifiedQuota(rows: QuotaSummaryRow[], channel: "direct" | "agency") {
-  const limits = new Map<string, number>();
-  let coveredShares = 0;
-  for (const row of rows) {
-    const verified = channel === "direct" ? row.directStatus : row.agencyStatus;
-    if (verified === "unavailable") continue;
-    const status = channel === "direct" ? row.directTradeStatus : row.agencyTradeStatus;
-    const limit = channel === "direct" ? row.directDailyLimit : row.agencyDailyLimit;
-    if (status === "paused") {
-      coveredShares++;
-      continue;
-    }
-    if (verified !== "verified" || status !== "limited" || limit == null ||
-        !Number.isFinite(limit) || limit < 0) continue;
-    coveredShares++;
-    const scope = channel === "direct" ? row.directLimitScope : row.agencyLimitScope;
-    const source = channel === "direct" ? row.directQuoteSourceUrl : row.agencyScopeSourceUrl ?? row.agencyQuoteSourceUrl;
-    const key = scope && source ? `${channel}:${source}:${scope}` : `${channel}:${row.code}`;
-    limits.set(key, limits.has(key) ? Math.min(limits.get(key)!, limit) : limit);
+export const QUOTA_CHANNELS = ["direct", "agency"] as const;
+export type QuotaState = "limited" | "open" | "paused" | "unknown";
+
+export function quotaEvidenceUrl(value: string | null | undefined) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password ? url.href : null;
+  } catch {
+    return null;
   }
+}
+
+export function quotaRule(row: QuotaSummaryRow, channel: ChannelKind, today: string) {
+  const availability = row[`${channel}Status`];
+  const status = row[`${channel}TradeStatus`];
+  const amount = row[`${channel}DailyLimit`];
+  const observedAt = row[`${channel}QuoteObservedAt`];
+  const effectiveOn = row[`${channel}QuoteEffectiveOn`];
+  const source = quotaEvidenceUrl(row[`${channel}QuoteSourceUrl`]);
+  // effectiveOn is the rule's start date; observedAt confirms it still applies today.
+  const current = Boolean(source && observedAt && effectiveOn && isISODate(effectiveOn) &&
+    effectiveOn <= today && beijingDateISOFromInstant(observedAt) === today);
+  let state: QuotaState = "unknown";
+  let limit: number | null = null;
+  if (availability !== "unavailable" && current) {
+    if (status === "paused") state = "paused";
+    else if (availability === "verified" && (status === "open" || status === "limited")) {
+      if (amount != null && Number.isFinite(amount) && amount >= 0) {
+        state = "limited";
+        limit = amount;
+      } else if (status === "open" && amount == null) {
+        state = "open";
+      }
+    }
+  }
+  return { state, limit, current, observedAt, effectiveOn, source };
+}
+
+/** Clear stale limits before sorting or subtracting today's personal use. */
+export function currentQuotaRows<T extends QuotaSummaryRow>(rows: T[], today: string): T[] {
+  return rows.map((row) => {
+    const direct = quotaRule(row, "direct", today);
+    const agency = quotaRule(row, "agency", today);
+    return {
+      ...row,
+      directTradeStatus: direct.state === "unknown" ? null : direct.state,
+      agencyTradeStatus: agency.state === "unknown" ? null : agency.state,
+      directDailyLimit: direct.limit,
+      agencyDailyLimit: agency.limit,
+      directLimitScope: direct.current ? row.directLimitScope : null,
+      agencyLimitScope: agency.current ? row.agencyLimitScope : null,
+    };
+  });
+}
+
+/** A matching scope is shared only when the evidence and currency also match. */
+export function documentedQuotaPool(row: QuotaSummaryRow, channel: ChannelKind) {
+  if (row[`${channel}Status`] === "unavailable") return null;
+  const scope = row[`${channel}LimitScope`]?.trim();
+  const source = channel === "direct" ? row.directQuoteSourceUrl : row.agencyScopeSourceUrl ?? row.agencyQuoteSourceUrl;
+  if (!scope || !source || scope === defaultQuotaScope(row.code, row.shareClass ?? "", channel)) return null;
+  return JSON.stringify([row.currency ?? "CNY", source, scope]);
+}
+
+function finiteLimit(row: QuotaSummaryRow, channel: ChannelKind) {
+  const limit = row[`${channel}DailyLimit`];
+  return row[`${channel}Status`] === "verified" && row[`${channel}TradeStatus`] === "limited" &&
+    limit != null && Number.isFinite(limit) && limit >= 0 ? limit : null;
+}
+
+function finitePools(rows: QuotaSummaryRow[], channel: ChannelKind) {
+  const pools = new Map<string, { limit: number; codes: Set<string> }>();
+  for (const row of rows) {
+    const limit = finiteLimit(row, channel);
+    if (limit == null) continue;
+    const key = documentedQuotaPool(row, channel) ?? JSON.stringify([row.currency ?? "CNY", channel, row.code]);
+    const existing = pools.get(key);
+    if (existing) {
+      existing.limit = Math.min(existing.limit, limit);
+      existing.codes.add(row.code);
+    } else {
+      pools.set(key, { limit, codes: new Set([row.code]) });
+    }
+  }
+  return pools;
+}
+
+export function sumVerifiedQuota(rows: QuotaSummaryRow[], channel: ChannelKind, includedCodes?: ReadonlySet<string>) {
+  const included = includedCodes ? rows.filter((row) => includedCodes.has(row.code)) : rows;
+  const pools = [...finitePools(rows, channel).values()].filter(({ codes }) =>
+    !includedCodes || [...codes].some((code) => includedCodes.has(code)));
+  const coveredShares = included.filter((row) => row[`${channel}Status`] !== "unavailable" &&
+    (row[`${channel}TradeStatus`] === "paused" || finiteLimit(row, channel) != null)).length;
   return {
-    total: sumMoney([...limits.values()]),
-    quotaGroups: limits.size,
+    total: sumMoney(pools.map((pool) => pool.limit)),
+    quotaGroups: pools.length,
     coveredShares,
-    totalShares: rows.length,
+    totalShares: included.length,
   };
 }
 
-/** A conservative single-account estimate: shared share-class groups count once across channels. */
+export function sharedQuotaPools(rows: QuotaSummaryRow[]) {
+  const direct = finitePools(rows, "direct");
+  const agency = finitePools(rows, "agency");
+  const shared = new Map<string, number>();
+  for (const [key, pool] of direct) {
+    const other = agency.get(key);
+    if (other) shared.set(key, Math.min(pool.limit, other.limit));
+  }
+  return shared;
+}
+
+/** Keep the conservative channel maximum when independence is unproven. */
 export function estimatePurchasableQuota(rows: QuotaSummaryRow[]) {
   const parent = rows.map((_, index) => index);
   const root = (index: number): number => {
@@ -51,11 +145,9 @@ export function estimatePurchasableQuota(rows: QuotaSummaryRow[]) {
   };
   const scopedGroups = new Map<string, number>();
   rows.forEach((row, index) => {
-    for (const channel of ["direct", "agency"] as const) {
-      const scope = channel === "direct" ? row.directLimitScope : row.agencyLimitScope;
-      const source = channel === "direct" ? row.directQuoteSourceUrl : row.agencyScopeSourceUrl ?? row.agencyQuoteSourceUrl;
-      if (!scope || !source) continue;
-      const key = `${source}:${scope}`;
+    for (const channel of QUOTA_CHANNELS) {
+      const key = finiteLimit(row, channel) == null ? null : documentedQuotaPool(row, channel);
+      if (!key) continue;
       const first = scopedGroups.get(key);
       if (first == null) scopedGroups.set(key, index);
       else parent[root(index)] = root(first);
@@ -69,17 +161,14 @@ export function estimatePurchasableQuota(rows: QuotaSummaryRow[]) {
     group.push(row);
     groups.set(key, group);
   });
-  let total = 0;
+  const totals: number[] = [];
   for (const group of groups.values()) {
-    total = decimal(total).plus(Math.max(sumVerifiedQuota(group, "direct").total, sumVerifiedQuota(group, "agency").total)).toNumber();
+    const shared = sharedQuotaPools(group);
+    const channels = QUOTA_CHANNELS.map((channel) =>
+      sumMoney([...finitePools(group, channel)].map(([key, pool]) => shared.get(key) ?? pool.limit)));
+    totals.push(Math.max(...channels));
   }
-  const coveredShares = rows.filter((row) =>
-    ["direct", "agency"].some((channel) => {
-      const status = channel === "direct" ? row.directTradeStatus : row.agencyTradeStatus;
-      const verified = channel === "direct" ? row.directStatus : row.agencyStatus;
-      const limit = channel === "direct" ? row.directDailyLimit : row.agencyDailyLimit;
-      return verified !== "unavailable" && (status === "paused" ||
-        (verified === "verified" && status === "limited" && limit != null && Number.isFinite(limit) && limit >= 0));
-    })).length;
-  return { total: roundMoney(total), coveredShares, totalShares: rows.length };
+  const coveredShares = rows.filter((row) => QUOTA_CHANNELS.some((channel) =>
+    row[`${channel}Status`] !== "unavailable" && (row[`${channel}TradeStatus`] === "paused" || finiteLimit(row, channel) != null))).length;
+  return { total: sumMoney(totals), coveredShares, totalShares: rows.length };
 }

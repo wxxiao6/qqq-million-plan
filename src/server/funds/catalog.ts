@@ -244,6 +244,11 @@ export function seedNasdaqFundCatalog(database: Database.Database): number {
     channelUnavailable.run("https://www.nffund.com/new/personal-financing/detail.html?fundCode=021000",
       "暂设仅直销：南方基金该 I 类份额官网销售机构栏目当前仅列直销，未列代销",
       new Date().toISOString().slice(0, 10), "021000");
+    const gfFSource = "https://gfwx.gffunds.com.cn/funds/?fundcode=021778";
+    channelVerify.run(gfFSource, "广发基金人民币 F 份额页列出网上及柜台直销，并提供购买和定投入口",
+      "2026-12-14", "021778", "direct", "基金管理人直销");
+    channelUnavailable.run(gfFSource, "人民币 F 份额仅直销：广发基金该份额销售机构栏仅列直销，未列代销",
+      "2026-12-14", "021778");
     // 天弘基金 022525 官方份额页明确列示这六家代销机构。
     for (const seller of [
       "腾安基金销售（深圳）有限公司",
@@ -285,6 +290,8 @@ export type CatalogRow = CatalogFund & {
   agencyPurchaseFeePct: number | null;
   agencyQuoteUpdatedAt: string | null;
   agencyQuoteObservedAt?: string | null;
+  agencyQuoteEffectiveOn?: string | null;
+  agencyQuoteSourceType?: string | null;
   agencyQuoteSourceUrl: string | null;
   directTradeStatus: "open" | "limited" | "paused" | null;
   directDailyLimit: number | null;
@@ -292,10 +299,34 @@ export type CatalogRow = CatalogFund & {
   directPurchaseFeePct: number | null;
   directQuoteUpdatedAt: string | null;
   directQuoteObservedAt?: string | null;
+  directQuoteEffectiveOn?: string | null;
+  directQuoteSourceType?: string | null;
   directQuoteSourceUrl: string | null;
 };
 
+// The last observation can be a notice published before its effective date.
+// Preserve the operational quote for that observation day independently.
 export const CATALOG_ROWS_SQL = `
+    WITH announced AS (
+      SELECT *, date(observed_at,'+8 hours') AS observed_day
+      FROM quota_current WHERE effective_on > date(observed_at,'+8 hours')
+    ), operational_quotes AS (
+      SELECT c.code,c.share_class,c.channel_kind,c.status,c.daily_limit,c.quota_scope,
+             c.source_url,c.source_type,c.purchase_fee_pct,c.updated_at,c.observed_at,c.effective_on
+      FROM quota_current c
+      WHERE NOT EXISTS (
+        SELECT 1 FROM announced a WHERE a.code=c.code AND a.share_class=c.share_class AND a.channel_kind=c.channel_kind
+      )
+      UNION ALL
+      SELECT o.code,o.share_class,o.channel_kind,o.status,o.daily_limit,o.quota_scope,
+             o.source_url,o.source_type,o.purchase_fee_pct,o.created_at,o.observed_at,o.effective_on
+      FROM announced a JOIN quota_observations o ON o.id=(
+        SELECT id FROM quota_observations
+        WHERE code=a.code AND share_class=a.share_class AND channel_kind=a.channel_kind
+          AND effective_on<=a.observed_day AND date(observed_at,'+8 hours')=a.observed_day
+        ORDER BY julianday(observed_at) DESC,id DESC LIMIT 1
+      )
+    )
     SELECT f.code, f.name, f.manager, f.theme, f.product_type AS productType,
            f.share_class AS shareClass, f.market_type AS marketType, f.min_order AS minOrder,
            f.venue, f.currency, f.source_url AS sourceUrl,
@@ -313,10 +344,12 @@ export const CATALOG_ROWS_SQL = `
            MAX(CASE WHEN c.channel_kind='exchange' THEN c.evidence_url END) AS exchangeEvidenceUrl,
            COUNT(DISTINCT CASE WHEN c.channel_kind='direct' AND c.seller<>'基金管理人直销' THEN c.seller END) AS directSellerCount,
            COUNT(DISTINCT CASE WHEN c.channel_kind='agency' AND c.seller<>'天天基金' THEN c.seller END) AS agencySellerCount,
-           o.nav, o.nav_date AS navDate, o.daily_change_pct AS dailyChangePct,
+           COALESCE(h.nav,o.nav) AS nav,
+           COALESCE(h.nav_date,o.nav_date) AS navDate,
+           CASE WHEN h.nav IS NOT NULL THEN h.daily_change_pct ELSE o.daily_change_pct END AS dailyChangePct,
            o.tracking_error_pct AS trackingErrorPct, o.tracking_target AS trackingTarget,
            NULL AS fundTradeStatus, NULL AS fundDailyLimit,
-           o.updated_at AS dataUpdatedAt,
+           COALESCE(h.fetched_at,o.updated_at) AS dataUpdatedAt,
            qc_agency.status AS agencyTradeStatus,
            CASE WHEN qc_agency.status='paused' THEN NULL ELSE qc_agency.daily_limit END AS agencyDailyLimit,
            qc_agency.quota_scope AS agencyLimitScope,
@@ -324,6 +357,8 @@ export const CATALOG_ROWS_SQL = `
            qc_agency.purchase_fee_pct AS agencyPurchaseFeePct,
            qc_agency.updated_at AS agencyQuoteUpdatedAt,
            qc_agency.observed_at AS agencyQuoteObservedAt,
+           qc_agency.effective_on AS agencyQuoteEffectiveOn,
+           qc_agency.source_type AS agencyQuoteSourceType,
            qc_agency.source_url AS agencyQuoteSourceUrl,
            qc_direct.status AS directTradeStatus,
            CASE WHEN qc_direct.status='paused' THEN NULL
@@ -332,12 +367,23 @@ export const CATALOG_ROWS_SQL = `
            qc_direct.purchase_fee_pct AS directPurchaseFeePct,
            qc_direct.updated_at AS directQuoteUpdatedAt,
            qc_direct.observed_at AS directQuoteObservedAt,
+           qc_direct.effective_on AS directQuoteEffectiveOn,
+           qc_direct.source_type AS directQuoteSourceType,
            qc_direct.source_url AS directQuoteSourceUrl
     FROM nasdaq_funds f
-    LEFT JOIN nasdaq_fund_sales_channels c ON c.code=f.code
     LEFT JOIN nasdaq_fund_observations o ON o.code=f.code
-    LEFT JOIN quota_current qc_agency ON qc_agency.code=f.code AND qc_agency.share_class=f.share_class AND qc_agency.channel_kind='agency'
-    LEFT JOIN quota_current qc_direct ON qc_direct.code=f.code AND qc_direct.share_class=f.share_class AND qc_direct.channel_kind='direct'
+    -- A public history row can be newer than the radar summary. Never read
+    -- ledger snapshots here, since they may contain manually entered prices.
+    LEFT JOIN fund_nav_history h ON h.rowid=(
+      SELECT rowid FROM fund_nav_history
+      WHERE code=f.code AND nav_date>CASE WHEN o.nav IS NULL THEN '' ELSE COALESCE(o.nav_date,'') END
+      ORDER BY nav_date DESC,julianday(fetched_at) DESC,source LIMIT 1
+    )
+    LEFT JOIN operational_quotes qc_agency ON qc_agency.code=f.code AND qc_agency.share_class=f.share_class AND qc_agency.channel_kind='agency'
+    LEFT JOIN operational_quotes qc_direct ON qc_direct.code=f.code AND qc_direct.share_class=f.share_class AND qc_direct.channel_kind='direct'
+    -- Join the seller list after pricing the fund, so the NAV lookup runs once
+    -- per fund instead of once per listed seller.
+    LEFT JOIN nasdaq_fund_sales_channels c ON c.code=f.code
     GROUP BY f.code
     ORDER BY CASE WHEN f.currency='USD' THEN 1 ELSE 0 END, f.theme, f.venue, f.name, f.code
   `;

@@ -14,6 +14,9 @@ describe("新建定投与补录预览", () => {
     expect(previewDcaCreation({ ...daily, frequency: "monthly", startDate: "2026-10-01", monthDay: 28 }, today)).toMatchObject({ count: 1, nextDate: "2026-11-28" });
     expect(previewDcaCreation({ ...daily, startDate: "2026-11-07" }, today)).toMatchObject({ count: 0, total: 0, firstDate: "2026-11-09", nextDate: "2026-11-09" });
   });
+  it("美股全天休市日不进入补录期次", () => {
+    expect(previewDcaCreation({ ...daily, startDate: "2026-12-25" }, "2026-12-25")).toMatchObject({ dates: [], count: 0, total: 0 });
+  });
   it("从现在开始拒绝历史日期，历史补录拒绝未来日期", () => {
     expect(validateDcaCreation({ ...daily, creationMode: "now" }, today)).toContain("不能早于今天");
     expect(validateDcaCreation({ ...daily, startDate: "2026-11-04", creationMode: "history" }, today)).toContain("不能晚于今天");

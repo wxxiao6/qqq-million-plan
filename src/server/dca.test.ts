@@ -64,17 +64,19 @@ describe("定投计划", () => {
     expect(lookupNasdaqFundSync("016452")?.nav).toBeNull();
   });
 
-  it("仅直销份额即使残留代销报价也不能进入代销候选", async () => {
+  it.each(["021000", "021778"])("仅直销份额 %s 即使残留代销报价也不能进入代销候选", async (code) => {
     const { getDb } = await import("@/server/db");
     const db = getDb();
     db.prepare(`INSERT OR REPLACE INTO quota_current
       (code, share_class, channel_kind, status, daily_limit, currency, quota_scope, effective_on, observed_at, source_url, source_provider, updated_at)
-      VALUES ('021000', 'A', 'agency', 'limited', 200, 'CNY', '021000:A:agency', '2026-10-10', '2026-10-10T00:00:00Z', 'https://fund.eastmoney.com/021000.html', 'test', '2026-10-10T00:00:00Z')`).run();
+      SELECT code, share_class, 'agency', 'limited', 200, 'CNY', code || ':all-sales:daily-account',
+        '2026-10-10', '2026-10-10T00:00:00Z', detail_url, 'test', '2026-10-10T00:00:00Z'
+      FROM nasdaq_funds WHERE code=?`).run(code);
     const { listDcaShareCandidates } = await import("@/server/dca");
     const { candidatesForChannel } = await import("@/lib/dca");
-    expect(candidatesForChannel(listDcaShareCandidates(), "agency").some((row) => row.symbol === "021000")).toBe(false);
+    expect(candidatesForChannel(listDcaShareCandidates(), "agency").some((row) => row.symbol === code)).toBe(false);
     const { lookupNasdaqFundSync } = await import("@/server/holdings/lookup");
-    expect(lookupNasdaqFundSync("021000")).toMatchObject({ hasDirect: true, hasAgency: false });
+    expect(lookupNasdaqFundSync(code)).toMatchObject({ hasDirect: true, hasAgency: false });
   });
 
   it("空仓也能写入 021778 F 直销每周三，列表能读到", async () => {
@@ -346,7 +348,7 @@ describe("定投计划", () => {
       symbol: "016452",
       shareClass: "A",
       channelKind: "agency",
-      account: "cmb",
+      account: "alipay",
       amount: 1000,
       feeKind: "fixed",
       feeValue: 5,
@@ -356,7 +358,7 @@ describe("定投计划", () => {
     });
     expect(fixed.ok).toBe(true);
     const updated = getDcaBoard().plans[0];
-    expect(updated?.account).toBe("cmb");
+    expect(updated?.account).toBe("alipay");
     expect(updated?.feeKind).toBe("fixed");
     expect(updated?.feeValue).toBe(5);
     expect(formatDcaFee(updated?.feeKind, updated?.feeValue)).toBe("¥5.00");

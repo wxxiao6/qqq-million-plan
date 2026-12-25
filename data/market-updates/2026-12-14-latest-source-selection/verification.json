@@ -1,0 +1,21 @@
+{
+  "checkedAt": "2026-12-14T02:07:40.165Z",
+  "changedFiles": [
+    "src/server/market/nasdaq-composite.ts",
+    "src/server/market/nasdaq-composite.test.ts"
+  ],
+  "hashes": {
+    "src/server/market/nasdaq-composite.ts": "71f61351d19e58434966bfa59b0f1937b9373e6a9beef6c2d7a43cf2f7aa1a65",
+    "src/server/market/nasdaq-composite.test.ts": "02c051110d05d78455701a1d88fb3b6f3885400debac88b4cd2650c9eb54dde1"
+  },
+  "tests": {
+    "command": "pnpm exec vitest run src/server/market/nasdaq-composite.test.ts src/lib/nasdaq-composite.test.ts",
+    "testFiles": 1,
+    "passed": 14,
+    "failed": 0
+  },
+  "eslint": "passed",
+  "typecheck": "pnpm exec tsc --noEmit --incremental false passed",
+  "deployment": "not_performed",
+  "liveRuntimeVerified": false
+}

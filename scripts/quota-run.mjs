@@ -21,6 +21,10 @@ export async function quotaRun(action, dir, options = {}) {
     const payload = JSON.parse(await optionalRead(path.join(dir, "payload.json")) || '{"items":[]}');
     state.status = action === "fail" ? "failed" : "collected";
     state.collectedCount = Array.isArray(payload.items) ? payload.items.length : 0;
+    if (action === 'finish') {
+      const session = await optionalRead(path.join(dir, 'market-session.json'));
+      if (session) state.marketSession = JSON.parse(session);
+    }
     state.finishedAt = new Date().toISOString();
     await writeFile(filename, JSON.stringify(state, null, 2)+"\n", { mode: 0o600 });
   } else throw new Error("Usage: pnpm quota:run start|finish|fail /absolute/run-directory");

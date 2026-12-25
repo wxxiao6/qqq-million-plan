@@ -3,7 +3,10 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { Check, ChevronDown, Info, Loader2, Search } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { ACCOUNT_LABELS } from "@/components/labels";
+import { PurchasePlatformField } from "@/components/platforms/platform-field";
+import { useNamedPlatforms } from "@/components/platforms/platform-provider";
+import { effectivePlatformKey, isNamedPlatformKey } from "@/lib/named-platform";
+import { purchasePlatform } from "@/lib/purchase-platform";
 import { FormError } from "@/components/form-error";
 import { FilterSelect } from "@/components/filter-select";
 import { Button } from "@/components/ui/button";
@@ -16,37 +19,51 @@ import type { DcaPlanView } from "@/lib/dca";
 import { addPendingSubscription, finishPendingSubscription } from "@/server/ledger/actions";
 import type { Account, CutoffPeriod } from "@/server/ledger";
 
-export function PendingSubscriptionForm({ names, plans, managers = {} }: { names: Record<string, string>; plans: DcaPlanView[]; managers?: Record<string, string> }) {
+type SubscriptionPlan = Pick<DcaPlanView, "id" | "symbol" | "account" | "platformKey" | "status" | "frequencyLabel" | "amount">;
+
+export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLabel = "补录待确认申购", initialAccount = "alipay", initialSymbol = "" }: {
+  names: Record<string, string>;
+  plans: readonly SubscriptionPlan[];
+  managers?: Record<string, string>;
+  triggerLabel?: string;
+  initialAccount?: string;
+  initialSymbol?: string;
+}) {
   const router = useRouter();
   const formId = useId();
   const [open, setOpen] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [symbol, setSymbol] = useState("");
-  const [account, setAccount] = useState<Account>("alipay");
+  const [destination, setDestination] = useState("alipay");
   const [planId, setPlanId] = useState("");
   const [executionOn, setExecutionOn] = useState(beijingTodayISO);
   const [cutoff, setCutoff] = useState<CutoffPeriod | "">("");
   const [cash, setCash] = useState("");
   const [fee, setFee] = useState("0");
-  const availablePlans = plans.filter((plan) => plan.symbol === symbol && plan.account === account && plan.status !== "ended");
+  const { names: platformNames } = useNamedPlatforms();
+  const platformKey = isNamedPlatformKey(destination) ? destination : undefined;
+  const account = (platformKey ? "other" : destination) as Account;
+  const availablePlans = plans.filter((plan) => plan.symbol === symbol &&
+    effectivePlatformKey(plan.account, plan.platformKey) === destination && plan.status !== "ended");
   const cashNumber = Number(cash);
   const feeNumber = Number(fee || 0);
   const validCash = cash.trim() !== "" && Number.isFinite(cashNumber) && cashNumber >= 0.01;
   const validFee = Number.isFinite(feeNumber) && feeNumber >= 0 && (!validCash || feeNumber < cashNumber);
   const missing = !symbol ? "请从搜索结果中选择基金" : !isISODate(executionOn) ? "请填写实际申购日期" : !cutoff ? "请选择 15:00 前或后" : !validCash ? "请输入不小于 0.01 元的扣款金额" : !validFee ? "手续费须为非负数，且小于扣款金额" : null;
-  const platform = account === "gf_direct" ? managers[symbol] ?? "基金公司直购" : ACCOUNT_LABELS[account];
+  const platform = purchasePlatform({ symbol, account, platformKey }, managers, platformNames).label;
 
   return <Dialog open={open} onOpenChange={(next) => {
     if (busy) return;
     setOpen(next);
     if (next) {
-      setSymbol(""); setAccount("alipay"); setPlanId(""); setExecutionOn(beijingTodayISO());
+      setSymbol(Object.hasOwn(names, initialSymbol) ? initialSymbol : "");
+      setDestination(initialAccount); setPlanId(""); setExecutionOn(beijingTodayISO());
       setCutoff(""); setCash(""); setFee("0"); setError(null);
     }
   }}>
-    <DialogTrigger asChild><Button size="sm" variant="outline">补录待确认申购</Button></DialogTrigger>
-    <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 sm:max-w-2xl">
+    <DialogTrigger asChild><Button size="sm" variant="outline">{triggerLabel}</Button></DialogTrigger>
+    <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 pc:max-w-2xl">
       <form className="flex min-h-0 flex-1 flex-col" aria-busy={busy} onSubmit={async (event) => {
         event.preventDefault();
         if (busy) return;
@@ -55,7 +72,7 @@ export function PendingSubscriptionForm({ names, plans, managers = {} }: { names
         const data = new FormData(event.currentTarget);
         try {
           const result = await addPendingSubscription({
-            symbol, account, executionOn, cutoffPeriod: cutoff as CutoffPeriod,
+            symbol, account, platformKey, executionOn: String(data.get("executionOn") ?? ""), cutoffPeriod: cutoff as CutoffPeriod,
             cashDebited: cashNumber, feeAmount: feeNumber,
             dcaPlanId: planId ? Number(planId) : null,
             note: String(data.get("note") || ""),
@@ -66,11 +83,11 @@ export function PendingSubscriptionForm({ names, plans, managers = {} }: { names
           setError("暂时无法保存，填写的内容已保留，请重试。");
         } finally { setBusy(false); }
       }}>
-        <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left sm:px-6 sm:pr-12">
+        <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left pc:px-6 pc:pr-12">
           <DialogTitle>补录待确认申购</DialogTitle>
           <DialogDescription>记录已扣款、尚未确认份额的申购，无需填写份额或净值。</DialogDescription>
         </DialogHeader>
-        <div className="min-h-0 overflow-y-auto px-5 py-5 sm:px-6">
+        <div className="min-h-0 overflow-y-auto px-5 py-5 pc:px-6">
           <fieldset disabled={busy} className="min-w-0 space-y-5">
             <section className="space-y-3" aria-labelledby={`${formId}-fund-title`}>
               <PendingSectionTitle id={`${formId}-fund-title`} number="01" title="基金与购买渠道" />
@@ -78,21 +95,20 @@ export function PendingSubscriptionForm({ names, plans, managers = {} }: { names
               <div role="group" aria-label="购买渠道" className="grid grid-cols-2 gap-2">
                 {([["agency", "第三方平台"], ["direct", "基金公司直购"]] as const).map(([value, label]) => {
                   const selected = value === "direct" ? account === "gf_direct" : account !== "gf_direct";
-                  return <button key={value} type="button" aria-pressed={selected} onClick={() => { setAccount(value === "direct" ? "gf_direct" : "alipay"); setPlanId(""); setError(null); }}
+                  return <button key={value} type="button" aria-pressed={selected} onClick={() => { setDestination(value === "direct" ? "gf_direct" : "alipay"); setPlanId(""); setError(null); }}
                     className={`flex min-h-11 min-w-0 items-center justify-between gap-2 rounded-xl border px-3 py-2.5 text-left text-sm transition-colors ${selected ? "border-copper bg-copper/5 font-medium text-copper" : "border-border hover:bg-muted/40"}`}>
                     {label}{selected ? <Check className="size-3.5 shrink-0" aria-hidden="true" /> : null}
                   </button>;
                 })}
               </div>
               {account === "gf_direct" ? <p className="rounded-xl bg-muted/50 px-3 py-2.5 text-xs text-muted-foreground">{symbol ? `购买账户：${platform}` : "选择基金后，自动匹配所属基金公司。"}</p> :
-                <FilterSelect<Account> label="购买平台" value={account} onValueChange={(value) => { setAccount(value); setPlanId(""); setError(null); }}
-                  className="grid-cols-[auto_minmax(0,1fr)] items-center gap-3" triggerClassName="data-[size=default]:h-11 rounded-xl"
-                  options={(["alipay", "cmb", "jd", "other"] as const).map((value) => ({ value, label: ACCOUNT_LABELS[value] }))} />}
+                <PurchasePlatformField value={destination} disabled={busy}
+                  onChange={(value) => { setDestination(value); setPlanId(""); setError(null); }} />}
             </section>
             <section className="space-y-3 border-t border-border pt-4" aria-labelledby={`${formId}-amount-title`}>
               <PendingSectionTitle id={`${formId}-amount-title`} number="02" title="申购时间与扣款" />
-              <div className="grid gap-3 min-[480px]:grid-cols-2">
-                <div className="grid min-w-0 content-start gap-2"><Label htmlFor={`${formId}-date`}>实际申购日期</Label><Input id={`${formId}-date`} type="date" value={executionOn} onChange={(event) => { setExecutionOn(event.target.value); setError(null); }} className="h-11 min-w-0 rounded-xl" required /></div>
+              <div className="grid gap-3 pc:grid-cols-2">
+                <div className="grid min-w-0 content-start gap-2"><Label htmlFor={`${formId}-date`}>实际申购日期</Label><Input id={`${formId}-date`} name="executionOn" type="date" defaultValue={executionOn} onChange={(event) => { setExecutionOn(event.target.value); setError(null); }} className="h-11 min-w-0 rounded-xl" required /></div>
                 <div className="grid min-w-0 content-start gap-2"><Label asChild><span id={`${formId}-cutoff-label`}>申请受理时间</span></Label>
                   <div role="group" aria-labelledby={`${formId}-cutoff-label`} className="grid grid-cols-2 gap-2">
                     {([["before_15", "15:00 前"], ["after_15", "15:00 后"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={cutoff === value} onClick={() => { setCutoff(value); setError(null); }}
@@ -102,8 +118,8 @@ export function PendingSubscriptionForm({ names, plans, managers = {} }: { names
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">按购买平台的受理时间填写，净值日与份额确认日以基金公司确认为准。</p>
               <div className="grid grid-cols-2 gap-3">
-                <div className="grid min-w-0 gap-2"><Label htmlFor={`${formId}-cash`}>实际扣款<span className="font-normal text-muted-foreground">（元）</span></Label><Input id={`${formId}-cash`} type="number" inputMode="decimal" min="0.01" step="any" value={cash} onChange={(event) => { setCash(event.target.value); setError(null); }} placeholder="例如 500.00" className="h-12 rounded-xl font-mono text-lg md:text-lg" required /></div>
-                <div className="grid min-w-0 gap-2"><Label htmlFor={`${formId}-fee`}>其中手续费<span className="font-normal text-muted-foreground">（元）</span></Label><Input id={`${formId}-fee`} type="number" inputMode="decimal" min="0" step="any" value={fee} onChange={(event) => { setFee(event.target.value); setError(null); }} aria-invalid={!validFee} aria-describedby={`${formId}-amount-help`} className="h-12 rounded-xl font-mono text-lg md:text-lg" /></div>
+                <div className="grid min-w-0 gap-2"><Label htmlFor={`${formId}-cash`}>实际扣款<span className="font-normal text-muted-foreground">（元）</span></Label><Input id={`${formId}-cash`} type="number" inputMode="decimal" min="0.01" step="any" value={cash} onChange={(event) => { setCash(event.target.value); setError(null); }} placeholder="例如 500.00" className="h-12 rounded-xl font-mono text-lg" required /></div>
+                <div className="grid min-w-0 gap-2"><Label htmlFor={`${formId}-fee`}>其中手续费<span className="font-normal text-muted-foreground">（元）</span></Label><Input id={`${formId}-fee`} type="number" inputMode="decimal" min="0" step="any" value={fee} onChange={(event) => { setFee(event.target.value); setError(null); }} aria-invalid={!validFee} aria-describedby={`${formId}-amount-help`} className="h-12 rounded-xl font-mono text-lg" /></div>
               </div>
               <div id={`${formId}-amount-help`} aria-live="polite" className={`rounded-xl px-3.5 py-3 ${validFee ? "bg-muted/50" : "bg-destructive/5"}`}>
                 {!validFee ? <p className="text-xs text-destructive">手续费须为非负数，且小于扣款金额。</p> : <>
@@ -122,10 +138,10 @@ export function PendingSubscriptionForm({ names, plans, managers = {} }: { names
             </details>
           </fieldset>
         </div>
-        <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 sm:px-6">
+        <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 pc:px-6">
           <FormError error={error} />
           <p id={`${formId}-save-help`} role="status" className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground"><Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />{missing ?? `将保存至${platform}，份额确认前收益显示待确认。`}</p>
-          <DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] gap-3 sm:flex">
+          <DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] gap-3 pc:flex">
             <Button type="button" variant="outline" className="h-11 px-5" disabled={busy} onClick={() => setOpen(false)}>取消</Button>
             <Button disabled={busy || Boolean(missing)} aria-describedby={`${formId}-save-help`} className="h-11 px-6" type="submit">{busy ? <><Loader2 className="size-4 animate-spin" />保存中…</> : "保存待确认申购"}</Button>
           </DialogFooter>
@@ -185,33 +201,97 @@ function StoredFundPicker({ id, names, symbol, onSelect }: { id: string; names: 
   </div>;
 }
 
-export function ResolvePendingForm({ id, executionOn, cutoffPeriod, description }: { id: number; executionOn: string | null; cutoffPeriod: CutoffPeriod | null; description?: React.ReactNode }) {
+export function ResolvePendingForm({ id, executionOn, cutoffPeriod, description }: {
+  id: number;
+  executionOn: string | null;
+  cutoffPeriod: CutoffPeriod | null;
+  description?: React.ReactNode;
+}) {
   const router = useRouter();
+  const formId = useId();
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger asChild><Button size="sm" variant="outline">处理待确认</Button></DialogTrigger>
-    <DialogContent className="max-h-[90dvh] overflow-y-auto"><form className="grid gap-4" onSubmit={async (event) => {
-      event.preventDefault(); setBusy(true); setError(null);
-      const data = new FormData(event.currentTarget);
-      try {
-        const result = await finishPendingSubscription({ id, outcome: "settled", shares: Number(data.get("shares")), tDate: String(data.get("tDate")), confirmedOn: String(data.get("confirmedOn")), executionOn: executionOn ?? String(data.get("executionOn")), cutoffPeriod: cutoffPeriod ?? String(data.get("cutoffPeriod")) as CutoffPeriod });
-        if (!result.ok) { setError(result.error); return; }
-        setOpen(false); router.refresh();
-      } finally { setBusy(false); }
-    }}>
-      <DialogHeader className="pr-5 text-left"><DialogTitle>确认申购份额</DialogTitle>{description ? <DialogDescription>{description}</DialogDescription> : null}</DialogHeader><FormError error={error} />
-      {!executionOn ? <div className="grid gap-2"><Label htmlFor={`execution-${id}`}>实际申购日期</Label><Input id={`execution-${id}`} name="executionOn" type="date" required /></div> : null}
-      {!cutoffPeriod ? <div className="grid gap-2"><Label htmlFor={`cutoff-${id}`}>申请受理时间</Label><select id={`cutoff-${id}`} name="cutoffPeriod" className="h-10 rounded-md border bg-background px-3" defaultValue="" required><option value="" disabled>请选择</option><option value="before_15">15:00 前</option><option value="after_15">15:00 后</option></select></div> : null}
-      <div className="grid gap-2"><Label htmlFor={`shares-${id}`}>确认份额</Label><Input id={`shares-${id}`} name="shares" type="number" min="0.000001" step="any" required /></div>
-      <div className="grid gap-2"><Label htmlFor={`t-date-${id}`}>基金确认的 T 日</Label><Input id={`t-date-${id}`} name="tDate" type="date" required /></div>
-      <div className="grid gap-2"><Label htmlFor={`confirm-date-${id}`}>份额确认日期</Label><Input id={`confirm-date-${id}`} name="confirmedOn" type="date" required /></div>
-      <DialogFooter><Button type="submit" disabled={busy}>确认份额</Button></DialogFooter>
-      <div className="flex gap-2 border-t pt-3">{([ ["failed", "申购失败"], ["cancelled", "已撤单"] ] as const).map(([outcome, label]) => <Button key={outcome} type="button" size="sm" variant="outline" disabled={busy} onClick={async () => {
-        setBusy(true); const result = await finishPendingSubscription({ id, outcome }); setBusy(false);
-        if (!result.ok) setError(result.error); else { setOpen(false); router.refresh(); }
-      }}>{label}</Button>)}</div>
-    </form></DialogContent>
+
+  async function save(input: Parameters<typeof finishPendingSubscription>[0], success: string) {
+    if (busy) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await finishPendingSubscription(input);
+      if (!result.ok) { setError(result.error); return; }
+      setOpen(false);
+      router.refresh();
+      notifySaved(success);
+    } catch {
+      setError("暂时无法保存，填写的内容已保留，请重试。");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <Dialog open={open} onOpenChange={(next) => {
+    if (busy) return;
+    setOpen(next);
+    if (next) setError(null);
+  }}>
+    <DialogTrigger asChild><Button type="button" size="sm" variant="outline">处理待确认</Button></DialogTrigger>
+    <DialogContent className="max-h-[90dvh] overflow-y-auto">
+      <form className="grid gap-4" aria-busy={busy} onSubmit={(event) => {
+        event.preventDefault();
+        const data = new FormData(event.currentTarget);
+        void save({
+          id,
+          outcome: "settled",
+          shares: Number(data.get("shares")),
+          tDate: String(data.get("tDate")),
+          confirmedOn: String(data.get("confirmedOn")),
+          executionOn: executionOn ?? String(data.get("executionOn")),
+          cutoffPeriod: cutoffPeriod ?? String(data.get("cutoffPeriod")) as CutoffPeriod,
+        }, "已确认申购份额");
+      }}>
+        <DialogHeader className="pr-5 text-left">
+          <DialogTitle>确认申购份额</DialogTitle>
+          <DialogDescription>请先核对平台扣款金额，再填写实际确认的份额和日期。{description && <span className="mt-1 block">{description}</span>}</DialogDescription>
+        </DialogHeader>
+        <FormError error={error} />
+        <fieldset disabled={busy} className="grid gap-4">
+          {!executionOn && <div className="grid gap-2">
+            <Label htmlFor={`${formId}-execution`}>实际申购日期</Label>
+            <Input id={`${formId}-execution`} name="executionOn" type="date" required />
+          </div>}
+          {!cutoffPeriod && <div className="grid gap-2">
+            <Label htmlFor={`${formId}-cutoff`}>申请受理时间</Label>
+            <select id={`${formId}-cutoff`} name="cutoffPeriod" className="h-10 rounded-md border bg-background px-3" defaultValue="" required>
+              <option value="" disabled>请选择</option>
+              <option value="before_15">15:00 前</option>
+              <option value="after_15">15:00 后</option>
+            </select>
+          </div>}
+          <div className="grid gap-2">
+            <Label htmlFor={`${formId}-shares`}>确认份额</Label>
+            <Input id={`${formId}-shares`} name="shares" type="number" min="0.000001" step="any" required />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`${formId}-t-date`}>基金确认的 T 日</Label>
+            <Input id={`${formId}-t-date`} name="tDate" type="date" required />
+          </div>
+          <div className="grid gap-2">
+            <Label htmlFor={`${formId}-confirmed`}>份额确认日期</Label>
+            <Input id={`${formId}-confirmed`} name="confirmedOn" type="date" required />
+          </div>
+        </fieldset>
+        <DialogFooter>
+          <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>取消</Button>
+          <Button type="submit" disabled={busy}>确认份额</Button>
+        </DialogFooter>
+        <div className="flex gap-2 border-t pt-3">
+          {([["failed", "申购失败"], ["cancelled", "已撤单"]] as const).map(([outcome, label]) =>
+            <Button key={outcome} type="button" size="sm" variant="outline" disabled={busy}
+              onClick={() => void save({ id, outcome }, `申购记录已标记为${label}`)}>{label}</Button>,
+          )}
+        </div>
+      </form>
+    </DialogContent>
   </Dialog>;
 }

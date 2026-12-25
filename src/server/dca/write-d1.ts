@@ -1,10 +1,13 @@
 import { investedTotalDeltaSql } from "@/lib/sql-money";
 import { decimal, isMoneyAmount } from "@/lib/decimal";
 import { estimateFundShares } from "@/lib/decimal";
-import { advanceDebitDate, calculateDcaFee, dcaPostNote, roundDcaMoney, type DcaExecutionInput, type DcaFeeKind, type DcaFrequency } from "@/lib/dca";
-import { beijingTodayISO, isISODate } from "@/lib/format";
+import { advanceDebitDate, calculateDcaFee, dcaPostNote, roundDcaMoney, type DcaExecutionInput } from "@/lib/dca";
+import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import { reconcileDueDcaPlanD1, type ReconcileD1 } from "../ledger/reconcile-d1";
 import type { DcaWriteResult } from "./index";
+import { dcaTermsOn, nextDcaScheduleInstallment } from "@/lib/dca-schedule";
+import { INVALID_PLATFORM } from "../platforms/named";
+import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "./revision-storage";
 
 type Correction = { id: number; cashDebited: number; feeAmount: number; outcome: "keep" | "failed" | "cancelled" };
 type Position = { dca_plan_id: number; status: string; cost: number; auto_generated: number; t_nav: number | null; shares: number | null; updated_at: string; cash_debited: number | null; fee_amount: number | null; closed_on: string | null };
@@ -21,11 +24,10 @@ export async function setDcaPlanStatusD1(db: ReconcileD1, id: number, status: "a
   }
 }
 
-type ExecutionPlan = { symbol: string; account: string | null; amount: number; fee_kind: DcaFeeKind | null;
-  fee_value: number | null; frequency: DcaFrequency; month_day: number | null; ended_at: string | null; updated_at: string };
+type ExecutionPlan = StoredDcaSchedule & { symbol: string; account: string | null; ended_at: string | null; updated_at: string; platform_key?: string | null; user_id?: string | null };
 
 /** Record a manual debit and advance the plan within the same transaction. */
-export async function recordPlanExecutionD1(db: ReconcileD1, planId: number, execution: DcaExecutionInput): Promise<DcaWriteResult> {
+export async function recordPlanExecutionD1(db: ReconcileD1, planId: number, execution: DcaExecutionInput, userId?: string): Promise<DcaWriteResult> {
   if (!execution || (execution.status !== "bought_before_cutoff" && execution.status !== "bought_after_cutoff")) return { ok: false, error: "请选择 15:00 前或后" };
   if (!isISODate(execution.executionDate ?? "")) return { ok: false, error: "请输入实际买入日期" };
   if (execution.actualCashDebited != null && (!Number.isFinite(execution.actualCashDebited) || execution.actualCashDebited <= 0)) return { ok: false, error: "实际扣款金额不合法" };
@@ -35,16 +37,21 @@ export async function recordPlanExecutionD1(db: ReconcileD1, planId: number, exe
   const bind = (sql: string, ...values: (number | string | null)[]) => db.prepare(sql).bind(...values);
   const date = execution.executionDate!;
   const [plans, duplicates] = await db.batch([
-    bind(`SELECT symbol,account,amount,fee_kind,fee_value,frequency,month_day,ended_at,updated_at FROM dca_plans WHERE id=? AND exposure='nasdaq'`, planId),
+    bind(`SELECT p.*, ${dcaRevisionsSql("p")} AS revisions_json FROM dca_plans p WHERE id=? AND exposure='nasdaq'`, planId),
     bind(`SELECT 1 FROM positions WHERE dca_plan_id=? AND execution_on=? AND status IN ('pending','settled') LIMIT 1`, planId, date),
   ]);
   const plan = plans.results[0] as ExecutionPlan | undefined;
   if (!plan?.account) return { ok: false, error: "找不到该纳指定投计划" };
+  if (plan.platform_key && userId && plan.user_id !== userId) return { ok: false, error: INVALID_PLATFORM };
   if (plan.ended_at) return { ok: false, error: "已结束的计划不可记录扣款" };
   if (duplicates.results.length) return { ok: false, error: "本期扣款已有待确认或持仓记录" };
   if (!["alipay", "gf_direct", "cmb", "jd", "other"].includes(plan.account)) return { ok: false, error: "账户不合法" };
-  const cash = execution.actualCashDebited ?? plan.amount;
-  const fee = calculateDcaFee(cash, plan.fee_kind, plan.fee_value, execution.actualFeeAmount);
+  const schedule = readDcaSchedule(plan);
+  const terms = dcaTermsOn(schedule, date);
+  const cash = execution.actualCashDebited ?? terms.amount;
+  const fee = calculateDcaFee(cash, terms.feeKind, terms.feeValue, execution.actualFeeAmount);
+  const nextDate = schedule.revisions.length ? nextDcaScheduleInstallment(schedule, shiftISO(date, 1)).date
+    : advanceDebitDate({ frequency: terms.frequency, lastDue: date, monthDay: terms.monthDay });
   const cost = roundDcaMoney(decimal(cash).minus(fee).toNumber());
   if (cost <= 0) return { ok: false, error: "手续费不能大于等于定投金额" };
   const now = new Date().toISOString();
@@ -53,15 +60,15 @@ export async function recordPlanExecutionD1(db: ReconcileD1, planId: number, exe
     const result = await db.batch([
       bind(`INSERT INTO app_kv(key,value) SELECT '__dca_record_guard__', NULL WHERE NOT EXISTS
         (SELECT 1 FROM dca_plans p JOIN nasdaq_funds f ON f.code=p.symbol AND f.currency='CNY'
-         WHERE p.id=? AND p.exposure='nasdaq' AND p.ended_at IS NULL AND p.symbol IS ? AND p.account IS ?
-           AND p.amount IS ? AND p.fee_kind IS ? AND p.fee_value IS ? AND p.frequency IS ? AND p.month_day IS ? AND p.updated_at IS ?
+         WHERE p.id=? AND p.exposure='nasdaq' AND p.ended_at IS NULL AND p.symbol IS ? AND p.account IS ? AND p.platform_key IS ? AND p.user_id IS ?
+           AND p.amount IS ? AND p.fee_kind IS ? AND p.fee_value IS ? AND p.frequency IS ? AND p.month_day IS ? AND p.updated_at IS ? AND p.schedule_revision=?
            AND NOT EXISTS (SELECT 1 FROM positions WHERE dca_plan_id=p.id AND execution_on=? AND status IN ('pending','settled')))`,
-      planId, plan.symbol, plan.account, plan.amount, plan.fee_kind, plan.fee_value, plan.frequency, plan.month_day, plan.updated_at, date),
-      bind(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin)
-        VALUES (?, 'nasdaq', ?, NULL, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, 'dca') RETURNING id`,
-      plan.account, plan.symbol, cost, dcaPostNote(date), date, date, now, planId, cash, fee, cutoff),
+      planId, plan.symbol, plan.account, plan.platform_key ?? null, plan.user_id ?? null, plan.amount, plan.fee_kind, plan.fee_value, plan.frequency, plan.month_day, plan.updated_at, plan.schedule_revision ?? 0, date),
+      bind(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin,platform_key,user_id)
+        VALUES (?, 'nasdaq', ?, NULL, ?, 'pending', ?, ?, ?, ?, ?, ?, ?, ?, 'dca', ?, ?) RETURNING id`,
+      plan.account, plan.symbol, cost, dcaPostNote(date), date, date, now, planId, cash, fee, cutoff, plan.platform_key ?? null, plan.platform_key ? plan.user_id ?? null : null),
       bind(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()},next_debit_date=?,updated_at=? WHERE id=?`,
-      cost, advanceDebitDate({ frequency: plan.frequency, lastDue: date, monthDay: plan.month_day }), now, planId),
+      cost, nextDate, now, planId),
     ]);
     return { ok: true, id: (result[1].results[0] as { id: number }).id };
   } catch {

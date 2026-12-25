@@ -31,7 +31,7 @@ pnpm quota:upload /absolute/run-directory/payload.json
 
 网站按当天采集运行及实际 accepted observations 的不同基金/份额/渠道统计覆盖；重复上传不会增加覆盖，历史补传不算今天完成。采集状态本身不能声明上传成功。07:00 的审计会写入 scheduled_job_runs；页面实时读取回执，因此晚到的有效上传能自动清除缺失提示。失败、缺失或部分更新不清空旧额度，表格保留每条额度的核验时间。旧 observedAt 的迟到数据只能保留历史，不能覆盖新数据。
 
-接口继续使用 QUOTA_INGEST_TOKEN 和 HTTPS 来源白名单；任务日志、文档和运行报告不包含凭证。
+接口继续使用 QUOTA_INGEST_TOKEN 鉴权，不再限制公告网址；任务日志、文档和运行报告不包含凭证。
 
 ## 云端实现与运维
 

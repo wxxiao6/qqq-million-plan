@@ -1,12 +1,14 @@
 import { investedTotalDeltaSql } from "@/lib/sql-money";
 import { decimal } from "@/lib/decimal";
-import { advanceDebitDate, calculateDcaFee, deriveNextDebitDate, roundDcaMoney, type DcaFeeKind, type DcaFrequency } from "@/lib/dca";
+import { calculateDcaFee, roundDcaMoney, type DcaFeeKind, type DcaFrequency } from "@/lib/dca";
 import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
+import { dcaInstallments } from "@/lib/dca-schedule";
+import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
 
 export type D1Statement = { bind(...values: (string | number | null)[]): D1Statement };
 export type ReconcileD1 = { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<Array<{ results: unknown[] }>> };
-export type ReconcilePlan = {
-  id: number; symbol: string; account: string | null; start_date: string; frequency: DcaFrequency;
+export type ReconcilePlan = StoredDcaSchedule & {
+  id: number; symbol: string; account: string | null; platform_key?: string | null; user_id?: string | null; start_date: string; frequency: DcaFrequency;
   weekday: number | null; month_day: number | null; amount: number; fee_kind: DcaFeeKind | null;
   fee_value: number | null; cutoff_period: string; imported_through: string | null;
   status: string; ended_at: string | null; invested_total: number; updated_at: string;
@@ -16,12 +18,12 @@ type QueryResult = { results: unknown[] };
 
 function reconciliationQueries(db: ReconcileD1, planId: number): D1Statement[] {
   return [
-    db.prepare(`SELECT id,symbol,account,start_date,frequency,weekday,month_day,amount,fee_kind,fee_value,cutoff_period,imported_through,status,ended_at,invested_total,updated_at
-      FROM dca_plans WHERE id=? AND exposure='nasdaq'`).bind(planId),
+    db.prepare(`SELECT id,symbol,account,platform_key,user_id,start_date,frequency,weekday,month_day,amount,fee_kind,fee_value,cutoff_period,imported_through,status,ended_at,invested_total,updated_at,schedule_revision,
+      ${dcaRevisionsSql("p")} AS revisions_json FROM dca_plans p WHERE id=? AND exposure='nasdaq'`).bind(planId),
     db.prepare("SELECT f.code FROM nasdaq_funds f JOIN dca_plans p ON p.symbol=f.code WHERE p.id=? AND f.currency='CNY'").bind(planId),
     db.prepare(`SELECT 1 FROM dca_plans other JOIN dca_plans current ON current.id=?
       WHERE other.id<>current.id AND other.exposure='nasdaq' AND other.symbol=current.symbol
-      AND other.account=current.account AND other.ended_at IS NULL LIMIT 1`).bind(planId),
+      AND COALESCE(other.platform_key,other.account)=COALESCE(current.platform_key,current.account) AND other.ended_at IS NULL LIMIT 1`).bind(planId),
   ];
 }
 
@@ -41,48 +43,48 @@ export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number
   const yesterday = shiftISO(today, -1);
   const plan = resume ? { ...original, imported_through: original.imported_through && original.imported_through > yesterday ? original.imported_through : yesterday } : original;
   if (reconcile && !plan.account) throw new Error(`${plan.symbol} 定投计划缺少购买账户`);
-  let date = deriveNextDebitDate({ frequency: plan.frequency, startDate: plan.start_date,
-    weekday: plan.weekday, monthDay: plan.month_day, accountedThrough: plan.imported_through });
-  const due: string[] = [];
-  let periods = 0;
-  while (reconcile && date <= today) {
-    due.push(date);
-    if (++periods > 1000) throw new Error("待补记期数过多，请分批处理");
-    date = advanceDebitDate({ frequency: plan.frequency, lastDue: date, monthDay: plan.month_day });
+  const from = plan.imported_through ? shiftISO(plan.imported_through, 1) : plan.start_date;
+  const installments = dcaInstallments(readDcaSchedule(plan), from);
+  const due: Array<{ date: string; amount: number; fee: number; cutoffPeriod: string }> = [];
+  let next = installments.next().value!;
+  while (reconcile && next.date <= today) {
+    const fee = calculateDcaFee(next.amount, next.feeKind, next.feeValue);
+    if (!funds.results.length || !plan.account || !["alipay", "gf_direct", "cmb", "jd", "other"].includes(plan.account) ||
+        !Number.isFinite(next.amount) || next.amount <= 0 || !Number.isFinite(fee) || fee < 0 || fee >= next.amount ||
+        (next.cutoffPeriod !== "before_15" && next.cutoffPeriod !== "after_15")) throw new Error(`${plan.symbol} 定投计划数据不合法`);
+    due.push({ date: next.date, amount: next.amount, fee, cutoffPeriod: next.cutoffPeriod });
+    if (due.length > 1000) throw new Error("待补记期数过多，请分批处理");
+    next = installments.next().value!;
   }
-  const fee = calculateDcaFee(plan.amount, plan.fee_kind, plan.fee_value);
-  if (due.length && (!funds.results.length || !plan.account || !["alipay", "gf_direct", "cmb", "jd", "other"].includes(plan.account) ||
-      !Number.isFinite(plan.amount) || plan.amount <= 0 || !Number.isFinite(fee) || fee < 0 || fee >= plan.amount ||
-      !["before_15", "after_15"].includes(plan.cutoff_period))) throw new Error(`${plan.symbol} 定投计划数据不合法`);
-
+  const date = next.date;
   const now = new Date().toISOString();
-  const cost = roundDcaMoney(decimal(plan.amount).minus(fee).toNumber());
   // value is NOT NULL. This statement writes nothing when the plan matches;
   // otherwise the constraint violation rolls back the entire batch.
   const statements = [prepare(`INSERT INTO app_kv(key,value) SELECT '__dca_plan_guard__', NULL
-    WHERE NOT EXISTS (SELECT 1 FROM dca_plans WHERE id=? AND exposure='nasdaq' AND symbol IS ? AND account IS ?
+    WHERE NOT EXISTS (SELECT 1 FROM dca_plans WHERE id=? AND exposure='nasdaq' AND symbol IS ? AND account IS ? AND platform_key IS ? AND user_id IS ?
       AND start_date IS ? AND frequency IS ? AND weekday IS ? AND month_day IS ? AND amount IS ?
       AND fee_kind IS ? AND fee_value IS ? AND cutoff_period IS ? AND imported_through IS ?
-      AND status IS ? AND ended_at IS NULL AND invested_total IS ? AND updated_at IS ?
+      AND status IS ? AND ended_at IS NULL AND invested_total IS ? AND updated_at IS ? AND schedule_revision=?
       AND (?=0 OR EXISTS (SELECT 1 FROM nasdaq_funds WHERE code=? AND currency='CNY')))`,
-    planId, original.symbol, original.account, original.start_date, original.frequency, original.weekday, original.month_day, original.amount,
-    original.fee_kind, original.fee_value, original.cutoff_period, original.imported_through, original.status, original.invested_total, original.updated_at, due.length, original.symbol)];
+    planId, original.symbol, original.account, original.platform_key ?? null, original.user_id ?? null, original.start_date, original.frequency, original.weekday, original.month_day, original.amount,
+    original.fee_kind, original.fee_value, original.cutoff_period, original.imported_through, original.status, original.invested_total, original.updated_at, original.schedule_revision ?? 0, due.length, original.symbol)];
   if (resume) {
     statements.push(prepare(`INSERT INTO app_kv(key,value) SELECT '__dca_duplicate_guard__', NULL WHERE EXISTS (
-      SELECT 1 FROM dca_plans other WHERE other.id<>? AND other.exposure='nasdaq' AND other.symbol=? AND other.account IS ? AND other.ended_at IS NULL)`,
-      planId, plan.symbol, plan.account));
+      SELECT 1 FROM dca_plans other WHERE other.id<>? AND other.exposure='nasdaq' AND other.symbol=? AND COALESCE(other.platform_key,other.account) IS ? AND other.ended_at IS NULL)`,
+      planId, plan.symbol, plan.platform_key ?? plan.account));
     statements.push(prepare("UPDATE dca_plans SET status='active',ended_at=NULL,imported_through=?,updated_at=? WHERE id=?", plan.imported_through, now, planId));
   }
-  for (const executionOn of due) {
+  for (const { date: executionOn, amount, fee, cutoffPeriod } of due) {
+    const cost = roundDcaMoney(decimal(amount).minus(fee).toNumber());
     statements.push(prepare(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,
-      updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin,auto_generated)
-      SELECT ?, 'nasdaq', ?, NULL, ?, 'pending', '定投计划自动记账', ?, ?, ?, ?, ?, ?, ?, 'dca', 1
+      updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin,auto_generated,platform_key,user_id)
+      SELECT ?, 'nasdaq', ?, NULL, ?, 'pending', '定投计划自动记账', ?, ?, ?, ?, ?, ?, ?, 'dca', 1, ?, ?
       WHERE NOT EXISTS (SELECT 1 FROM positions WHERE dca_plan_id=? AND execution_on=?)
         AND EXISTS (SELECT 1 FROM nasdaq_funds WHERE code=? AND currency='CNY')`,
-    plan.account, plan.symbol, cost, executionOn, executionOn, now, planId, plan.amount, fee, plan.cutoff_period,
+    plan.account, plan.symbol, cost, executionOn, executionOn, now, planId, amount, fee, cutoffPeriod, plan.platform_key ?? null, plan.platform_key ? plan.user_id ?? null : null,
     planId, executionOn, plan.symbol));
-    statements.push(prepare(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()}, next_debit_date=?, updated_at=? WHERE id=? AND changes()=1`,
-      cost, advanceDebitDate({ frequency: plan.frequency, lastDue: executionOn, monthDay: plan.month_day }), now, planId));
+    statements.push(prepare(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()}, updated_at=? WHERE id=? AND changes()=1`,
+      cost, now, planId));
   }
   if (reconcile) {
     statements.push(prepare("UPDATE dca_plans SET imported_through=?, next_debit_date=? WHERE id=?",
@@ -91,7 +93,11 @@ export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number
   }
   if (transition && !resume) statements.push(prepare("UPDATE dca_plans SET status=?,ended_at=?,updated_at=? WHERE id=?",
     transition === "active" ? "active" : "paused", transition === "ended" ? now : null, now, planId));
-  return { statements, original, due, nextDebitDate: date };
+  if (transition === "ended") {
+    statements.push(prepare("DELETE FROM dca_plan_revisions WHERE plan_id=? AND effective_on>?", planId, today));
+    statements.push(prepare("UPDATE dca_plans SET schedule_revision=schedule_revision+1 WHERE id=? AND changes()>0", planId));
+  }
+  return { statements, original, due: due.map((installment) => installment.date), nextDebitDate: date };
 }
 
 /** Execute the prepared statements together; callers may compose them with

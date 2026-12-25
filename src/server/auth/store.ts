@@ -25,9 +25,13 @@ export async function countUsers(database: AuthDatabase): Promise<number> {
   return Number(row?.count ?? 0);
 }
 
-export async function findUserByEmail(database: AuthDatabase, email: string): Promise<UserRow | null> {
-  if (database.kind === "sqlite") return (database.db.prepare("SELECT id,email,role,password_hash FROM users WHERE email=? AND disabled_at IS NULL").get(email) as UserRow | undefined) ?? null;
-  return database.db.prepare("SELECT id,email,role,password_hash FROM users WHERE email=? AND disabled_at IS NULL").bind(email).first<UserRow>();
+// Ledger queries share a single owner's data. A second admin requires explicit resolution.
+const OWNER_CONDITION = "u.role='admin' AND u.disabled_at IS NULL AND NOT EXISTS (SELECT 1 FROM users other WHERE other.role='admin' AND other.id<>u.id)";
+
+async function findOwnerByEmail(database: AuthDatabase, email: string): Promise<UserRow | null> {
+  const sql = `SELECT u.id,u.email,u.role,u.password_hash FROM users u WHERE u.email=? AND ${OWNER_CONDITION}`;
+  if (database.kind === "sqlite") return (database.db.prepare(sql).get(email) as UserRow | undefined) ?? null;
+  return database.db.prepare(sql).bind(email).first<UserRow>();
 }
 
 export async function createInitialOwner(database: AuthDatabase, input: { id: string; email: string; passwordHash: string; now: string }) {
@@ -59,7 +63,7 @@ export async function createInitialOwner(database: AuthDatabase, input: { id: st
 }
 
 export async function verifyUserPassword(database: AuthDatabase, email: string, password: string) {
-  const user = await findUserByEmail(database, email);
+  const user = await findOwnerByEmail(database, email);
   if (!user || !await verifyPassword(password, user.password_hash)) return null;
   return { id: user.id, email: user.email, role: user.role } satisfies AuthUser;
 }
@@ -96,7 +100,7 @@ export async function clearLoginFailures(database: AuthDatabase, keyHash: string
 }
 
 export async function findSessionUser(database: AuthDatabase, tokenHash: string, now: string): Promise<AuthUser | null> {
-  const sql = "SELECT u.id,u.email,u.role FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND u.disabled_at IS NULL";
+  const sql = `SELECT u.id,u.email,u.role FROM user_sessions s JOIN users u ON u.id=s.user_id WHERE s.token_hash=? AND s.expires_at>? AND ${OWNER_CONDITION}`;
   if (database.kind === "sqlite") return (database.db.prepare(sql).get(tokenHash, now) as SessionRow | undefined) ?? null;
   return database.db.prepare(sql).bind(tokenHash, now).first<SessionRow>();
 }

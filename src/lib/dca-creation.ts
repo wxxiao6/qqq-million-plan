@@ -1,10 +1,11 @@
 import { advanceDebitDate, deriveNextDebitDate, DCA_FREQUENCIES, roundDcaMoney, type DcaFrequency, type DcaInput } from "./dca";
 import { isISODate } from "./format";
+import { scheduledMarketClosure } from "./us-stock-session";
 
 export type DcaCreationMode = "now" | "history";
 type Schedule = Pick<DcaInput, "frequency" | "startDate" | "weekday" | "monthDay" | "amount">;
 
-/** Uses the ledger recurrence, including today's due period. Weekends only; no holiday calendar. */
+/** Uses the ledger recurrence, including today's due period and scheduled US market closures. */
 export function previewDcaCreation(input: Schedule, today: string) {
   if (!isISODate(input.startDate) || !isISODate(today)) return { ok: false as const, error: "请选择有效的起始日期" };
   if (!DCA_FREQUENCIES.includes(input.frequency as DcaFrequency)) return { ok: false as const, error: "请选择投入频率" };
@@ -16,7 +17,7 @@ export function previewDcaCreation(input: Schedule, today: string) {
   let date = firstDate;
   const dates: string[] = [];
   while (date <= today) {
-    dates.push(date);
+    if (!scheduledMarketClosure(date)) dates.push(date);
     if (dates.length > 1000) return { ok: false as const, error: "待补记期数超过 1000 笔，请缩小补录范围" };
     date = advanceDebitDate({ frequency, lastDue: date, monthDay: input.monthDay });
   }

@@ -1,4 +1,6 @@
 import { decimal, roundMoney } from "./decimal";
+import type { DcaSchedule } from "./dca-schedule";
+import { isNamedPlatformKey } from "./named-platform";
 /** 纳指定投频率与校验。记账与确认规则见 docs/dca-pending-rules.md。 */
 
 import { formatMoney, isISODate, shiftISO } from "@/lib/format";
@@ -34,6 +36,7 @@ export type DcaInput = {
   shareClass: string;
   channelKind: string;
   account?: string | null;
+  platformKey?: string | null;
   amount: number;
   investedTotal?: number;
   fundInvestedTotal?: number;
@@ -76,6 +79,7 @@ export type DcaPlanView = {
   name: string | null;
   channelKind: DcaChannelKind;
   account: string | null;
+  platformKey?: string | null;
   amount: number;
   investedTotal: number;
   fundInvestedTotal: number;
@@ -92,6 +96,8 @@ export type DcaPlanView = {
   note: string | null;
   frequencyLabel: string;
   channelWarning: DcaChannelWarning | null;
+  schedule?: DcaSchedule;
+  scheduleRevision?: number;
 };
 
 export type DcaBoard = {
@@ -184,6 +190,42 @@ export function resolveDcaAccount(
   return { ok: true, account: account as DcaAccount };
 }
 
+export function resolveDcaDestination(
+  channelKind: DcaChannelKind,
+  account?: string | null,
+  platformKey?: string | null,
+): { ok: true; account: DcaAccount | "other" } | { ok: false; error: string } {
+  if (platformKey == null) return resolveDcaAccount(channelKind, account);
+  return channelKind === "agency" && account === "other" && isNamedPlatformKey(platformKey)
+    ? { ok: true, account }
+    : { ok: false, error: "请选择合法的自定义代销平台" };
+}
+
+export const DCA_EDIT_ACCOUNT_UNRESOLVED = "无法确定原购买平台，请先核对计划与历史记录";
+
+/** Use the stored purchase identity when a legacy caller omits the platform. */
+export function dcaEditIdentityError(
+  plan: Pick<DcaPlanView, "symbol" | "shareClass" | "channelKind" | "account" | "platformKey">,
+  input: DcaInput,
+): string | null {
+  const legal = plan.platformKey
+    ? resolveDcaDestination(plan.channelKind, plan.account, plan.platformKey).ok
+    : isLegalDcaAccount(plan.channelKind, plan.account);
+  if (!legal) return DCA_EDIT_ACCOUNT_UNRESOLVED;
+  const requestedKey = input.platformKey === undefined ? plan.platformKey : input.platformKey;
+  const requestedAccount = !input.account || input.account === "none" ? plan.account : input.account;
+  if (
+    input.symbol.trim() !== plan.symbol ||
+    input.shareClass !== plan.shareClass ||
+    input.channelKind !== plan.channelKind ||
+    requestedAccount !== plan.account ||
+    (requestedKey ?? null) !== (plan.platformKey ?? null)
+  ) {
+    return "已有计划的基金、份额、购买渠道和平台不可更改，如需更换请新建计划";
+  }
+  return null;
+}
+
 /** 新建计划按该份额在所选渠道的实际状态与额度筛选。 */
 export function isDcaShareSelectable(
   row: DcaShareCandidate,
@@ -266,10 +308,7 @@ export function validateDcaInput(input: DcaInput): string | null {
   if (input.channelKind !== "direct" && input.channelKind !== "agency") {
     return "渠道不合法";
   }
-  const account = resolveDcaAccount(
-    input.channelKind,
-    input.account,
-  );
+  const account = resolveDcaDestination(input.channelKind, input.account, input.platformKey);
   if (!account.ok) return account.error;
   if (!Number.isFinite(input.amount) || input.amount <= 0) {
     return "金额必须大于 0";
