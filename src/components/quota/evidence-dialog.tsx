@@ -13,7 +13,8 @@ type EvidenceDialogProps = {
   code: string;
   sourceUrl: string | null;
   children?: ReactNode;
-  sellers?: Array<{ name: string; sourceUrl: string | null }>;
+  sellers?: Array<{ name: string }>;
+  sourceUrls?: string[];
   quota?: { effectiveOn?: string | null; checkedAt?: string | null; scope: string };
 };
 
@@ -22,13 +23,13 @@ function NoticePages({ url }: { url: string }) {
     className="min-h-0 w-full flex-1 rounded-md border border-border bg-white" />;
 }
 
-export function EvidenceDialog({ kind, fundName, code, sourceUrl, sellers = [], quota, children }: EvidenceDialogProps) {
+export function EvidenceDialog({ kind, fundName, code, sourceUrl, sourceUrls: salesSourceUrls, sellers = [], quota, children }: EvidenceDialogProps) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
   const previewUrl = kind === "notice" && sourceUrl ? noticePreviewUrl(sourceUrl) : null;
   const label = kind === "sales" ? "销售机构依据" : previewUrl ? "公告依据" : "额度依据";
   const sourceUrls = kind === "sales"
-    ? [...new Set(sellers.map((seller) => seller.sourceUrl).filter((url): url is string => Boolean(url)))]
+    ? salesSourceUrls ?? (sourceUrl ? [sourceUrl] : [])
     : [];
 
   return <Dialog open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); setCopied(false); }}>

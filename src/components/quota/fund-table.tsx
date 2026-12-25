@@ -127,6 +127,9 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
         const agencyEvidence = salesChannel === "agency"
           ? quotaEvidenceUrl(row.agencySellers.find((seller) => seller.sourceUrl)?.sourceUrl)
           : null;
+        const agencySources = salesChannel === "agency"
+          ? [...new Set(row.agencySellers.map((seller) => quotaEvidenceUrl(seller.sourceUrl)).filter((url): url is string => Boolean(url)))]
+          : [];
         const pool = documentedQuotaPool(original, salesChannel);
         const shared = pool ? scopes.get(pool) : undefined;
         const scope = (shared?.channels.size ?? 0) > 1 ? "直销与代销共用额度" :
@@ -148,7 +151,7 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
           </> : <span className="trade-state" data-state={rule.state}>{amount(row, salesChannel)}</span>}
           {sharedLabel ? <span className="ml-2 text-xs text-muted-foreground">共用额度</span> : null}
           {agencyEvidence ? <EvidenceDialog kind="sales" fundName={row.name} code={row.code} sourceUrl={agencyEvidence}
-            sellers={row.agencySellers} /> : null}
+            sourceUrls={agencySources} sellers={row.agencySellers.map(({ name }) => ({ name }))} /> : null}
           {rule.source || future.length || affected.length || unknown ? <EvidenceDialog kind="notice" fundName={row.name} code={row.code} sourceUrl={rule.source ?? null}
             quota={rule.source ? { effectiveOn: rule.effectiveOn, checkedAt, scope } : undefined}>
             {future.length || affected.length || unknown ? <div className="space-y-3">
