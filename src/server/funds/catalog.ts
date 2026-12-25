@@ -286,6 +286,7 @@ export type CatalogRow = CatalogFund & {
   agencyQuoteUpdatedAt: string | null;
   agencyQuoteObservedAt?: string | null;
   agencyQuoteEffectiveOn?: string | null;
+  agencyQuoteSourceType?: string | null;
   agencyQuoteSourceUrl: string | null;
   directTradeStatus: "open" | "limited" | "paused" | null;
   directDailyLimit: number | null;
@@ -294,6 +295,7 @@ export type CatalogRow = CatalogFund & {
   directQuoteUpdatedAt: string | null;
   directQuoteObservedAt?: string | null;
   directQuoteEffectiveOn?: string | null;
+  directQuoteSourceType?: string | null;
   directQuoteSourceUrl: string | null;
 };
 
@@ -305,14 +307,14 @@ export const CATALOG_ROWS_SQL = `
       FROM quota_current WHERE effective_on > date(observed_at,'+8 hours')
     ), operational_quotes AS (
       SELECT c.code,c.share_class,c.channel_kind,c.status,c.daily_limit,c.quota_scope,
-             c.source_url,c.purchase_fee_pct,c.updated_at,c.observed_at,c.effective_on
+             c.source_url,c.source_type,c.purchase_fee_pct,c.updated_at,c.observed_at,c.effective_on
       FROM quota_current c
       WHERE NOT EXISTS (
         SELECT 1 FROM announced a WHERE a.code=c.code AND a.share_class=c.share_class AND a.channel_kind=c.channel_kind
       )
       UNION ALL
       SELECT o.code,o.share_class,o.channel_kind,o.status,o.daily_limit,o.quota_scope,
-             o.source_url,o.purchase_fee_pct,o.created_at,o.observed_at,o.effective_on
+             o.source_url,o.source_type,o.purchase_fee_pct,o.created_at,o.observed_at,o.effective_on
       FROM announced a JOIN quota_observations o ON o.id=(
         SELECT id FROM quota_observations
         WHERE code=a.code AND share_class=a.share_class AND channel_kind=a.channel_kind
@@ -349,6 +351,7 @@ export const CATALOG_ROWS_SQL = `
            qc_agency.updated_at AS agencyQuoteUpdatedAt,
            qc_agency.observed_at AS agencyQuoteObservedAt,
            qc_agency.effective_on AS agencyQuoteEffectiveOn,
+           qc_agency.source_type AS agencyQuoteSourceType,
            qc_agency.source_url AS agencyQuoteSourceUrl,
            qc_direct.status AS directTradeStatus,
            CASE WHEN qc_direct.status='paused' THEN NULL
@@ -358,6 +361,7 @@ export const CATALOG_ROWS_SQL = `
            qc_direct.updated_at AS directQuoteUpdatedAt,
            qc_direct.observed_at AS directQuoteObservedAt,
            qc_direct.effective_on AS directQuoteEffectiveOn,
+           qc_direct.source_type AS directQuoteSourceType,
            qc_direct.source_url AS directQuoteSourceUrl
     FROM nasdaq_funds f
     LEFT JOIN nasdaq_fund_sales_channels c ON c.code=f.code

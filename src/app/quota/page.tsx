@@ -151,6 +151,9 @@ function FundTable({ rows, channel, query, today, marketClosed, sourceRows, scop
       {group.rows.map((row, rowIndex) => {
       const original = sourceRows.get(row.code) ?? row;
       const rule = channel === "exchange" ? null : quotaRule(original, channel, today);
+      const showNoticeLimit = channel !== "exchange" && rule?.current && rule.state === "unknown" &&
+        original[`${channel}Status`] === "unverified" && original[`${channel}QuoteSourceType`] === "announcement_pdf" &&
+        original[`${channel}TradeStatus`] === "limited" && (original[`${channel}DailyLimit`] ?? 0) > 0;
       const checkedAt = rule?.observedAt ? formatBeijingDateTime(rule.observedAt) : null;
       const agencyEvidence = channel === "agency" ? quotaEvidenceUrl(row.agencySellers.find((seller) => seller.sourceUrl)?.sourceUrl) : null;
       const pool = channel === "exchange" ? null : documentedQuotaPool(original, channel);
@@ -177,7 +180,10 @@ function FundTable({ rows, channel, query, today, marketClosed, sourceRows, scop
         </TableCell>
         <TableCell>{THEME[row.theme]}</TableCell>
         {channel !== "exchange" ? <TableCell>
-          <span>{amount(row, channel)}</span>
+          {showNoticeLimit ? <>
+            <span>公告限额 {amount(original, channel)}</span>
+            <span className="ml-2 text-xs text-muted-foreground">销售渠道待核实</span>
+          </> : <span>{amount(row, channel)}</span>}
           {agencyEvidence ? <EvidenceDialog kind="sales" fundName={row.name} code={row.code} sourceUrl={agencyEvidence}
             sellers={row.agencySellers} /> : null}
           {shared && ((shared.channels.size > 1) || (shared.funds.size > 1))
