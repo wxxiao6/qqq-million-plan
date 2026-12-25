@@ -61,7 +61,7 @@ export default async function QuotaPage({ searchParams }: {
           {otherTypes && <Link href={quotaHref(query, { type: "all" })} scroll={false} className="text-primary hover:underline">在全部类型中查询</Link>}
         </div>}
       </div>
-      {showCny && <QuotaTotals merged rows={cnyOtc} visibleCodes={new Set(visibleCny.map((fund) => fund.code))} channel={query.channel} today={today} />}
+      {showCny && <QuotaTotals merged rows={cnyOtc} visibleCodes={new Set(visibleCny.map((fund) => fund.code))} channel={query.channel} today={today} marketClosed={quotaStatus.marketClosed} />}
       {showCny ? <Band label={`人民币场外基金（${visibleCny.length}）`}>
         {cnyIndex.length || !cnyActive.length ? <FundTable rows={cnyIndex} channel={query.channel} channels={["agency", "direct"]} {...table} /> : null}
         {cnyActive.length > 0 ? <div className="mt-5">

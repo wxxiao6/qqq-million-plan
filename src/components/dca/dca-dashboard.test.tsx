@@ -94,6 +94,14 @@ it("待办已清空后打开今日链接会明确提示，并保留返回入口"
   expect($('#dca-plans a[href="/dca#dca-plans"]')).toHaveLength(1);
 });
 
+it("美股休市日不显示自动记账金额，并明确提示暂停定投", () => {
+  const $ = render("all", "2026-12-25", [record(1, "pending", 100, "2026-12-25", true)]);
+  const overview = $('[aria-label="定投总览"]').text();
+  expect(overview).toContain("当日定投金额¥0.00");
+  expect(overview).toContain("美股休市，今日不执行定投");
+  expect(overview).not.toContain("¥100.00");
+});
+
 it("本月已投入包含待确认并单列说明，排除失败、撤单及上月申购", () => {
   const $ = render();
   expect($("#dca-plans thead th").map((_, el) => $(el).text()).get())

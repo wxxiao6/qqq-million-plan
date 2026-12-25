@@ -7,6 +7,7 @@ import { createPendingSubscription } from './pending';
 import type { Account, CutoffPeriod } from './index';
 import { dcaInstallments } from '@/lib/dca-schedule';
 import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from '../dca/revision-storage';
+import { scheduledMarketClosure } from '@/lib/us-stock-session';
 
 type Nav = { asOf: string; nav: number };
 
@@ -42,7 +43,7 @@ export function importPastPlanPending(planId: number, today = beijingTodayISO())
   }
   while (date < today) {
     const exists = db.prepare('SELECT id FROM positions WHERE dca_plan_id=? AND execution_on=?').get(planId, date);
-    if (!exists) {
+    if (!exists && !scheduledMarketClosure(date)) {
       const result = createPendingSubscription({ symbol: plan.symbol, account: plan.account,
         dcaPlanId: planId, executionOn: date, cutoffPeriod: plan.cutoff_period,
         cashDebited: plan.amount, feeAmount: calculateDcaFee(plan.amount, plan.fee_kind, plan.fee_value),

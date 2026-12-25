@@ -6,9 +6,10 @@ import {
 } from "@/lib/nasdaq-quota-summary";
 import type { SalesChannel } from "@/lib/nasdaq-fund-sort";
 
-export function QuotaTotals({ rows, visibleCodes, channel, today, compact = false, merged = false }: {
+export function QuotaTotals({ rows, visibleCodes, channel, today, compact = false, merged = false, marketClosed = false }: {
   compact?: boolean;
   merged?: boolean;
+  marketClosed?: boolean;
   rows: QuotaSummaryRow[];
   visibleCodes: ReadonlySet<string>;
   channel: SalesChannel;
@@ -28,6 +29,25 @@ export function QuotaTotals({ rows, visibleCodes, channel, today, compact = fals
     : visibleQuotaGroups > 0;
   const shared = sharedQuotaPools(rows);
   if (!rows.length) return null;
+  if (marketClosed) {
+    if (compact) return <details className="quota-overview phone-panel" aria-label="人民币场外额度统计">
+      <summary>
+        <span>人民币场外 · 今日全部额度休市</span>
+        <strong>休市</strong><ChevronDown size={16} />
+      </summary>
+      <p>美股休市，今日不执行定投，也不计算可投金额。</p>
+    </details>;
+    return <section className="space-y-3" aria-label="人民币场外额度统计">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
+        <span>人民币场外 · 今日全部额度休市</span>
+        <time dateTime={today}>{today} · 北京时间</time>
+      </div>
+      <div className="rounded-2xl border border-border bg-card px-5 py-4">
+        <h3 className="text-base font-semibold">今日全部额度休市</h3>
+        <p className="mt-2 text-xs text-muted-foreground">美股休市，今日不执行定投，也不计算可投金额。</p>
+      </div>
+    </section>;
+  }
   if (!rows.some(row => row.directTradeStatus || row.agencyTradeStatus)) return <section aria-label="人民币场外额度统计" className="dark-metric rounded-2xl px-5 py-4">
     <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-semibold">人民币场外 · 暂无可核实额度</h3><time className="text-xs text-muted-foreground" dateTime={today}>{today} · 北京时间</time></div>
     <p className="mt-2 text-xs text-muted-foreground">当前类型共 {rows.length} 只份额，直销和代销都缺少有效规则。暂不计算可投金额，缺少数据不代表额度为零。</p>

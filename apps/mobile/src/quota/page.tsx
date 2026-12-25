@@ -64,7 +64,7 @@ export default async function QuotaPage({ searchParams }: {
       <CollectionStatus compact status={quotaStatus} noCurrentRules={!funds.some(fund =>
         fund.venue === "otc" && (fund.agencyTradeStatus || fund.directTradeStatus))} />
       <QuotaMovements changes={changes} rules={rules} today={today} names={new Map(allFunds.map(row => [row.code, row.name]))} />
-      {showCny && <QuotaTotals compact merged rows={cnyOtc} visibleCodes={new Set(visibleCny.map((fund) => fund.code))} channel={query.channel} today={today} />}
+      {showCny && <QuotaTotals compact merged rows={cnyOtc} visibleCodes={new Set(visibleCny.map((fund) => fund.code))} channel={query.channel} today={today} marketClosed={quotaStatus.marketClosed} />}
       {showCny ? <Band label={`人民币场外基金（${visibleCny.length}）`}>
         {cnyIndex.length || !cnyActive.length ? <FundCards rows={cnyIndex} channel={query.channel} channels={["agency", "direct"]} {...table} /> : null}
         {cnyActive.length > 0 ? <div className="mt-5">

@@ -1,5 +1,6 @@
 import { advanceDebitDate, deriveNextDebitDate, type DcaFeeKind, type DcaFrequency, type DcaPlanView } from "./dca";
 import { shiftISO } from "./format";
+import { scheduledMarketClosure } from "./us-stock-session";
 
 export type DcaTerms = {
   amount: number;
@@ -50,7 +51,7 @@ export function* dcaInstallments(
     if (through && start > through) return;
     let date = deriveNextDebitDate({ ...term, accountedThrough: shiftISO(start, -1) });
     while ((!end || date < end) && (!through || date <= through)) {
-      if (!recorded.has(date)) yield { ...term, date };
+      if (!recorded.has(date) && !scheduledMarketClosure(date)) yield { ...term, date };
       date = advanceDebitDate({ frequency: term.frequency, lastDue: date, monthDay: term.monthDay });
     }
   }
@@ -68,7 +69,7 @@ export function nextDcaInstallment(plan: DcaPlanView, from?: string, recordedDat
   if (plan.schedule) return nextDcaScheduleInstallment(plan.schedule, first, recordedDates);
   const recorded = new Set(recordedDates);
   let date = plan.nextDebitDate;
-  while (date < first || recorded.has(date)) {
+  while (date < first || recorded.has(date) || scheduledMarketClosure(date)) {
     date = advanceDebitDate({ frequency: plan.frequency, lastDue: date, monthDay: plan.monthDay });
   }
   const { amount, frequency, weekday, monthDay, startDate, feeKind, feeValue, cutoffPeriod, note } = plan;

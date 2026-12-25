@@ -3,6 +3,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import Link from "@/components/site-navigation";
 import { DcaAmount } from "@/components/dca/dca-amount";
 import { sumMoney } from "@/lib/decimal";
+import { scheduledMarketClosure } from "@/lib/us-stock-session";
 import type { summarizeDcaPlans } from "@/lib/dca-dashboard";
 
 export function MobileDcaSummary({ summary: s, today, scope, todayHref, tools }: {
@@ -14,7 +15,9 @@ export function MobileDcaSummary({ summary: s, today, scope, todayHref, tools }:
       <strong><DcaAmount value={sumMoney([s.todayRecorded, s.todayPlanned])} /></strong>
       <div className="flex flex-wrap items-center justify-between gap-1 text-xs">
         <span>已记账 <DcaAmount value={s.todayRecorded} /></span>
-        <Link href={todayHref} className="inline-flex min-h-9 items-center">待记账 {s.todayPeriods} 期 · <DcaAmount value={s.todayPlanned} /><ChevronRight size={14} aria-hidden /></Link>
+        {scheduledMarketClosure(today)
+          ? <span>美股休市，今日不执行定投</span>
+          : <Link href={todayHref} className="inline-flex min-h-9 items-center">待记账 {s.todayPeriods} 期 · <DcaAmount value={s.todayPlanned} /><ChevronRight size={14} aria-hidden /></Link>}
       </div>
     </div>
     <dl className="month-totals">

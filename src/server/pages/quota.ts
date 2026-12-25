@@ -105,7 +105,7 @@ async function loadLiveQuota(params: QuotaParams) {
       ? visibleOnEitherCnyChannel(fund)
       : visibleOn(query.usdChannel)(fund);
   });
-  const table = { query, today, sourceRows, scopes, personal, rules, impacts, assessments };
+  const table = { query, today, sourceRows, scopes, personal, rules, impacts, assessments, marketClosed: quotaStatus.marketClosed };
 
   return {
     user, quotaStatus, funds, changes, rules, today, allFunds, type, query, typeOptions,

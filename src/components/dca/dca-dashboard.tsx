@@ -28,6 +28,7 @@ import { useNamedPlatforms } from "@/components/platforms/platform-provider";
 import { purchasePlatform, salesPlatform } from "@/lib/purchase-platform";
 import { nextDcaInstallment, pendingDcaRevision } from "@/lib/dca-schedule";
 import { dcaChannelWarningLabel, dcaFrequencyLabel, type DcaPlanView, type DcaShareCandidate } from "@/lib/dca";
+import { scheduledMarketClosure } from "@/lib/us-stock-session";
 import type { DcaFeeDetail } from "@/server/dca";
 
 type Props = {
@@ -160,7 +161,9 @@ export function DcaDashboard({ reviews = [], plans, candidates, emptyUniverse, r
           detail={<>已记账 <DcaAmount value={summary.monthRecorded} /> · 待记账 <DcaAmount value={summary.monthPlanned} /></>} />
         <ScheduleMetric label="当日定投金额" value={sumMoney([summary.todayRecorded, summary.todayPlanned])}
           href={summary.todayPeriods ? href({ scope: "today", status: "all", query: "" }) + "#dca-plans" : undefined}
-          detail={<>当日待记账 <DcaAmount value={summary.todayPlanned} />（{summary.todayPeriods} 期） · 已记账 <DcaAmount value={summary.todayRecorded} /></>} />
+          detail={scheduledMarketClosure(today)
+            ? <>美股休市，今日不执行定投 · 已记账 <DcaAmount value={summary.todayRecorded} /></>
+            : <>当日待记账 <DcaAmount value={summary.todayPlanned} />（{summary.todayPeriods} 期） · 已记账 <DcaAmount value={summary.todayRecorded} /></>} />
         <ScheduleMetric label="本月实际定投金额" value={sumMoney([summary.monthConfirmed, summary.monthEstimated])}
           detail="按本月已确认金额统计，包含自动确认" />
       </div>

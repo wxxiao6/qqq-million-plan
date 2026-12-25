@@ -21,6 +21,13 @@ it("avoids false alarms before the cutoff, on closed days and after recovery", (
   expect(render("missing", { marketClosed: true, overdue: true })).not.toContain('role="alert"');
 });
 
+it("lets a market closure override already received quota data", () => {
+  const html = render("uploaded", { marketClosed: true, accepted: 100, expected: 100, overdue: true });
+  expect(html).toContain("美股休市");
+  expect(html).not.toContain("今日额度已更新");
+  expect(html).not.toContain('role="alert"');
+});
+
 it("does not report healthy rules solely because the upload count is complete", () => {
   const html = renderToStaticMarkup(<CollectionStatus noCurrentRules status={{ state: "uploaded", accepted: 10, expected: 10,
     receivedAt: null, marketClosed: false, overdue: true, date: "2026-12-14" }} />);

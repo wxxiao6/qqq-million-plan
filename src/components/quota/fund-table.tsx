@@ -82,6 +82,7 @@ export type FundListProps = {
   rules: QuotaRuleIndex;
   impacts: QuotaImpact[];
   assessments: QuotaAssessment[];
+  marketClosed?: boolean;
 };
 
 export function fundSortLinks({ query }: FundListProps) {
@@ -104,7 +105,7 @@ export function fundSortLinks({ query }: FundListProps) {
 }
 
 // Both views use the same grouping, quote rules, evidence and eligible actions.
-export function fundGroups({ rows, channel, channels, query: { sort }, today, sourceRows, scopes, personal = {}, rules, impacts, assessments }: FundListProps) {
+export function fundGroups({ rows, channel, channels, query: { sort }, today, sourceRows, scopes, personal = {}, rules, impacts, assessments, marketClosed = false }: FundListProps) {
   const displayChannels = channel === "exchange" ? [] : channels ?? [channel];
   const combined = displayChannels.length > 1;
   const companyGroups = channel === "exchange"
@@ -147,7 +148,7 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
         const unknown = assessments.find(({ plan, rule: assessmentRule }) =>
           isPlanForRow(plan) && (!assessmentRule || assessmentRule.limit == null));
         const sharedLabel = (shared?.channels.size ?? 0) > 1 || (shared?.funds.size ?? 0) > 1;
-        const quote: ReactNode = <>
+        const quote: ReactNode = marketClosed ? <span className="trade-state" data-state="closed">休市</span> : <>
           {showNoticeLimit ? <>
             <span>公告限额 {amount(original, salesChannel)}</span>
             <span className="ml-2 text-xs text-muted-foreground">销售渠道待核实</span>
@@ -166,7 +167,7 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
               {unknown ? <QuotaInsufficient assessment={unknown} /> : null}
             </div> : null}
           </EvidenceDialog> : null}
-          {row.currency === "CNY" && row.venue === "otc" &&
+          {!marketClosed && row.currency === "CNY" && row.venue === "otc" &&
             (rule.state === "open" || (rule.state === "limited" && (rule.limit ?? 0) > 0))
             ? <Link className="mt-1 block w-fit rounded text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
                 href={dcaAddHref(row.code, salesChannel, defaultDcaAccount(salesChannel))}>新增定投</Link> : null}

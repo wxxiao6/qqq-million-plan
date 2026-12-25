@@ -16,7 +16,9 @@ export function CollectionStatus({ status, noCurrentRules = false, compact = fal
   const fundCovered = status.otcFundCovered ?? (otcComplete ? fundExpected : 0);
   const coverageComplete = fundExpected > 0 ? fundCovered >= fundExpected : otcComplete;
   const coverageCompleteGap = state === "partial" && coverageComplete;
-  const closed = marketClosed && !accepted && state !== "failed";
+  // A market closure wins over the collection state, including stale data
+  // left by an earlier successful upload.
+  const closed = marketClosed;
   const delayed = state === "collected" && overdue;
   const unusable = noCurrentRules && !marketClosed && accepted > 0;
   const warning = !closed && (unusable || delayed || state === "failed" || state === "missing" || (state === "partial" && !coverageComplete));

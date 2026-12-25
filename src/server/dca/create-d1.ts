@@ -3,6 +3,7 @@ import { decimal, isMoneyAmount } from "@/lib/decimal";
 import { advanceDebitDate, calculateDcaFee, dcaPostNote, deriveNextDebitDate, normalizeDcaFee, resolveDcaDestination, roundDcaMoney, validateDcaInput,
   type DcaChannelKind, type DcaFrequency, type DcaInput } from "@/lib/dca";
 import { beijingTodayISO, isISODate } from "@/lib/format";
+import { scheduledMarketClosure } from "@/lib/us-stock-session";
 import { autoEstimateStatement, type ReconcileD1 } from "../ledger/reconcile-d1";
 import type { DcaWriteResult } from "./index";
 import { resolveNamedPlatform } from "../platforms/named";
@@ -43,7 +44,7 @@ export async function createDcaPlanD1(db: ReconcileD1, input: DcaInput, today = 
   if (date < today && history.results.length !== 3) return { ok: false, error: `${symbol} 纳指雷达净值数据异常：最近三个净值日不完整，请更新纳指雷达` };
   const due: string[] = [];
   while (date <= today) {
-    due.push(date);
+    if (!scheduledMarketClosure(date)) due.push(date);
     if (due.length > 1000) return { ok: false, error: "待补记期数过多，请分批处理" };
     date = advanceDebitDate({ frequency, lastDue: date, monthDay });
   }

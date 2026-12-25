@@ -11,7 +11,7 @@ const privacy = vi.hoisted(() => ({ visible: true }));
 vi.mock("@/components/amount-visibility", () => ({ useAmountVisibility: () => privacy.visible }));
 const fixture = isolatedLedger();
 const today = "2026-12-15";
-function cards(overrides: Partial<CatalogRow>) {
+function cards(overrides: Partial<CatalogRow>, marketClosed = false) {
   const original: CatalogRow = {
     ...listNasdaqFunds(fixture.db).find(row => row.code === "016452")!,
     agencyTradeStatus: "limited", agencyStatus: "verified", agencyDailyLimit: 500,
@@ -23,6 +23,7 @@ function cards(overrides: Partial<CatalogRow>) {
       personal={{ "016452:agency": { ownPlanCount: 1, shared: true, currency: "CNY", state: "ready", remaining: 0,
         recorded: 150, scheduled: 400, excess: 50, details: [] } }}
       sourceRows={new Map([[original.code, original]])} scopes={new Map()} rules={{}} impacts={[]} assessments={[]}
+      marketClosed={marketClosed}
       query={{ channel: "agency", usdChannel: "direct", status: "all", sort: "quota", type: "all", q: original.code }} />
   </SiteContext>));
 }
@@ -49,6 +50,13 @@ it("does not offer a plan when the quota is stale, paused or unverified", () => 
     expect($(".fund-quote").text()).toContain(expected);
     expect($('.fund-card a[href^="/m/dca"]').length).toBe(0);
   }
+});
+
+it("shows every current quota as closed and hides DCA on a market holiday", () => {
+  const $ = cards({}, true);
+  expect($(".fund-card .trade-state").text()).toBe("休市");
+  expect($('.fund-card a[href^="/m/dca"]').length).toBe(0);
+  expect($(".fund-card").text()).not.toContain("¥500");
 });
 
 it("额度卡常显共用或超额提醒，使用明细收起且受金额开关保护", () => {
