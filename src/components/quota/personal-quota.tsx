@@ -3,9 +3,26 @@
 import { useAmountVisibility } from "@/components/amount-visibility";
 import type { PersonalQuota } from "@/lib/personal-quota";
 
-export function PersonalQuotaEstimate({ value, display = "full" }: { value: PersonalQuota; display?: "full" | "remaining" | "usage" }) {
+function quotaMoney(currency: string, amount: number) {
+  return new Intl.NumberFormat("zh-CN", { style: "currency", currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+}
+
+export function PersonalQuotaLine({ label, value }: { label?: string; value?: PersonalQuota }) {
+  const visible = useAmountVisibility();
+  const remaining = value?.remaining;
+  const ready = value?.state === "ready" && remaining != null && Number.isFinite(remaining);
+  const exceeded = visible && ready && value.excess > 0;
+  return <div className={`flex min-h-6 items-center gap-1.5 ${exceeded ? "text-destructive" : "text-muted-foreground"}`}>
+    {label && <span className="text-xs font-medium">{label}</span>}
+    {!ready ? "—" : !visible ? <span aria-label="金额已隐藏">••••</span> :
+      exceeded ? <span className="font-semibold">已超限</span> :
+        <span className="font-mono font-semibold tabular-nums text-foreground">{quotaMoney(value.currency, remaining)}</span>}
+  </div>;
+}
+
+export function PersonalQuotaEstimate({ value, display }: { value: PersonalQuota; display: "remaining" | "usage" }) {
   if (!useAmountVisibility()) return <span aria-label="金额已隐藏">••••</span>;
-  const money = (amount: number) => new Intl.NumberFormat("zh-CN", { style: "currency", currency: value.currency, minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(amount);
+  const money = (amount: number) => quotaMoney(value.currency, amount);
   return <div className="space-y-1.5 whitespace-normal">
     {display !== "usage" && (value.state === "ready" ? <p className={`font-mono text-sm font-semibold tabular-nums ${value.excess ? "text-limit" : "text-foreground"}`}
       title={value.excess ? `今日计划超额 ${money(value.excess)}` : value.shared ? "与其他份额或渠道共用额度" : undefined}>

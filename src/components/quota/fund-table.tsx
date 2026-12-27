@@ -10,7 +10,7 @@ import { documentedQuotaPool, quotaEvidenceUrl, quotaRule } from "@/lib/nasdaq-q
 import { quotaImpactKey, type QuotaAssessment, type QuotaImpact, type QuotaRuleIndex } from "@/lib/quota-impact";
 import type { CatalogRow } from "@/server/funds/catalog";
 import { FUND_THEME_LABELS as THEME } from "@/lib/fund-theme";
-import { PersonalQuotaEstimate } from "@/components/quota/personal-quota";
+import { PersonalQuotaLine } from "@/components/quota/personal-quota";
 import type { PersonalQuota } from "@/lib/personal-quota";
 import type { QuotaQuery } from "@/server/pages/quota";
 import { Fragment, type ReactNode } from "react";
@@ -250,12 +250,11 @@ export function FundTable(props: FundListProps) {
 
         {quote && <TableCell>{quote}</TableCell>}
         {showPersonalQuota ? <TableCell>
-          {personalQuotas.length ? <div className="space-y-2">
-            {personalQuotas.map(({ channel: salesChannel, value }) => <div key={salesChannel}>
-              {combined ? <div className="mb-0.5 text-xs text-muted-foreground">{CHANNEL_LABEL[salesChannel]}</div> : null}
-              <PersonalQuotaEstimate value={value} />
-            </div>)}
-          </div> : <span className="text-muted-foreground">—</span>}
+          <div className="space-y-1.5">
+            {displayChannels.map((salesChannel) => <PersonalQuotaLine key={salesChannel}
+              label={combined ? CHANNEL_LABEL[salesChannel] : undefined}
+              value={props.marketClosed ? undefined : personalQuotas.find((item) => item.channel === salesChannel)?.value} />)}
+          </div>
         </TableCell> : null}
         <TableCell className="font-mono tabular-nums">{nav}</TableCell>
         <TableCell className={`font-mono tabular-nums ${changeClass}`}>

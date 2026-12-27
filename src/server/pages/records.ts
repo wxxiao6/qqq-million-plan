@@ -5,15 +5,19 @@ import { parseDirectPlatformKey, salesPlatform } from "@/lib/purchase-platform";
 import { beijingTodayISO, shiftISO } from "@/lib/format";
 import { readRecentReconciliations } from "@/server/records/reconciliation";
 import { loginHref } from "@/lib/auth-navigation";
-import { parseRecordFilters, recordsHref, type RecordSearch } from "@/lib/record-filters";
+import { parseRecordFilters, recordsHref, type RecordFilters, type RecordSearch } from "@/lib/record-filters";
 import { getCurrentUser } from "@/server/auth/context";
 import { investmentRecordsD1, readInvestmentRecords, RECORDS_PAGE_SIZE } from "@/server/records/read";
 import { siteHref, type Site } from "@/lib/site-path";
 
+export const PC_RECORD_TABS: readonly RecordFilters["status"][] = ["", "pending", "settled"];
+
 export async function loadRecordsPage(site: Site, searchParams: Promise<RecordSearch>) {
   const search = await searchParams;
   const filters = parseRecordFilters(search);
-  if (search.status === "estimated") redirect(siteHref(site, recordsHref({ ...filters, page: 1 })));
+  if (search.status === "estimated" || (site === "pc" && !PC_RECORD_TABS.includes(filters.status))) {
+    redirect(siteHref(site, recordsHref({ ...filters, status: "", page: 1 })));
+  }
   const user = await getCurrentUser();
   if (!user) redirect(siteHref(site, loginHref(recordsHref(filters))));
 

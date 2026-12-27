@@ -11,8 +11,8 @@ import { rawAccountForPlatform } from "@/lib/purchase-platform";
 import { formatBeijingDateTime } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { RECORD_STATES, RECORD_STATE_LABELS, recordsHref, type RecordSearch } from "@/lib/record-filters";
-import { loadRecordsPage } from "@/server/pages/records";
+import { RECORD_STATE_LABELS, recordsHref, type RecordSearch } from "@/lib/record-filters";
+import { loadRecordsPage, PC_RECORD_TABS } from "@/server/pages/records";
 
 const selectClass = "h-10 w-full min-w-0 rounded-lg border border-input bg-card px-3 text-sm text-foreground";
 
@@ -35,7 +35,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
     <div className="workspace-panel record-filters">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="按记录状态快速筛选" className="choice-strip">
-          {(["", ...RECORD_STATES] as const).map(status => <Link key={status} aria-current={filters.status === status ? "page" : undefined} scroll={false}
+          {PC_RECORD_TABS.map(status => <Link key={status} aria-current={filters.status === status ? "page" : undefined} scroll={false}
             href={recordsHref({ ...filters, status, page:1 })}>{status ? RECORD_STATE_LABELS[status] : "全部记录"}</Link>)}
         </nav>
         <nav aria-label="按申购月份快速筛选" className="choice-strip">
