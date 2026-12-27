@@ -69,10 +69,10 @@ describe("动态仓资产类型", () => {
     expect(db.prepare("SELECT count(*) AS n FROM positions").get()).toEqual({ n: 2 });
   });
 
-  it("手工待确认申购仍提示先处理原记录", async () => {
+  it("手工在途申购仍提示先处理原记录", async () => {
     const { addPendingSubscription, savePosition } = await import("@/server/ledger/actions");
     expect(await addPendingSubscription({ symbol: "016452", account: "alipay", executionOn: "2026-10-10", cutoffPeriod: "before_15", cashDebited: 10, feeAmount: 0 })).toEqual({ ok: true });
-    expect(await savePosition({ symbol: "016452", account: "alipay", shares: 5, cost: 10, status: "settled" })).toMatchObject({ ok: false, error: expect.stringContaining("已有此基金的待确认申购") });
+    expect(await savePosition({ symbol: "016452", account: "alipay", shares: 5, cost: 10, status: "settled" })).toMatchObject({ ok: false, error: expect.stringContaining("已有此基金的在途申购") });
     expect(await savePosition({ symbol: "016452", account: "jd", shares: 5, cost: 10, status: "settled" })).toEqual({ ok: true });
   });
 

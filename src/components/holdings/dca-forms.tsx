@@ -47,7 +47,6 @@ import {
   resolveDcaDestination,
   type DcaChannelKind,
   type DcaFeeKind,
-  type DcaExecutionStatus,
   type DcaFrequency,
   type DcaPlanView,
   type DcaShareCandidate,
@@ -58,7 +57,7 @@ import { useNamedPlatforms } from "@/components/platforms/platform-provider";
 import { effectivePlatformKey, isNamedPlatformKey } from "@/lib/named-platform";
 import { purchasePlatform } from "@/lib/purchase-platform";
 import { quotaEditAssessment } from "@/lib/quota-impact";
-import { beijingTodayISO, isISODate, shiftISO, todayISO } from "@/lib/format";
+import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import { previewDcaCreation, validateDcaCreation, type DcaCreationMode } from "@/lib/dca-creation";
 import type { DcaAddPrefill } from "@/lib/dca-navigation";
 import { Money } from "@/components/money";
@@ -69,7 +68,6 @@ import {
   endDcaPlan,
   pauseDcaPlan,
   resumeDcaPlan,
-  saveDcaExecution,
   saveDcaPlan,
 } from "@/server/dca/actions";
 
@@ -170,6 +168,8 @@ export function DcaPlanForm({
   );
   const [weekday, setWeekday] = useState(String(terms?.weekday ?? 3));
   const [monthDay, setMonthDay] = useState(String(terms?.monthDay ?? 8));
+  const [appliedAt, setAppliedAt] = useState("");
+  const [tDate, setTDate] = useState("");
   const [startDate, setStartDate] = useState(initial?.startDate ?? today);
   const [cutoffPeriod, setCutoffPeriod] = useState<"before_15" | "after_15">(terms?.cutoffPeriod ?? "before_15");
   const [amount, setAmount] = useState(
@@ -227,7 +227,8 @@ export function DcaPlanForm({
   const selectedLimit = identity?.channelKind === "direct" ? selected?.directDailyLimit : selected?.agencyDailyLimit;
   const warning = selected ? dcaChannelWarning(cellStatus) : null;
   const warningText = dcaChannelWarningLabel(warning);
-  const preview = previewDcaCreation({ frequency, startDate, weekday: Number(weekday), monthDay: Number(monthDay), amount: amount === "" ? NaN : Number(amount) }, initial ? startDate : today);
+  const closedDays = selected?.closedDays?.[channelKind];
+  const preview = previewDcaCreation({ frequency, startDate, appliedAt, tDate, cutoffPeriod, weekday: Number(weekday), monthDay: Number(monthDay), amount: amount === "" ? NaN : Number(amount) }, initial ? startDate : today, closedDays);
   const validEffective = isISODate(effectiveOn) && effectiveOn >= minimumEffective;
   const parsedFee = feeKind === "none" || feeValue === "" ? null : Number(feeValue);
   const editFee = normalizeDcaFee(feeKind === "none" ? null : feeKind, parsedFee);
@@ -237,12 +238,12 @@ export function DcaPlanForm({
     { amount: Number(amount), frequency, weekday: frequency === "weekly" || frequency === "biweekly" ? Number(weekday) : null,
       monthDay: frequency === "monthly" ? Number(monthDay) : null, startDate, cutoffPeriod,
       feeKind: editFee.feeKind, feeValue: editFee.feeValue, note }, effectiveOn) : null;
-  const firstAdjusted = revision ? nextDcaScheduleInstallment({ base: revision, revisions: [] }, effectiveOn) : null;
+  const firstAdjusted = revision ? nextDcaScheduleInstallment({ base: revision, revisions: [], closedDays, first: initial?.schedule?.first }, effectiveOn) : null;
   const quotaContext = useDcaQuotaContext();
   const quotaAssessment = open && initial && quotaContext ? quotaEditAssessment(quotaContext, initial, firstAdjusted, effectiveOn) : null;
-  const previewKey = JSON.stringify([share, channelKind, account, frequency, weekday, monthDay, startDate, amount, cutoffPeriod, feeKind, feeValue, today]);
+  const previewKey = JSON.stringify([share, channelKind, account, frequency, weekday, monthDay, startDate, amount, cutoffPeriod, feeKind, feeValue, today, appliedAt, tDate]);
   const previewConfirmed = confirmedPreview === previewKey;
-  const creationError = initial ? null : validateDcaCreation({ frequency, startDate, weekday: Number(weekday), monthDay: Number(monthDay), amount: Number(amount), creationMode, confirmedBackfill: preview.ok ? { count: preview.count, total: preview.total, through: today } : undefined }, today);
+  const creationError = initial ? null : validateDcaCreation({ frequency, startDate, appliedAt, tDate, cutoffPeriod, weekday: Number(weekday), monthDay: Number(monthDay), amount: Number(amount), creationMode, confirmedBackfill: preview.ok ? { count: preview.count, total: preview.total, through: today } : undefined }, today, closedDays);
   const duplicate = identity && existingPlans.find((plan) =>
     plan.id !== initial?.id && plan.status !== "ended" && plan.symbol === identity.symbol && effectivePlatformKey(plan.account, plan.platformKey) === effectivePlatformKey(identity.account, identity.platformKey),
   );
@@ -262,6 +263,8 @@ export function DcaPlanForm({
     setMonthDay(terms ? String(terms.monthDay ?? 8) : typeof draft?.monthDay === "string" ? draft.monthDay : "8");
     const start = initial?.startDate ?? today;
     setStartDate(start);
+    setAppliedAt("");
+    setTDate("");
     setEffectiveOn(scheduled?.effectiveOn ?? minimumEffective);
     setEditVersion(initial?.scheduleRevision ?? 0);
     setCancelingRevision(false);
@@ -328,6 +331,8 @@ export function DcaPlanForm({
         weekday: Number(weekday),
         monthDay: Number(monthDay),
         startDate,
+        appliedAt: appliedAt || null,
+        tDate: tDate || null,
         cutoffPeriod,
         note: String(data.get("note") ?? note),
         creationMode: initial ? undefined : creationMode,
@@ -432,7 +437,7 @@ export function DcaPlanForm({
               <h3 id={`dca-schedule-heading-${formId}`} className="text-sm font-semibold"><span className="mr-2 font-mono text-xs text-copper">02</span>设置投入节奏</h3>
               <div className="grid gap-2"><Label htmlFor={`dca-amount-${formId}`}>每期投入（元）</Label><Input id={`dca-amount-${formId}`} name="amount" type="number" min="0.01" step="0.01" inputMode="decimal" value={amount} onChange={(event) => setAmount(event.target.value)} placeholder="例如 100.00" className="h-12 font-mono text-lg" required /></div>
               <div className="grid grid-cols-2 gap-3"><div className="grid gap-2"><Label htmlFor={`dca-frequency-${formId}`}>投入频率</Label><Select value={frequency} onValueChange={(value) => setFrequency(value as DcaFrequency)}><SelectTrigger id={`dca-frequency-${formId}`} className="h-11 w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(DCA_FREQUENCY_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div>
-                {frequency === "weekly" || frequency === "biweekly" ? <div className="grid gap-2"><Label htmlFor={`dca-weekday-${formId}`}>周几</Label><Select value={weekday} onValueChange={setWeekday}><SelectTrigger id={`dca-weekday-${formId}`} className="h-11 w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(WEEKDAY_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div> : null}
+                {frequency === "weekly" || frequency === "biweekly" ? <div className="grid gap-2"><Label htmlFor={`dca-weekday-${formId}`}>周几</Label><Select value={weekday} onValueChange={setWeekday}><SelectTrigger id={`dca-weekday-${formId}`} className="h-11 w-full"><SelectValue /></SelectTrigger><SelectContent>{Object.entries(WEEKDAY_LABELS).filter(([value]) => Number(value) <= 5).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select></div> : null}
                 {frequency === "monthly" ? <div className="grid gap-2"><Label htmlFor={`dca-month-day-${formId}`}>每月几号</Label><Input id={`dca-month-day-${formId}`} type="number" min={1} max={28} step={1} value={monthDay} onChange={(event) => setMonthDay(event.target.value)} className="h-11" required /></div> : null}
               </div>
               <p className="text-xs leading-relaxed text-muted-foreground">{frequency === "daily" ? "每日按周一至周五安排；" : ""}节假日和实际扣款以购买平台为准。</p>
@@ -458,8 +463,17 @@ export function DcaPlanForm({
                   : <QuietButton onClick={() => setCancelingRevision(true)}>撤销待生效调整</QuietButton>) : null}
               </> : <>
               <div className="grid gap-2"><Label htmlFor={`dca-start-${formId}`}>{creationMode === "history" ? "补录起始日" : "起始日"}</Label><Input id={`dca-start-${formId}`} type="date" min={creationMode === "now" ? today : undefined} max={creationMode === "history" ? today : undefined} value={startDate} onChange={(event) => setStartDate(event.target.value)} className="h-11" required /></div>
+              <div className="grid gap-3 pc:grid-cols-2">
+                <label className="grid gap-2 text-sm">首期平台申购归属日（选填）
+                  <Input type="date" min={appliedAt.slice(0, 10) || startDate} value={tDate} onChange={e => setTDate(e.target.value)} />
+                </label>
+                <label className="grid gap-2 text-sm">首期申请时间（北京时间，选填）
+                  <Input type="datetime-local" value={appliedAt} onChange={e => setAppliedAt(e.target.value)} />
+                </label>
+              </div>
+              <p className="text-xs text-muted-foreground">优先采用平台归属日，其次按申请时间判断。新计划未填时按保存时间推算。开放日 15:00 起及休市日顺延至下一开放日，再按计划频率安排。</p>
               <div aria-live="polite" className="rounded-xl bg-muted/50 px-3.5 py-3 text-xs leading-relaxed">
-                {preview.ok ? <><p className="font-medium text-foreground">{creationMode === "history" ? <>将生成 {preview.count} 笔记账记录，合计 <Money value={preview.total} /></> : <>首期计划日 <span className="font-mono">{preview.firstDate}</span></>}</p><p className="mt-1 text-muted-foreground">{creationMode === "history" ? `${preview.historicalCount} 笔历史期次${preview.count > preview.historicalCount ? "，含今天 1 笔" : ""}；下一期 ${preview.nextDate}。` : preview.count ? "今天的期次将在保存后自动记账。" : "首期到期后自动记账。"} 自动记账金额按每期投入估算，含手续费，请对照平台核对。</p></> : <p className="text-muted-foreground">{preview.error}</p>}
+                {preview.ok ? <><p className="font-medium text-foreground">{creationMode === "history" ? <>将生成 {preview.count} 笔记账记录，合计 <Money value={preview.total} /></> : <>首期计划日 <span className="font-mono">{preview.firstDate}</span></>}</p><p className="mt-1 text-muted-foreground">{creationMode === "history" ? `${preview.historicalCount} 笔历史期次${preview.count > preview.historicalCount ? "，含今天 1 笔" : ""}；下一期 ${preview.nextDate}。` : preview.count ? "今天的期次将在保存后自动记账。" : "首期到期后自动记账。"} 按含费计划金额记账，超限期次单独核对。</p></> : <p className="text-muted-foreground">{preview.error}</p>}
                 {preview.ok && creationError ? <p role="alert" className="mt-1 text-loss">{creationError}</p> : null}
               </div>
               </>}
@@ -467,7 +481,7 @@ export function DcaPlanForm({
             </section>
             <div className="space-y-3"><button type="button" className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-expanded={showAdvanced} aria-controls={`dca-advanced-${formId}`} onClick={() => setShowAdvanced(!showAdvanced)}><ChevronDown className={`size-3.5 ${showAdvanced ? "rotate-180" : ""}`} aria-hidden="true" />手续费、受理时间与备注（选填）</button>
               <div id={`dca-advanced-${formId}`} hidden={!showAdvanced} className="space-y-4 rounded-xl bg-muted/30 p-3.5">
-                <div className="grid gap-2"><Label htmlFor={`dca-cutoff-${formId}`}>扣款受理时间</Label><Select value={cutoffPeriod} onValueChange={(value) => setCutoffPeriod(value as "before_15" | "after_15")}><SelectTrigger id={`dca-cutoff-${formId}`} className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="before_15">15:00 前</SelectItem><SelectItem value="after_15">15:00 后</SelectItem></SelectContent></Select></div>
+                <div className="grid gap-2"><Label htmlFor={`dca-cutoff-${formId}`}>计划申请时段（北京时间）</Label><Select value={cutoffPeriod} onValueChange={(value) => setCutoffPeriod(value as "before_15" | "after_15")}><SelectTrigger id={`dca-cutoff-${formId}`} className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="before_15">15:00 前</SelectItem><SelectItem value="after_15">15:00 起</SelectItem></SelectContent></Select></div>
                 <div className="grid gap-2"><Label htmlFor={`dca-fee-kind-${formId}`}>手续费</Label><div className="flex gap-2"><Select value={feeKind} onValueChange={(value) => { setFeeKind(value as DcaFeeKind | "none"); if (value === "none") setFeeValue(""); }}><SelectTrigger id={`dca-fee-kind-${formId}`} className="min-w-0 flex-1"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="none">不填</SelectItem>{Object.entries(DCA_FEE_KIND_LABELS).map(([value, label]) => <SelectItem key={value} value={value}>{label}</SelectItem>)}</SelectContent></Select>{feeKind !== "none" ? <Input id={`dca-fee-${formId}`} aria-label={feeKind === "rate" ? "手续费率（%）" : "每期手续费（元）"} type="number" min="0" step="any" value={feeValue} onChange={(event) => setFeeValue(event.target.value)} placeholder={feeKind === "rate" ? "%" : "元"} className="w-28 shrink-0 font-mono" /> : null}</div></div>
                 <div className="grid gap-2"><Label htmlFor={`dca-note-${formId}`}>备注</Label><Input id={`dca-note-${formId}`} name="note" value={note} onChange={(event) => setNote(event.target.value)} placeholder="例如工资日后扣款" /></div>
               </div>
@@ -480,58 +494,6 @@ export function DcaPlanForm({
       </DialogContent>
     </Dialog>
   );
-}
-
-export function DcaExecutionForm({ plan, triggerLabel = "记录扣款" }: { plan: DcaPlanView; triggerLabel?: string }) {
-  const router = useRouter();
-  const { names: platformNames } = useNamedPlatforms();
-  const [open, setOpen] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
-  const [executionDate, setExecutionDate] = useState(plan.nextDebitDate ?? todayISO());
-  const [executionStatus, setExecutionStatus] = useState<DcaExecutionStatus>("bought_before_cutoff");
-  const [cashDebited, setCashDebited] = useState(String(plan.amount));
-  const [actualFeeAmount, setActualFeeAmount] = useState("");
-
-  return <Dialog open={open} onOpenChange={(next) => {
-    setOpen(next);
-    if (next) {
-      setError(null);
-      setExecutionDate(plan.nextDebitDate ?? todayISO());
-      setExecutionStatus("bought_before_cutoff");
-      setCashDebited(String(plan.amount));
-      setActualFeeAmount("");
-    }
-  }}>
-    <DialogTrigger asChild><QuietButton>{triggerLabel}</QuietButton></DialogTrigger>
-    <DialogContent className="pc:max-w-md">
-      <form className="grid gap-4" onSubmit={async (event) => {
-        event.preventDefault();
-        setPending(true);
-        setError(null);
-        try {
-          const result = await saveDcaExecution(plan.id, {
-            status: executionStatus,
-            executionDate,
-            actualCashDebited: Number(cashDebited),
-            actualFeeAmount: actualFeeAmount === "" ? null : Number(actualFeeAmount),
-          });
-          if (!result.ok) { setError(result.error); return; }
-          setOpen(false);
-          router.refresh();
-          notifySaved("扣款已记录为待确认申购");
-        } finally { setPending(false); }
-      }}>
-        <DialogHeader className="text-left"><DialogTitle>记录实际扣款</DialogTitle><p className="text-sm text-muted-foreground">{plan.name ?? plan.symbol}（{plan.symbol}）· {plan.channelKind === "direct" ? "直销" : "代销"} · {purchasePlatform(plan, {}, platformNames).label}</p></DialogHeader>
-        <FormError error={error} />
-        <div className="grid gap-2"><Label htmlFor={`dca-execution-date-${plan.id}`}>实际申购日期</Label><Input id={`dca-execution-date-${plan.id}`} type="date" value={executionDate} onChange={(event) => setExecutionDate(event.target.value)} required /></div>
-        <div className="grid gap-2"><Label>申请受理时间</Label><Select value={executionStatus} onValueChange={(value) => setExecutionStatus(value as DcaExecutionStatus)}><SelectTrigger className="w-full"><SelectValue /></SelectTrigger><SelectContent><SelectItem value="bought_before_cutoff">15:00 前</SelectItem><SelectItem value="bought_after_cutoff">15:00 后</SelectItem></SelectContent></Select></div>
-        <div className="grid grid-cols-2 gap-3"><div className="grid gap-2"><Label htmlFor={`dca-cash-${plan.id}`}>实际扣款金额</Label><Input id={`dca-cash-${plan.id}`} type="number" min="0.01" step="any" value={cashDebited} onChange={(event) => setCashDebited(event.target.value)} required /></div><div className="grid gap-2"><Label htmlFor={`dca-actual-fee-${plan.id}`}>实际手续费</Label><Input id={`dca-actual-fee-${plan.id}`} type="number" min="0" step="any" value={actualFeeAmount} onChange={(event) => setActualFeeAmount(event.target.value)} placeholder="按计划估算" /></div></div>
-        <p className="text-xs text-muted-foreground">保存后生成待确认申购；确认份额后在持仓管理中结转。</p>
-        <DialogFooter><Button type="submit" disabled={pending}>记录扣款</Button></DialogFooter>
-      </form>
-    </DialogContent>
-  </Dialog>;
 }
 
 export function DcaStatusButton({ id, status }: { id: number; status: "active" | "paused" }) {

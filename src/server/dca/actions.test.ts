@@ -5,7 +5,10 @@ vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("./index", () => ({ upsertDcaPlan: vi.fn(() => ({ ok: true, id: 1 })), correctDcaExecution: vi.fn(), removeDcaPlan: vi.fn(), recordPlanExecution: vi.fn(), setDcaPlanStatus: vi.fn() }));
 vi.mock("./create-d1", () => ({ createDcaPlanD1: vi.fn(() => ({ ok: true, id: 1 })) }));
 vi.mock("./revisions", () => ({ saveDcaRevision: vi.fn(), cancelDcaRevision: vi.fn() }));
-vi.mock("../funds/database", () => ({ fundDatabase: vi.fn(async () => ({})) }));
+const calendar = vi.hoisted(() => vi.fn(async () => [{ results: [{ days: "[]" }] }]));
+vi.mock("../funds/database", () => ({ fundDatabase: vi.fn(async () => ({
+  prepare: () => ({ bind: () => ({}) }), batch: calendar,
+})) }));
 vi.mock("./write-d1", () => ({ correctDcaExecutionD1: vi.fn(), recordPlanExecutionD1: vi.fn(), removeDcaPlanD1: vi.fn(), setDcaPlanStatusD1: vi.fn() }));
 vi.mock("@opennextjs/cloudflare", () => ({ getCloudflareContext: () => ({ env: { DB: {} } }) }));
 
@@ -33,6 +36,12 @@ describe("新建定投保存前核对", () => {
     vi.stubEnv("CLOUDFLARE_RUNTIME", runtime);
     expect(await saveDcaPlan({ ...input, confirmedBackfill: { count: 5, total: 50, through: "2026-11-03" } })).toEqual({ ok: true });
     expect(runtime === "0" ? upsertDcaPlan : createDcaPlanD1).toHaveBeenCalledOnce();
+  });
+  it("补录预览与基金最新暂停日不一致时拒绝旧笔数", async () => {
+    calendar.mockResolvedValueOnce([{ results: [{ days: '["2026-11-02"]' }] }]);
+    expect(await saveDcaPlan({ ...input, confirmedBackfill: { count: 5, total: 50, through: "2026-11-03" } }))
+      .toMatchObject({ ok: false, error: expect.stringContaining("重新核对") });
+    expect(upsertDcaPlan).not.toHaveBeenCalled();
   });
   it("从现在开始拒绝历史起始日，未选择录入方式也不能保存", async () => {
     expect(await saveDcaPlan({ ...input, creationMode: "now" })).toMatchObject({ ok: false });

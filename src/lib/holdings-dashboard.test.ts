@@ -96,7 +96,7 @@ describe("持仓管理汇总", () => {
     expect(channels[1]).toMatchObject({ account: "jd", settledPositions: [], pendingPositions: expect.anything(), shares: null, cost: 0, pendingCash: 40 });
   });
 
-  it("持仓单价按已确认成本与总份额加权，待确认和失败记录不参与", () => {
+  it("持仓单价按已确认成本与总份额加权，在途和失败记录不参与", () => {
     const [channel] = groupHoldingChannels([
       row({ id: 1, symbol: "016452", status: "settled", cost: 100, shares: 10 }),
       row({ id: 2, symbol: "016452", status: "settled", cost: 100, shares: 5 }),
@@ -115,7 +115,7 @@ describe("持仓管理汇总", () => {
     ]) expect(groupHoldingChannels([position])[0].unitCost).toBeNull();
   });
 
-  it("只有待确认资金时不将其计入持仓市值或收益", () => {
+  it("只有在途资金时不将其计入持仓市值或收益", () => {
     const rows = [
       row({ id: 1, symbol: "016452", status: "pending", shares: null, cashDebited: 40, marketValue: null, holdingPnl: null, today: null }),
     ];
@@ -176,12 +176,12 @@ describe("持仓排序", () => {
     row({ id: 5, symbol: "004", status: "settled", nav: null, navAsOf: null, marketValue: null, holdingPnl: null, today: null }),
   ], {});
 
-  it("持有收益与收益率分别排序，收益率不受待确认资金影响", () => {
+  it("持有收益与收益率分别排序，收益率不受在途资金影响", () => {
     expect(sortHoldingGroups(groups, "gain").map((group) => group.symbol)).toEqual(["001", "002", "003", "004"]);
     expect(sortHoldingGroups(groups, "gainRate").map((group) => group.symbol)).toEqual(["002", "001", "003", "004"]);
   });
 
-  it("市值排序不含待确认资金，单日收益与净值日期独立排序", () => {
+  it("市值排序不含在途资金，单日收益与净值日期独立排序", () => {
     expect(sortHoldingGroups(groups, "value").map((group) => group.symbol)).toEqual(["001", "002", "003", "004"]);
     expect(sortHoldingGroups(groups, "dayGain").map((group) => group.symbol)).toEqual(["002", "003", "001", "004"]);
     expect(sortHoldingGroups(groups, "navDate").map((group) => group.symbol)).toEqual(["002", "001", "003", "004"]);
@@ -202,7 +202,7 @@ describe("持仓排序", () => {
 
 describe("持仓分类对比", () => {
   const names = { "016452": "南方纳斯达克100", "008986": "广发上海金", "007721": "天弘标普500" };
-  it("同一基金跨平台去重，仓位与收益按金额合并，待确认只列笔数", () => {
+  it("同一基金跨平台去重，仓位与收益按金额合并，在途只列笔数", () => {
     const rows = [
       row({ id: 1, symbol: "016452", status: "settled", marketValue: 180 }),
       row({ id: 2, symbol: "016452", status: "settled", account: "jd", marketValue: 120, cost: 150 }),

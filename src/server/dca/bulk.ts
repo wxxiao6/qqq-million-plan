@@ -1,3 +1,4 @@
+import { closuresSql } from "./revision-storage";
 import {
   DCA_BULK_CHUNK, dcaBulkDestination, normalizeDcaBulkDraft, readDcaBulkSource,
   type DcaBulkOutcome, type DcaBulkRow, type DcaBulkSelection, type DcaBulkSource,
@@ -9,8 +10,8 @@ import { listNamedPlatforms } from "../platforms/named";
 import { createDcaPlanD1 } from "./create-d1";
 
 type CreationInput = Extract<ReturnType<typeof normalizeDcaBulkDraft>, { input: unknown }>["input"];
-type ReviewedRow = { row: DcaBulkRow; input?: CreationInput };
-type Fund = { symbol: string; share_class: string; name: string; nav_days: number };
+type ReviewedRow = { row: DcaBulkRow; closedDays?: string[]; input?: CreationInput };
+type Fund = { symbol: string; share_class: string; name: string; direct: string; agency: string };
 type Identity = { symbol: string; account: string | null };
 
 function planKey(symbol: string, account: string | null) { return JSON.stringify([symbol, account]); }
@@ -19,9 +20,8 @@ async function reviewDcaBulk(db: ReconcileD1, source: DcaBulkSource, today: stri
   const drafts = readDcaBulkSource(source);
   const [query, platforms] = await Promise.all([db.batch([
     db.prepare(`SELECT f.code AS symbol,f.share_class,f.name,
-      (SELECT COUNT(*) FROM (SELECT 1 FROM nav_snapshots n
-        WHERE n.symbol=f.code AND n.as_of<=? AND n.nav>0 LIMIT 3)) AS nav_days
-      FROM nasdaq_funds f WHERE f.currency='CNY' AND f.market_type='otc'`).bind(today),
+      ${closuresSql("f.code","f.share_class","'direct'")} AS direct, ${closuresSql("f.code","f.share_class","'agency'")} AS agency
+      FROM nasdaq_funds f WHERE f.currency='CNY' AND f.market_type='otc'`).bind(),
     db.prepare("SELECT symbol,COALESCE(platform_key,account) AS account FROM dca_plans WHERE exposure='nasdaq' AND ended_at IS NULL").bind(),
   ]), userId ? listNamedPlatforms(db, userId) : []]);
   const [catalog, plans] = query;
@@ -33,7 +33,8 @@ async function reviewDcaBulk(db: ReconcileD1, source: DcaBulkSource, today: stri
     const destination = dcaBulkDestination(rawAccount || source.defaultAccount, platforms);
     const fund = funds.get(symbol);
     const identity = { line: draft.line, symbol, account: destination?.platformKey ?? destination?.account ?? (rawAccount || source.defaultAccount), label: fund?.name, platformName: destination?.platformName };
-    const normalized = normalizeDcaBulkDraft(draft, source.defaultAccount, fund?.share_class ?? "A", today, platforms);
+    const closedDays = JSON.parse((destination?.account === "gf_direct" ? fund?.direct : fund?.agency) ?? "[]");
+    const normalized = normalizeDcaBulkDraft(draft, source.defaultAccount, fund?.share_class ?? "A", today, platforms, closedDays);
     if (!normalized.input) return { row: { ...identity, state: "invalid", reason: normalized.error } };
     if (!fund) return { row: { ...identity, state: "invalid", reason: "请选择支持定投的人民币场外基金代码" } };
     const { input, preview } = normalized;
@@ -43,11 +44,8 @@ async function reviewDcaBulk(db: ReconcileD1, source: DcaBulkSource, today: stri
     const key = planKey(input.symbol, input.platformKey ?? input.account);
     if (existing.has(key)) return { row: { ...details, state: "skipped", reason: "该平台已有进行中或暂停的同基金计划" } };
     if (seen.has(key)) return { row: { ...details, state: "skipped", reason: "与本次表格中的计划重复" } };
-    if (preview.historicalCount > 0 && fund.nav_days !== 3) {
-      return { row: { ...details, state: "invalid", reason: "最近三个净值日数据不齐，请检查额度雷达后重新预览" } };
-    }
     seen.add(key);
-    return { input, row: {
+    return { input, closedDays, row: {
       ...details, state: "ready", receipt: { count: preview.count, total: preview.total, through: today },
       historicalCount: preview.historicalCount, requiresConfirmation: input.creationMode === "history",
     } };
@@ -70,7 +68,7 @@ export async function commitDcaBulk(db: ReconcileD1, source: DcaBulkSource, sele
     if (!entry.input) return { line, state: entry.row.state === "skipped" ? "skipped" : "failed", reason: entry.row.reason };
     const { input, row } = entry;
     const receipt = row.receipt!;
-    const creationError = validateDcaCreation({ ...input, confirmedBackfill }, today);
+    const creationError = validateDcaCreation({ ...input, confirmedBackfill }, today, entry.closedDays);
     if (creationError) return { line, state: "failed", reason: creationError };
     if (row.requiresConfirmation && (!confirmedBackfill || confirmedBackfill.count !== receipt.count ||
         confirmedBackfill.total !== receipt.total || confirmedBackfill.through !== receipt.through)) {

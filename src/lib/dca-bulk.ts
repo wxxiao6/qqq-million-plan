@@ -12,7 +12,7 @@ export const DCA_BULK_CHUNK = 8;
 const COLUMNS = {
   account: "购买平台", symbol: "基金代码", amount: "每期金额", frequency: "频率",
   period: "周期日", startDate: "起始日期", mode: "补录方式", cutoff: "受理时段",
-  feeKind: "手续费类型", feeValue: "手续费", note: "备注",
+  feeKind: "手续费类型", feeValue: "手续费", note: "备注", appliedAt: "首期申请时间", tDate: "平台申购归属日",
 } as const;
 type Field = keyof typeof COLUMNS;
 const FIELDS = Object.keys(COLUMNS) as Field[];
@@ -65,7 +65,7 @@ export function dcaBulkDestination(value: string, platforms: readonly NamedPlatf
   return platform ? { account: "other" as const, platformKey: platform.key, platformName: platform.name } : null;
 }
 
-export function normalizeDcaBulkDraft(draft: DcaBulkDraft, defaultAccount: string, shareClass: string, today: string, platforms?: readonly NamedPlatform[]) {
+export function normalizeDcaBulkDraft(draft: DcaBulkDraft, defaultAccount: string, shareClass: string, today: string, platforms?: readonly NamedPlatform[], closedDays?: string[]) {
   if (draft.error) return { error: draft.error };
   const cells = draft.cells;
   if (FIELDS.some((field) => cells[field].length > 160)) return { error: "字段超过 160 字" };
@@ -87,8 +87,8 @@ export function normalizeDcaBulkDraft(draft: DcaBulkDraft, defaultAccount: strin
   if (mode === "now" && cells.startDate < today) return { error: "过去的起始日期需选择「补录已有」" };
   if (mode === "history" && cells.startDate > today) return { error: "补录起始日期不能晚于今天" };
   const cutoff = !cells.cutoff || ["15:00 前", "15:00前", "before_15"].includes(cells.cutoff) ? "before_15"
-    : ["15:00 后", "15:00后", "after_15"].includes(cells.cutoff) ? "after_15" : null;
-  if (!cutoff) return { error: "受理时段须为 15:00 前或后" };
+    : ["15:00 起", "15:00 后", "15:00后", "after_15"].includes(cells.cutoff) ? "after_15" : null;
+  if (!cutoff) return { error: "受理时段须为 15:00 前或 15:00 起" };
   const feeKind = !cells.feeKind ? null
     : ["费率", "rate"].includes(cells.feeKind) ? "rate" : ["固定金额", "fixed"].includes(cells.feeKind) ? "fixed" : undefined;
   if (feeKind === undefined || Boolean(feeKind) !== Boolean(cells.feeValue) || (cells.feeValue && !/^\d+(\.\d+)?$/.test(cells.feeValue))) {
@@ -98,10 +98,11 @@ export function normalizeDcaBulkDraft(draft: DcaBulkDraft, defaultAccount: strin
     account, ...(platformKey && { platformKey }), symbol: cells.symbol, shareClass, channelKind: account === "gf_direct" ? "direct" : "agency",
     amount: Number(cells.amount), frequency, startDate: cells.startDate, weekday: weekly ? period : null,
     monthDay: frequency === "monthly" ? period : null, cutoffPeriod: cutoff,
+    appliedAt: cells.appliedAt.replace(" ", "T") || null, tDate: cells.tDate || null,
     feeKind, feeValue: feeKind ? Number(cells.feeValue) : null, note: cells.note || null, creationMode: mode,
   };
   const error = validateDcaInput(input);
   if (error) return { error };
-  const preview = previewDcaCreation(input, today);
+  const preview = previewDcaCreation(input, today, closedDays);
   return preview.ok ? { input, preview } : { error: preview.error };
 }

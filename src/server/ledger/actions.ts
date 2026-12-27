@@ -1,7 +1,7 @@
 "use server";
 
 import { fundDatabase } from "../funds/database";
-import { attachFundNavStatement, readPersonalFund } from "../funds/personal";
+import { attachFundNav, readPersonalFund } from "../funds/personal";
 import { requireUser } from "@/server/auth/context";
 import { revalidatePages } from "@/server/revalidate-pages";
 import { resolveHoldingNumbers } from "@/lib/holding-input";
@@ -83,7 +83,7 @@ function duplicateNasdaqHoldingMessage(db: ReturnType<typeof getDb>, account: st
   const rows = db.prepare("SELECT status FROM positions WHERE exposure IN ('nasdaq','fund') AND COALESCE(platform_key,account) = ? AND symbol = ? AND dca_plan_id IS NULL AND status IN ('pending', 'settled')").all(account, symbol) as { status: string }[];
   if (!rows.length) return null;
   if (rows.some((row) => row.status === "settled")) return "该购买平台已有此基金的持仓，请在持仓管理中编辑已有持仓";
-  return "该购买平台已有此基金的待确认申购，请在持仓管理中处理原有记录";
+  return "该购买平台已有此基金的在途申购，请在持仓管理中处理原有记录";
 }
 
 export async function savePosition(input: {
@@ -108,7 +108,7 @@ export async function savePosition(input: {
     const fund = await readPersonalFund(database, input.symbol.trim());
     if (!fund || fund.currency !== "CNY" || fund.venue !== "otc") return { ok: false, error: "请先查询并选择人民币场外基金" };
     input = { ...input, exposure: fund.isNasdaq ? "nasdaq" : "fund" };
-    await database.batch([attachFundNavStatement(database, fund.code)]);
+    await attachFundNav(database, fund.code);
   }
 
   if (process.env.CLOUDFLARE_RUNTIME === "1" || input.platformKey != null) {
@@ -122,7 +122,7 @@ export async function savePosition(input: {
   const symbol = input.symbol.trim();
   if (!symbol) return { ok: false, error: "基金代码不能为空" };
   if (!STATUSES.includes(input.status)) return { ok: false, error: "状态不合法" };
-  if (input.status === "pending") return { ok: false, error: "请使用“补录待确认申购”录入扣款" };
+  if (input.status === "pending") return { ok: false, error: "请使用“记录实际申购”录入扣款" };
   const amounts = resolveHoldingNumbers(input);
   if (!amounts.ok) return amounts;
 
@@ -135,7 +135,7 @@ export async function savePosition(input: {
         "SELECT status, dca_plan_id, account, platform_key, symbol, exposure FROM positions WHERE id = ?",
       ).get(input.id) as { status: PositionStatus; dca_plan_id: number | null; account: string; platform_key: string | null; symbol: string; exposure: Exposure } | undefined : undefined;
       if (input.id && !existing) throw new Error("找不到持仓");
-      if (existing && (existing.status !== "settled" || existing.dca_plan_id != null)) throw new Error("请使用待确认处理操作；定投持仓不可在此改写");
+      if (existing && (existing.status !== "settled" || existing.dca_plan_id != null)) throw new Error("请使用在途处理操作；定投持仓不可在此改写");
       if (existing?.platform_key) throw new Error("请选择原购买平台后保存");
       const keyChanged = !existing || existing.account !== input.account || existing.symbol !== symbol || existing.exposure !== exposure;
       const duplicateMessage = (exposure === "nasdaq" || exposure === "fund") && keyChanged ? duplicateNasdaqHoldingMessage(db, input.account, symbol) : null;
@@ -166,7 +166,7 @@ export async function deletePosition(id: number): Promise<ActionResult> {
   }
   const existing = getDb().prepare("SELECT status, dca_plan_id FROM positions WHERE id = ?").get(id) as { status: PositionStatus; dca_plan_id: number | null } | undefined;
   if (!existing) return { ok: false, error: "找不到持仓" };
-  if (existing.status === "pending" || existing.dca_plan_id != null) return { ok: false, error: "待确认申购请标记失败或撤单；定投持仓不可直接删除" };
+  if (existing.status === "pending" || existing.dca_plan_id != null) return { ok: false, error: "在途申购请标记失败或撤单；定投持仓不可直接删除" };
   getDb().prepare("DELETE FROM positions WHERE id = ?").run(id);
   touch();
   return { ok: true };
@@ -184,17 +184,10 @@ export async function saveNav(input: {
   if (!Number.isFinite(input.nav) || input.nav <= 0) {
     return { ok: false, error: "净值必须大于 0" };
   }
-  if (process.env.CLOUDFLARE_RUNTIME === "1") return cloudWriteWithSnapshot(
-    `INSERT INTO nav_snapshots (symbol, as_of, nav, source) VALUES (?, ?, ?, 'manual')
-     ON CONFLICT(symbol, as_of) DO UPDATE SET nav = excluded.nav, source = 'manual'`, [symbol, input.asOf, input.nav]);
-  getDb()
-    .prepare(
-      `INSERT INTO nav_snapshots (symbol, as_of, nav, source) VALUES (?, ?, ?, 'manual')
-       ON CONFLICT(symbol, as_of) DO UPDATE SET nav = excluded.nav, source = 'manual'`,
-    )
-    .run(symbol, input.asOf, input.nav);
-  touch();
-  return { ok: true };
+  if (/[\r\n,]/.test(symbol)) return { ok: false, error: "基金代码不合法" };
+  const result = await importNavCsvD1(await fundDatabase(), [symbol, input.asOf, input.nav].join(","));
+  if (result.ok) invalidateViews();
+  return result;
 }
 
 export async function savePortfolioSnapshot(input: {
@@ -219,14 +212,6 @@ export async function savePortfolioSnapshot(input: {
   return { ok: true };
 }
 
-function parseCsv(text: string): string[][] {
-  return text
-    .trim()
-    .split(/\r?\n/)
-    .map((line) => line.split(",").map((cell) => cell.trim()))
-    .filter((row) => row.some((cell) => cell.length > 0));
-}
-
 export async function importPositionsCsv(csv: string, defaultPlatform = ""): Promise<ActionResult> {
   const user = await requireUser();
   const result = await importPositionsCsvD1(await fundDatabase(), csv, user.id, defaultPlatform);
@@ -236,34 +221,7 @@ export async function importPositionsCsv(csv: string, defaultPlatform = ""): Pro
 
 export async function importNavCsv(csv: string): Promise<ActionResult> {
   await requireUser();
-  if (process.env.CLOUDFLARE_RUNTIME === "1") {
-    const result = await importNavCsvD1(await cloudDatabase(), csv);
-    if (result.ok) invalidateViews();
-    return result;
-  }
-  const rows = parseCsv(csv);
-  if (rows.length === 0) return { ok: false, error: "CSV 为空" };
-  const start = /symbol|代码/i.test(rows[0][0] ?? "") ? 1 : 0;
-  const db = getDb();
-  const insert = db.prepare(
-    `INSERT INTO nav_snapshots (symbol, as_of, nav, source) VALUES (?, ?, ?, 'manual')
-     ON CONFLICT(symbol, as_of) DO UPDATE SET nav = excluded.nav, source = 'manual'`,
-  );
-  try {
-    const run = db.transaction(() => {
-      for (const row of rows.slice(start)) {
-        const [symbol, asOf, navRaw] = row;
-        if (!symbol) throw new Error("基金代码不能为空");
-        if (!isISODate(asOf)) throw new Error(`日期不合法：${asOf}`);
-        const nav = Number(navRaw);
-        if (!Number.isFinite(nav) || nav <= 0) throw new Error("净值不合法");
-        insert.run(symbol, asOf, nav);
-      }
-    });
-    run();
-  } catch (error) {
-    return { ok: false, error: error instanceof Error ? error.message : "导入失败" };
-  }
-  touch();
-  return { ok: true };
+  const result = await importNavCsvD1(await fundDatabase(), csv);
+  if (result.ok) invalidateViews();
+  return result;
 }

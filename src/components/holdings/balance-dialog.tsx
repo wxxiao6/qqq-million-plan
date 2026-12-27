@@ -151,7 +151,7 @@ function BalancePreview({ preview, visible, platform }: { preview: HoldingBalanc
       <li>截止日内已计入持仓 {covered.count} 笔（含估算 {covered.estimatedCount} 笔），由基准覆盖，原记录保留。{covered.count ? ` ${balanceText(covered, visible)}。` : ""}{covered.count === 0 ? "当前没有可覆盖的流水，基准可补录缺失的期初持仓。" : ""}</li>
       <li>截止日后 {later.count} 笔，继续计入当前持仓。{later.count ? ` ${balanceText(later, visible)}。` : ""}</li>
       {undated.count ? <li className="text-limit">有 {undated.count} 笔缺少可判定的日期，保留为独立持仓。录入平台总量时请扣除这部分，避免重复。{balanceText(undated, visible)}。</li> : null}
-      <li>待确认 {pending.count} 笔{pending.count ? `（${visible ? formatMoney(pending.cash) : "¥••••"}）` : ""}，单独列示。实际回单的确认日超过截止日后计入新增。</li>
+      <li>在途 {pending.count} 笔{pending.count ? `（${visible ? formatMoney(pending.cash) : "¥••••"}）` : ""}，单独列示。实际回单的确认日超过截止日后计入新增。</li>
     </ul>
   </section>;
 }

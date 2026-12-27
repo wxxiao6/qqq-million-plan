@@ -34,7 +34,8 @@ describe("D1 pending subscriptions", () => {
       expect(actual).toEqual(createPendingSubscription(input));
       if (!actual.ok) throw new Error(actual.error);
       expect(await createPendingSubscriptionD1(binding(cloud), input)).toMatchObject({ ok: false });
-      const invalid = { id: actual.id, outcome: "settled" as const, shares: 5, tDate: "2026-10-28", confirmedOn: "2026-10-29" };
+      const invalid = { id: actual.id, outcome: "settled" as const, shares: 5, tDate: "2026-10-27", confirmedOn: "2026-10-29" };
+      expect(await resolvePendingSubscriptionD1(binding(cloud), invalid)).toMatchObject({ ok: false });
       expect(await resolvePendingSubscriptionD1(binding(cloud), invalid)).toEqual(resolvePendingSubscription(invalid));
       const confirmed = { ...invalid, tDate: "2026-10-29" };
       expect(await resolvePendingSubscriptionD1(binding(cloud), confirmed)).toEqual(resolvePendingSubscription(confirmed));

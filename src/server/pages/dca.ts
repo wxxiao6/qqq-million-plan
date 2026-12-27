@@ -1,3 +1,4 @@
+import { listQuotaReviews } from "@/server/dca/quota-review";
 import { planQuotaWarnings } from "@/lib/plan-quota-warnings";
 import { redirect } from "next/navigation";
 import { getCurrentUser } from "@/server/auth/context";
@@ -38,10 +39,13 @@ export async function loadDcaPage(site: Site, searchParams: Promise<Record<strin
     const planIds = new Set(board.plans.map((plan) => plan.id));
     return { board, records: listDcaExecutionHistory().filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
   })();
-  const [{ board, records, managers }, named] = await Promise.all([data, loadNamedPlatforms(owner.id)]);
+  const database = await fundDatabase();
+  const [{ board, records, managers }, named, quotaReviews] = await Promise.all([
+    data, loadNamedPlatforms(owner.id), listQuotaReviews(database, owner.id, today),
+  ]);
   const installments = nextQuotaInstallments(board.plans, records, today, managers, namedPlatformNames(named));
   const funds = params.add === "1" || installments.length ? await listNasdaqFundsForRuntime() : [];
-  const rules = installments.length ? await readQuotaImpactRules(await fundDatabase(), funds, today) : {};
+  const rules = installments.length ? await readQuotaImpactRules(database, funds, today) : {};
   const prefill = resolveDcaAddPrefill(params, board.candidates, (candidate, channel) => {
     const fund = funds.find((row) => row.code === candidate.symbol && row.shareClass === candidate.shareClass);
     if (!fund || fund.venue !== "otc" || fund.currency !== "CNY" || !isDcaShareSelectable(candidate, channel)) return false;
@@ -56,5 +60,5 @@ export async function loadDcaPage(site: Site, searchParams: Promise<Record<strin
   const reviews = reviewPlans(assessQuotaImpacts(context).assessments, warnings, context);
   if (filters.channel !== "direct" && !isNamedPlatformKey(filters.detail) && filters.detail !== "all" && !salesDetails(board.plans, managers, filters.channel).includes(filters.detail)) filters.detail = "all";
 
-  return { params, board, managers, records, today, requestedRecordId, filters, prefill, warnings, context, reviews };
+  return { params, board, managers, records, today, quotaReviews, requestedRecordId, filters, prefill, warnings, context, reviews };
 }

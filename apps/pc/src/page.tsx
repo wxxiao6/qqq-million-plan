@@ -39,7 +39,7 @@ export default async function HomePage() {
         <OverviewTrend history={history} />
         <div className="workspace-panel goal-panel"><OverviewGoal goal={goal} marketValue={portfolio.marketValue} unvaluedCount={portfolio.unvaluedCount} /></div>
       </div>
-      <aside aria-label="定投与待确认申购" className="review-aside min-w-0">
+      <aside aria-label="定投与在途申购" className="review-aside min-w-0">
         <section aria-labelledby="tasks-title" className="workspace-panel space-y-4">
           <div className="flex items-center justify-between"><h2 id="tasks-title" className="text-lg font-semibold">今日待办</h2><Link href="/quota" className="inline-flex items-center gap-1 text-xs font-medium text-primary">查看额度<Radar size={15} aria-hidden /></Link></div>
           <PlanAttention overview={overview} />

@@ -5,6 +5,9 @@ import { JOB_CRONS, navPublicationSlot } from "./job-schedule";
 describe("NAV refresh schedule", () => {
   it("configures exactly six evening refreshes at hourly intervals", () => {
     const config = JSON.parse(readFileSync("wrangler.jsonc", "utf8"));
+    expect(JOB_CRONS.dca).toBe("0 16 * * *");
+    expect(config.main).toBe("./worker.mjs");
+    expect(readFileSync(config.main, "utf8")).toContain("case JOB_CRONS.dca: return runScheduledDca(env.DB, at)");
     expect(config.triggers.crons).toEqual([JOB_CRONS.dca, JOB_CRONS.nav, JOB_CRONS.quotaCheck, JOB_CRONS.info]);
     const times: string[] = [];
     for (let minuteOfDay = 0; minuteOfDay < 1440; minuteOfDay++) {

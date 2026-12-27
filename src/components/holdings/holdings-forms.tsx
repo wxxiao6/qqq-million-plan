@@ -217,7 +217,7 @@ export function PositionForm({
               onChange={(value) => { setAccount(value); setError(null); }} allowNamed={!initial} disabled={pending} /> : <p className="rounded-lg bg-muted/50 px-3 py-2.5 text-sm text-muted-foreground">{selectedSymbol ? platformName : "选择基金后，自动匹配所属基金公司。"}</p>}
             {isCalibrated ? <p role="status" className="rounded-xl border border-copper/25 bg-copper/5 px-3 py-3 text-sm">该平台已有持仓基准。请通过「校准当前总持仓」更新总量，单笔买入请记入投资流水。</p> : null}
             {duplicate && !isCalibrated ? <div role="status" className="rounded-xl border border-copper/25 bg-copper/5 px-3 py-3 text-sm leading-relaxed">
-              <p className="font-medium">{platformName}已有这只基金的{duplicate.status === "pending" ? "待确认申购" : "持仓"}</p>
+              <p className="font-medium">{platformName}已有这只基金的{duplicate.status === "pending" ? "在途申购" : "持仓"}</p>
               <p className="mt-1 text-xs text-muted-foreground">{duplicate.status === "pending" ? "请处理原有申购记录，无需再次新增。" : "请编辑原有持仓，更新总成本和份额。"}</p>
               <button type="button" className="mt-2 inline-flex items-center gap-1 text-xs font-medium text-copper underline underline-offset-4" onClick={() => { revealHolding.current = selectedSymbol; setOpen(false); }}>查看已有记录<ArrowRight className="size-3" /></button>
             </div> : null}
@@ -330,7 +330,7 @@ export function HoldingsDataDialog({ kind, defaultSymbol }: { kind: "positions" 
       <DialogHeader>
         <DialogTitle>{title}</DialogTitle>
         <DialogDescription>{isNav ? "手动录入和 CSV 导入均使用基金公司公布的原始净值日。"
-          : "粘贴持仓 CSV。已有持仓与待确认记录会按购买平台和基金检查重复。"}</DialogDescription>
+          : "粘贴持仓 CSV。已有持仓与在途记录会按购买平台和基金检查重复。"}</DialogDescription>
       </DialogHeader>
       {isNav ? <>
         <div className="flex gap-2" role="group" aria-label="净值更新方式">

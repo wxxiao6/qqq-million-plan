@@ -19,11 +19,3 @@ export const sumMoney = (values: readonly number[]) => roundMoney(values.reduce(
 export function estimateFundShares(amount: number, nav: number, mode: "half-up" | "truncate" = "half-up"): number {
   return decimal(amount).div(nav).toDecimalPlaces(2, mode === "truncate" ? Decimal.ROUND_DOWN : Decimal.ROUND_HALF_UP).toNumber();
 }
-
-/** Match the integer D1 estimator's representable domain; leave other orders for confirmation. */
-export function canAutoEstimateFundShares(amount: number, nav: number): boolean {
-  return amount >= 0 && isMoneyAmount(amount) && Number.isFinite(nav) && nav > 0 && decimal(nav).decimalPlaces() <= 8
-    && decimal(nav).times(100000000).lte(900719925474099)
-    && decimal(amount).times(100).lte(Number.MAX_SAFE_INTEGER)
-    && decimal(amount).div(nav).times(100).lte(Number.MAX_SAFE_INTEGER);
-}

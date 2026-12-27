@@ -73,7 +73,7 @@ describe("investment record reads", () => {
       [failed, "failed", 0], [inferredShares, "settled", 1], [confirmed, "settled", 0], [autoPending, "pending", 0],
       [estimated, "settled", 1], [pending, "pending", 0],
     ]);
-    expect(local.totals).toEqual({ count: 6, estimatedCents: 12000, pendingCents: 50025, confirmedCents: 9999 });
+    expect(local.totals).toEqual({ count: 6, settledCents: 23999, pendingCents: 52025, verifiedDebitCents: 64024 });
     const narrowed = await readInvestmentRecords("owner", { ...filters, account: "jd", status: "pending" });
     expect(narrowed.rows.map((row) => row.id)).toEqual([pending]);
   });
@@ -92,16 +92,16 @@ describe("investment record reads", () => {
     const { rows, totals } = await readInvestmentRecords("owner", filters, db);
     expect(rows.map(row => row.id)).toEqual([today, previous]);
     expect(rows.every(row => row.status === "pending" && row.automatic === 1 && !row.sharesEstimated)).toBe(true);
-    expect(totals).toEqual({ count: 2, estimatedCents: 89000, pendingCents: 0, confirmedCents: 0 });
+    expect(totals).toEqual({ count: 2, settledCents: 0, pendingCents: 89000, verifiedDebitCents: 0 });
     expect(await readInvestmentRecordsForExport("owner", filters, db)).toEqual(rows);
     const settled = await readInvestmentRecords("owner", { ...filters, status: "settled" }, db);
     expect(settled.rows.map(row => row.id)).toEqual([credited]);
-    expect(settled.totals).toEqual({ count: 1, estimatedCents: 10000, pendingCents: 0, confirmedCents: 0 });
+    expect(settled.totals).toEqual({ count: 1, settledCents: 10000, pendingCents: 0, verifiedDebitCents: 0 });
 
     const manual = addRecord({ account: "jd", cash: 12.34 });
     const mixed = await readInvestmentRecords("owner", { ...filters, account: "jd" }, db);
     expect(mixed.rows.map(row => row.id)).toEqual([manual, today]);
-    expect(mixed.totals).toMatchObject({ count: 2, pendingCents: 1234, estimatedCents: 49500 });
+    expect(mixed.totals).toMatchObject({ count: 2, pendingCents: 50734, settledCents: 0, verifiedDebitCents: 1234 });
   });
 
   it.each(["sqlite", "d1"])("partitions records by ledger status and keeps estimates separate in CSV on %s", async runtime => {
@@ -116,7 +116,7 @@ describe("investment record reads", () => {
     addRecord({ status: "cancelled", auto: 1 });
     const all = await readInvestmentRecordsForExport("owner", parseRecordFilters({}), db);
     const ids: number[] = [];
-    expect(RECORD_STATES.map(status => RECORD_STATE_LABELS[status])).toEqual(["待确认", "已确认", "申购失败", "已撤单"]);
+    expect(RECORD_STATES.map(status => RECORD_STATE_LABELS[status])).toEqual(["在途", "已入账", "申购失败", "已撤单"]);
     for (const status of RECORD_STATES) {
       const filters = parseRecordFilters({ status });
       const { rows, totals } = await readInvestmentRecords("owner", filters, db);
@@ -126,9 +126,10 @@ describe("investment record reads", () => {
       ids.push(...rows.map(row => row.id));
       const csv = investmentRecordsCsv(rows).trimEnd().split("\r\n").slice(1);
       expect(csv.map(line => line.split(",")[5])).toEqual(rows.map(() => RECORD_STATE_LABELS[status]));
+      expect(csv.map(line => line.split(",")[13])).toEqual(rows.map(row => row.applicationOn));
       if (status === "settled") {
-        expect(csv.map(line => [line.split(",")[6], line.split(",").at(-1)])).toEqual([
-          ["实际扣款", "确认份额"], ["实际扣款", "估算份额"], ["计划估算", "估算份额"],
+        expect(csv.map(line => [line.split(",")[6], line.split(",")[12]])).toEqual([
+          ["实际扣款", "确认份额"], ["实际扣款", "估算份额"], ["计划记账", "估算份额"],
         ]);
       }
     }
@@ -188,7 +189,7 @@ describe("investment record reads", () => {
     const filters = parseRecordFilters({ account: "direct:南方基金" });
     const local = await readInvestmentRecords("owner", filters);
     expect(await readInvestmentRecords("owner", filters, binding(ledger.db))).toEqual(local);
-    expect(local.totals).toMatchObject({ count: 2, confirmedCents: 3000 });
+    expect(local.totals).toMatchObject({ count: 2, verifiedDebitCents: 3000 });
     expect(local.rows.map((row) => row.id)).toEqual([second, first]);
     expect(local.rows.map((row) => row.account)).toEqual(["gf_direct", "gf_direct"]);
     expect(local.directPlatforms).toEqual([
@@ -221,7 +222,7 @@ describe("investment record reads", () => {
     addRecord();
     const [row] = await readInvestmentRecordsForExport("owner", parseRecordFilters({}));
     const text = investmentRecordsCsv([{ ...row, name: ' =HYPERLINK("示例, 基金")\n名称' }]);
-    expect(text.startsWith("\uFEFF申购日期")).toBe(true);
+    expect(text.startsWith("\uFEFF执行日")).toBe(true);
     expect(text).toContain(`"' =HYPERLINK(""示例, 基金"")\n名称"`);
   });
 

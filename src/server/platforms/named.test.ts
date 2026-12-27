@@ -90,7 +90,7 @@ describe("具名购买平台存储", () => {
     ]);
   });
 
-  it("持仓、待确认与基准按有效平台键隔离，旧其他可继续写入", async () => {
+  it("持仓、在途与基准按有效平台键隔离，旧其他可继续写入", async () => {
     const { db, a, b } = await banks();
     const now = new Date("2026-11-09T04:00:00Z");
     const holding = { account: "other" as const, symbol: "019547", shares: 10, cost: 50, status: "settled" as const };

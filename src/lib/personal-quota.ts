@@ -1,6 +1,7 @@
 import type { DcaFrequency } from "./dca";
 import { dcaInstallments, type DcaSchedule } from "./dca-schedule";
-import { advanceWeekdays, shiftISO } from "./format";
+import { shiftISO } from "./format";
+import { subscriptionDate } from "./subscription-date";
 import { decimal, roundMoney, sumMoney } from "./decimal";
 import { currentQuotaRows, documentedQuotaPool, type QuotaSummaryRow } from "./nasdaq-quota-summary";
 
@@ -23,13 +24,6 @@ export type PersonalQuota = {
   remaining: number | null; excess: number; recorded: number; scheduled: number;
   details: { symbol: string; name: string; account: string | null; platformKey?: string; recorded: number; scheduled: number }[];
 };
-
-/** Same weekday convention as the ledger; an actual T date takes precedence. */
-export function quotaOrderDay(date: string, cutoff: QuotaPlan["cutoff"] | null) {
-  if (cutoff === "after_15") return advanceWeekdays(date, 1);
-  const weekday = new Date(`${date}T00:00:00Z`).getUTCDay();
-  return weekday === 6 ? shiftISO(date, 2) : weekday === 0 ? shiftISO(date, 1) : date;
-}
 
 /** Read-only estimate. Never multiply an investor's quota by their account count. */
 export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[], orders: QuotaOrder[], today: string): Record<string, PersonalQuota> {
@@ -66,7 +60,7 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     let uncertain = members.some(({ fund, channel }) => fund[`${channel}TradeStatus`] == null);
     for (const order of orders) {
       if (order.currency !== node.fund.currency || !["pending", "settled"].includes(order.status)) continue;
-      const day = order.tDate ?? (order.cutoff ? quotaOrderDay(order.executionOn, order.cutoff) : null);
+      const day = order.tDate ?? (order.cutoff ? subscriptionDate(order.executionOn, order.cutoff) : null);
       const channel = orderChannel(order.account, order.platformKey);
       const relevant = channel ? memberKeys.has(`${order.symbol}:${channel}`) : members.some((member) => member.fund.code === order.symbol);
       if (!relevant || (day && day !== today)) continue;
@@ -76,11 +70,12 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     for (const plan of poolPlans) {
       // Friday after-cutoff orders can occupy Monday's quota. Inspect each
       // possible execution date, anchored to the plan's original cadence.
-      const earliest = shiftISO(today, -3);
+      let earliest = shiftISO(today, -1);
+      while (subscriptionDate(earliest, "before_15", plan.schedule?.closedDays) === today) earliest = shiftISO(earliest, -1);
       const from = plan.importedThrough && plan.importedThrough >= earliest ? shiftISO(plan.importedThrough, 1) : earliest;
       const schedule = plan.schedule ?? { base: { ...plan, cutoffPeriod: plan.cutoff, feeKind: null, feeValue: null, note: null }, revisions: [] };
-      for (const { date: executionOn, amount, cutoffPeriod } of dcaInstallments(schedule, from, today)) {
-        if (quotaOrderDay(executionOn, cutoffPeriod ?? plan.cutoff) !== today) continue;
+      for (const { date: executionOn, amount, cutoffPeriod, tDate } of dcaInstallments(schedule, from, today)) {
+        if ((tDate ?? subscriptionDate(executionOn, cutoffPeriod ?? plan.cutoff, schedule.closedDays)) !== today) continue;
         // Any recorded outcome resolves this occurrence. Failed/cancelled
         // orders release capacity; successful orders are counted above.
         if (orders.some((order) => order.planId === plan.id && order.executionOn === executionOn)) continue;

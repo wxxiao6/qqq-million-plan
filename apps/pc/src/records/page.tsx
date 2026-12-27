@@ -19,7 +19,7 @@ const selectClass = "h-10 w-full min-w-0 rounded-lg border border-input bg-card 
 export default async function RecordsPage({ searchParams }: { searchParams: Promise<RecordSearch> }) {
   const { filters, rows, totals, names, managers, plans, batches, named, namedSelected, namedExists, companyOptions, pageCount, month, previous } = await loadRecordsPage("pc", searchParams);
   return <div className="records-desk space-y-4">
-    <PageHeader title="投资记录" lead="查看各平台的申购与扣款，集中处理差异或待确认份额。"
+    <PageHeader title="投资记录" lead="查看各平台的申购与扣款，集中处理差异或在途份额。"
       aside={<div className="flex flex-wrap items-center gap-2">
         {totals.count > 0 ? <Button asChild variant="outline" size="sm">
           <a href={recordsHref(filters, "/records/export")} download title="导出当前筛选范围内所有页，文件包含金额及份额">
@@ -27,7 +27,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
           </a>
         </Button> : <Button type="button" variant="outline" size="sm" disabled><Download aria-hidden="true" />导出筛选结果</Button>}
         <ReconciliationDialog />
-        <PendingSubscriptionForm names={names} plans={plans} managers={managers} triggerLabel="记录实际申购"
+        <PendingSubscriptionForm names={names} plans={plans} managers={managers}
           initialAccount={namedSelected ? namedExists ? namedSelected : undefined : rawAccountForPlatform(filters.account) ?? undefined} initialSymbol={filters.fund} />
       </div>}
     />
@@ -71,7 +71,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
       </Form>
     </div>
     {filters.batch && <p className="text-sm text-muted-foreground">当前仅查看本批已更新的记录。<Link className="ml-2 text-copper underline" href={recordsHref({ ...filters, batch: undefined, page: 1 })}>清除批次筛选</Link></p>}
-    <p className="text-xs leading-relaxed text-muted-foreground">已确认包含按净值估算入账的记录。实际扣款和份额以购买平台记录为准。</p>
+    <p className="text-xs leading-relaxed text-muted-foreground">已入账金额含自动记账。在途金额单列。已核实实扣按平台回单或手动实扣记录统计，与前两项有重叠。</p>
     <RecordsTable rows={rows} />
     {batches.length > 0 && <section className="space-y-2 rounded-xl border border-border bg-card p-4" aria-label="最近核对批次">
       <h2 className="text-sm font-medium">最近核对批次</h2>

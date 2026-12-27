@@ -40,7 +40,7 @@ function AssetChart({ points }: { points: AssetPoint[] }) {
       </div>
       <dl className="grid grid-cols-2 gap-3 text-xs text-muted-foreground">
         <div><dt>持仓市值</dt><dd className="mt-1 break-all text-sm font-medium text-foreground">{selected.marketValue == null ? "暂无法估值" : formatMoney(selected.marketValue)}</dd></div>
-        <div><dt>待确认申购</dt><dd className="mt-1 break-all text-sm font-medium text-foreground">{formatMoney(selected.pendingCash)}</dd></div>
+        <div><dt>在途申购</dt><dd className="mt-1 break-all text-sm font-medium text-foreground">{formatMoney(selected.pendingCash)}</dd></div>
       </dl>
     </div>
     <div className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 pr-1 text-[11px] text-muted-foreground tabular-nums pc:text-xs">
@@ -99,7 +99,7 @@ export function HoldingAssetTrend({ history, range }: { history: HoldingReturnHi
       <div className="space-y-1 text-xs leading-relaxed text-muted-foreground">
         {hasChart && missing > 0 && <p className="text-limit">有 {missing} 天缺少可用净值或份额，曲线留空。</p>}
         {undatedCount > 0 && <p className="text-limit">{undatedCount} 笔记录缺少有效日期或份额，无法回溯历史资产。</p>}
-        <p>持仓按截至当日的最近净值估算，待确认申购按实际扣款计入。新增投入也会改变总资产。</p>
+        <p>持仓按截至当日的最近净值估算，在途申购按记账金额单列。新增投入也会改变总资产。</p>
       </div>
     </>}
   </section>;

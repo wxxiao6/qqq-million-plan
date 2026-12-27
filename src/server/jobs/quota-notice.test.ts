@@ -82,7 +82,6 @@ it("does not warn at the exact cap or for unrelated scopes, and respects non-deb
   upload("019441", "agency", "agency-only");
   expect((await notice()).conflicts).toEqual([]);
   upload("019441", "agency");
-  sqlite.exec("CREATE TABLE IF NOT EXISTS dca_quota_reviews(plan_id INTEGER,execution_on TEXT,outcome TEXT,planned_amount REAL,daily_limit REAL)");
   sqlite.prepare(`INSERT INTO dca_quota_reviews(plan_id,execution_on,outcome,planned_amount,daily_limit) VALUES(?,?,'not_debited',100,5)`).run(id,today);
   expect((await notice()).conflicts).toEqual([]);
 });

@@ -1,4 +1,4 @@
-import { beijingTodayISO } from "@/lib/format";
+import { beijingTodayISO, isISODate } from "@/lib/format";
 import { getDb } from "../db";
 import { writeJob } from "../jobs/status";
 import type { FundNavRecord, FundNavSource } from "./source";
@@ -13,7 +13,8 @@ const CLIENT_PARAMS = {
   version: "6.5.5",
 };
 
-type TiantianNavRow = { FSRQ?: string; DWJZ?: string | number; JZZZL?: string | number };
+type TiantianIdentity = { currency?: string; shareClass?: string; FCODE?: string };
+type TiantianNavRow = TiantianIdentity & { code?: string; FSRQ?: string; DWJZ?: string | number; JZZZL?: string | number };
 type FeeRow = { money?: string; time?: string; source?: string; rate?: string };
 type TiantianRateData = {
   SGZT?: string;
@@ -72,18 +73,27 @@ function navRows(value: unknown): TiantianNavRow[] {
 }
 
 export function parseTiantianNav(code: string, value: unknown, sourceUrl: string): FundNavRecord {
+  const envelope = value as TiantianIdentity | null;
+  const identity = (row: TiantianIdentity) => ({
+    ...((row.currency ?? envelope?.currency) != null && { currency: row.currency ?? envelope?.currency }),
+    ...((row.shareClass ?? envelope?.shareClass) != null && { shareClass: row.shareClass ?? envelope?.shareClass }),
+  });
   const rows = navRows(value)
-    .filter((row) => typeof row.FSRQ === "string" && /^20\d{2}-\d{2}-\d{2}$/.test(row.FSRQ) && (numberValue(row.DWJZ) ?? 0) > 0)
+    .filter(row => row && (envelope?.FCODE == null || envelope.FCODE === code) && (row.FCODE == null || row.FCODE === code) && (row.code == null || row.code === code)
+      && (envelope?.currency == null || row.currency == null || row.currency === envelope.currency)
+      && (envelope?.shareClass == null || row.shareClass == null || row.shareClass === envelope.shareClass)
+      && typeof row.FSRQ === "string" && isISODate(row.FSRQ) && (numberValue(row.DWJZ) ?? 0) > 0)
     .sort((a, b) => (b.FSRQ ?? "").localeCompare(a.FSRQ ?? ""));
   const row = rows[0];
   if (!row?.FSRQ) throw new Error(`${code} 未返回有效天天基金净值`);
   return {
     code,
+    ...identity(row),
     navDate: row.FSRQ,
     nav: numberValue(row.DWJZ)!,
     dailyChangePct: numberValue(row.JZZZL),
     sourceUrl,
-    recentHistory: rows.slice(0, 3).map((item) => ({ navDate: item.FSRQ!, nav: numberValue(item.DWJZ)!, dailyChangePct: numberValue(item.JZZZL) })),
+    recentHistory: rows.map((item) => ({ ...identity(item), navDate: item.FSRQ!, nav: numberValue(item.DWJZ)!, dailyChangePct: numberValue(item.JZZZL) })),
   };
 }
 

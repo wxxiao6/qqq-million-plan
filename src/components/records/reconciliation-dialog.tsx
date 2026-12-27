@@ -236,7 +236,7 @@ function ReconciliationPreview({ preview }: { preview: Preview }) {
     <div className="max-h-80 overflow-auto rounded-lg border border-border">
       <table className="stacked-list reconciliation-list w-full pc:min-w-[760px] text-left text-xs">
         <thead className="sticky top-0 bg-muted">
-          <tr>{["文件 / 行", "购买平台与基金", "申购日 / T 日", "实际扣款 / 费用 / 份额", "结果"].map((label) =>
+          <tr>{["文件 / 行", "购买平台与基金", "实际申购日 / 申购归属日", "实际扣款 / 费用 / 份额", "结果"].map((label) =>
             <th scope="col" key={label} className="px-3 py-2">{label}</th>,
           )}</tr>
         </thead>
@@ -244,7 +244,7 @@ function ReconciliationPreview({ preview }: { preview: Preview }) {
           {preview.rows.map((row, index) => <tr key={index} className="align-top">
             <td data-label="文件 / 行" className="px-3 py-2">第 {row.file} 份 / {row.line}</td>
             <td data-label="购买平台与基金" className="px-3 py-2">{row.input ? `${row.input.platformKey ? platformNames[row.input.platformKey] ?? "未识别购买平台" : ACCOUNT_LABELS[row.input.account]} · ${row.input.symbol}` : "—"}</td>
-            <td data-label="申购日 / T 日" className="px-3 py-2">{row.input ? <>{row.input.executionOn}<br />T 日 {row.input.tDate}</> : "—"}</td>
+            <td data-label="实际申购日 / 申购归属日" className="px-3 py-2">{row.input ? <>{row.input.executionOn}<br />申购归属日 {row.input.tDate}</> : "—"}</td>
             <td data-label="实际扣款 / 费用 / 份额" className="px-3 py-2">{row.input ? <>
               {formatMoney(row.input.cashCents / 100)} / {formatMoney(row.input.feeCents / 100)} / {row.input.shares} 份
               {row.priorCashCents != null && <p className="mt-1 text-muted-foreground">本地原记录 {formatMoney(row.priorCashCents / 100)}</p>}

@@ -1,7 +1,7 @@
 import { buildPersonalQuota, type PersonalQuotaFund, type QuotaOrder, type QuotaPlan } from "@/lib/personal-quota";
 import { beijingTodayISO, shiftISO } from "@/lib/format";
 import { sumMoney } from "@/lib/decimal";
-import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
+import { closuresSql, dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
 import type { ReconcileD1 } from "../ledger/reconcile-d1";
 
 /** User-scoped, bounded reads only. Opening the radar never posts DCA entries. */
@@ -9,7 +9,7 @@ export async function readPersonalQuota(db: ReconcileD1, userId: string, funds: 
   const results = await db.batch([
     db.prepare(`SELECT p.id,p.symbol,f.currency,p.channel_kind AS channel,p.account,p.platform_key AS platformKey,p.amount,p.frequency,p.weekday,
       p.month_day AS monthDay,p.start_date AS startDate,p.imported_through AS importedThrough,p.cutoff_period AS cutoff,
-      p.month_day,p.start_date,p.cutoff_period,p.fee_kind,p.fee_value, ${dcaRevisionsSql("p")} AS revisions_json
+      p.month_day,p.start_date,p.cutoff_period,p.fee_kind,p.fee_value, p.first_t_date,p.first_t_source,p.first_application_on,p.first_execution_on,p.first_cutoff_period, ${dcaRevisionsSql("p")} AS revisions_json, ${closuresSql()} AS closures_json
       FROM dca_plans p JOIN nasdaq_funds f ON f.code=p.symbol
       WHERE p.user_id=? AND p.status='active' AND p.ended_at IS NULL AND f.venue='otc'`).bind(userId),
     db.prepare(`SELECT p.id,p.symbol,f.currency,p.account,p.platform_key AS platformKey,p.dca_plan_id AS planId,

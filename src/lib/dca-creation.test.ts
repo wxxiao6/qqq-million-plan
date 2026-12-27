@@ -11,7 +11,7 @@ describe("新建定投与补录预览", () => {
   it("周、双周和每月按相同节奏推进，未来首期不生成记录", () => {
     expect(previewDcaCreation({ ...daily, frequency: "weekly", weekday: 3 }, today)).toMatchObject({ count: 1, nextDate: "2026-11-04" });
     expect(previewDcaCreation({ ...daily, frequency: "biweekly", startDate: "2026-10-14", weekday: 3 }, today)).toMatchObject({ count: 2, nextDate: "2026-11-11" });
-    expect(previewDcaCreation({ ...daily, frequency: "monthly", startDate: "2026-10-01", monthDay: 28 }, today)).toMatchObject({ count: 1, nextDate: "2026-11-28" });
+    expect(previewDcaCreation({ ...daily, frequency: "monthly", startDate: "2026-10-01", monthDay: 28 }, today)).toMatchObject({ count: 1, nextDate: "2026-12-28" });
     expect(previewDcaCreation({ ...daily, startDate: "2026-11-07" }, today)).toMatchObject({ count: 0, total: 0, firstDate: "2026-11-09", nextDate: "2026-11-09" });
   });
   it("美股全天休市日不进入补录期次", () => {

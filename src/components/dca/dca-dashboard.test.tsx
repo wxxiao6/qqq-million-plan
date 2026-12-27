@@ -37,7 +37,7 @@ const records = [
 ];
 function render(scope: "all" | "today" = "all", today = "2026-12-09", ledger = records, status: "all" | "active" = "all") {
   return load(renderToStaticMarkup(<DcaDashboard plans={plans} records={ledger} candidates={[]} emptyUniverse={false}
-    managers={{}} syncErrors={[]} today={today}
+    managers={{}} today={today}
     filters={{ status, channel: "all", detail: "all", scope, query: "" }} />));
 }
 afterEach(() => { state.showAmounts = true; });
@@ -71,7 +71,7 @@ it("额度需要关注时给对应计划行加状态色块", () => {
     state: "attention", reason: "额度变化", warning: undefined, basis: undefined, referenceOnly: false,
   } as unknown as ReviewRow;
   const $ = load(renderToStaticMarkup(<DcaDashboard reviews={[review]} plans={plans} records={records} candidates={[]} emptyUniverse={false}
-    managers={{}} syncErrors={[]} today="2026-12-09"
+    managers={{}} today="2026-12-09"
     filters={{ status: "active", channel: "all", detail: "all", scope: "all", query: "" }} />));
   expect($('#dca-plans tbody tr[data-quota-state="attention"]')).toHaveLength(1);
 });
@@ -94,30 +94,30 @@ it("待办已清空后打开今日链接会明确提示，并保留返回入口"
   expect($('#dca-plans a[href="/dca#dca-plans"]')).toHaveLength(1);
 });
 
-it("美股休市日不显示自动记账金额，并明确提示暂停定投", () => {
+it("美股休市日保留历史已记账与在途金额，并提示不执行新定投", () => {
   const $ = render("all", "2026-12-25", [record(1, "pending", 100, "2026-12-25", true)]);
   const overview = $('[aria-label="定投总览"]').text();
-  expect(overview).toContain("当日定投金额¥0.00");
+  expect(overview).toContain("当日定投金额¥100.00");
   expect(overview).toContain("美股休市，今日不执行定投");
-  expect(overview).not.toContain("¥100.00");
+  expect(overview).toContain("本月在途金额 ¥100.00");
 });
 
-it("本月已投入包含待确认并单列说明，排除失败、撤单及上月申购", () => {
+it("本月已记账包含在途并单列说明，排除失败、撤单及上月申购", () => {
   const $ = render();
   expect($("#dca-plans thead th").map((_, el) => $(el).text()).get())
-    .toEqual(["基金与购买平台", "每期投入", "本月预计", "本月已投入", "下次安排", "操作"]);
+    .toEqual(["基金与购买平台", "每期投入", "本月预计", "本月已记账", "下次安排", "操作"]);
   const rows = $("#dca-plans tbody tr");
   expect(rows).toHaveLength(3);
-  expect(rows.map((_, row) => $(row).find("td").eq(3).text()).get()).toEqual(["¥250.74含待确认 ¥99.99", "¥250.50", "¥0.00"]);
+  expect(rows.map((_, row) => $(row).find("td").eq(3).text()).get()).toEqual(["¥250.74含在途 ¥99.99", "¥250.50", "¥0.00"]);
   expect($("#dca-plans").text()).not.toContain("执行情况");
   expect($("#dca-plans").text()).not.toContain("已核对");
 });
 
-it("隐藏金额时，本月已投入列也不泄露金额", () => {
+it("隐藏金额时，本月已记账列也不泄露金额", () => {
   state.showAmounts = false;
   const $ = render();
   const cells = $("#dca-plans tbody tr").map((_, row) => $(row).find("td").eq(3).text()).get();
-  expect(cells).toEqual(["••••含待确认 ••••", "••••", "••••"]);
+  expect(cells).toEqual(["••••含在途 ••••", "••••", "••••"]);
   expect($("#dca-plans").text()).not.toMatch(/250\.74|99\.99|250\.50/);
 });
 
@@ -129,11 +129,11 @@ it("按下期实际生效的金额和频率展示，已记账与调整前的原�
   const ledger = [1,2,3,4,7,8,9,10].map(day => record(1, "settled", 100, `2026-12-${String(day).padStart(2, "0")}`, true));
   ledger.push(record(1, "pending", 5, "2026-12-11"), record(1, "pending", 5, "2026-12-14"));
   const $ = load(renderToStaticMarkup(<DcaDashboard plans={[plan]} records={ledger} candidates={[]} emptyUniverse={false}
-    managers={{}} syncErrors={[]} today="2026-12-14"
+    managers={{}} today="2026-12-14"
     filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />));
   const cells = $("#dca-plans tbody tr td");
   expect(cells.eq(1).text()).toBe("¥5.00每日");
-  expect(cells.eq(3).text()).toBe("¥810.00含待确认 ¥10.00");
+  expect(cells.eq(3).text()).toBe("¥810.00含在途 ¥10.00");
   expect(cells.eq(4).text()).toBe("2026-12-15");
 });
 
@@ -141,7 +141,7 @@ it("keeps plan filters, dates and private amounts on mobile cards", () => {
   state.showAmounts = false;
   const $ = load(renderToStaticMarkup(<SiteContext value="mobile">
     <DcaDashboard plans={plans} records={records} candidates={[]} emptyUniverse={false}
-      managers={{}} syncErrors={[]} today="2026-12-09"
+      managers={{}} today="2026-12-09"
       filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />
   </SiteContext>));
   expect($(".dark-metric").text()).toContain("当日定投金额");
@@ -150,8 +150,32 @@ it("keeps plan filters, dates and private amounts on mobile cards", () => {
   expect($('.filter-panel a[href^="/m/dca?scope=week"]')).toHaveLength(1);
   expect($('.plan-list [data-label="下次安排"]').first().text()).toContain("2026-12-10");
   expect($(".plan-item")).toHaveLength(3);
-  expect($(".plan-item details").first().text()).toContain("含待确认");
+  expect($(".plan-item details").first().text()).toContain("含在途");
   expect($(".plan-item details .plan-actions")).toHaveLength(3);
   expect($(".plan-list table")).toHaveLength(0);
   expect($(".plan-list").text()).not.toMatch(/250\.74|99\.99|250\.50/);
+});
+
+it.each(["pc", "mobile"] as const)("%s 自动入账 100 元不会增加已核实实扣", (site) => {
+  const $ = load(renderToStaticMarkup(<SiteContext value={site}>
+    <DcaDashboard plans={plans.slice(0, 1)} records={[record(1, "settled", 100, "2026-12-09", true)]}
+      candidates={[]} emptyUniverse={false} managers={{}} today="2026-12-09"
+      filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />
+  </SiteContext>));
+  const text = $('[aria-label="定投总览"]').text().replace(/\s+/g, "");
+  expect(text).toContain("本月已入账¥100.00");
+  expect(text).toContain("本月已核实实扣¥0.00");
+  expect(text).toContain("系统记账不代表平台实扣");
+});
+
+it.each(["pc", "mobile"] as const)("%s 周六已有在途保留在当月，不计入已核实实扣", site => {
+  const $ = load(renderToStaticMarkup(<SiteContext value={site}>
+    <DcaDashboard plans={plans.slice(0, 1)} records={[record(1, "pending", 100, "2026-11-21", true)]}
+      candidates={[]} emptyUniverse={false} managers={{}} today="2026-11-21"
+      filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />
+  </SiteContext>));
+  const text = $('[aria-label="定投总览"]').text().replace(/\s+/g, "");
+  expect(text).toMatch(/已记账¥100.00/);
+  expect(text).toMatch(/在途(金额)?¥100.00/);
+  expect(text).toContain("本月已核实实扣¥0.00");
 });

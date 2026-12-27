@@ -111,7 +111,7 @@ export function HoldingReturnTrend({ history, range = "全部基金", embedded =
           {summary.skippedIntervals > 0 ? `${summary.skippedIntervals} 个净值日缺少可比较净值，断点及其无法核算的收益未累计。` : ""}
           {summary.undatedCount > 0 ? `${summary.undatedCount} 笔持仓缺少有效日期或份额，未纳入走势。` : ""}
         </p> : null}
-        {summary.pendingCount > 0 ? <p>待确认 {summary.pendingCount} 笔 · {formatMoney(summary.pendingCash)} · 单独列示</p> : null}
+        {summary.pendingCount > 0 ? <p>在途 {summary.pendingCount} 笔 · {formatMoney(summary.pendingCash)} · 单独列示</p> : null}
         <p>{latest ? `截至 ${latest.date}。` : ""}按期初份额与净值变动计算，新增本金和校准差额不计为收益。持仓收益则按最新市值和持仓成本计算。{summary.estimated ? "走势可能包含系统估算的份额。" : ""}</p>
       </div>
     </>}

@@ -1,3 +1,4 @@
+import { QuotaReviews } from "@/components/dca/quota-reviews";
 import { QuotaRefresh } from "@/components/quota/quota-refresh";
 import { PlanQuotaAlert } from "@/components/quota/plan-quota-alert";
 import { DcaDashboard } from "@/components/dca/dca-dashboard";
@@ -9,7 +10,7 @@ import { dcaFilterHref } from "@/lib/dca-navigation";
 import { loadDcaPage } from "@/server/pages/dca";
 
 export default async function DcaPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
-  const { params, board, managers, records, today, requestedRecordId, filters, prefill, warnings, context, reviews } = await loadDcaPage("mobile", searchParams);
+  const { params, board, managers, records, today, requestedRecordId, filters, prefill, warnings, context, reviews, quotaReviews } = await loadDcaPage("mobile", searchParams);
   return <>
     <PageHeader title="我的定投"
       aside={<DcaPlanToolbar add={<DcaPlanForm key={prefill ? `${prefill.key}:${prefill.channel}:${prefill.account}` : "new"}
@@ -19,10 +20,11 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
       这条雷达链接的基金、渠道或今日额度暂无法核实。请重新从额度雷达选择，或打开新增定投查看可用份额。
     </p> : null}
     <QuotaRefresh />
+    <QuotaReviews rows={quotaReviews} />
     <div className="empty:hidden mb-4"><PlanQuotaAlert warnings={warnings} /></div>
     <DcaQuotaProvider context={context}>
       <DcaDashboard reviews={reviews} key={`${requestedRecordId ?? "overview"}:${dcaFilterHref(filters)}`} requestedRecordId={requestedRecordId} plans={board.plans} candidates={board.candidates}
-      emptyUniverse={board.emptyUniverse} records={records} managers={managers} syncErrors={[]} today={today} filters={filters} />
+      emptyUniverse={board.emptyUniverse} records={records} managers={managers} today={today} filters={filters} />
     </DcaQuotaProvider>
   </>;
 }

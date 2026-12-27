@@ -18,7 +18,7 @@ describe("定投计划", () => {
     rmSync(tmp, { recursive: true, force: true });
   });
 
-  it("过去起始日按有效记录推进，失败或取消后重新待补录", async () => {
+  it("失败或取消终结原期次，不重新生成", async () => {
     const { getDb } = await import("@/server/db");
     const db = getDb();
     const { upsertDcaPlan, listDcaPlans, listDcaFeeDetails } = await import("@/server/dca");
@@ -38,7 +38,8 @@ describe("定投计划", () => {
     expect(nextDate()).toBe("2026-10-12");
     if (!first.ok) throw new Error(first.error);
     expect(resolvePendingSubscription({ id: first.id, outcome: "failed" }).ok).toBe(true);
-    expect(nextDate()).toBe("2026-10-08");
+    expect(nextDate()).toBe("2026-10-12");
+    expect(record("2026-10-08").ok).toBe(false);
     expect(listDcaFeeDetails()).toHaveLength(1);
   });
 
@@ -500,7 +501,7 @@ describe("定投计划", () => {
     expect(getDcaFeeTotal()).toBe(0.16);
   });
 
-  it("15:00 后扣款先记在途，确认时再填写 T 日", async () => {
+  it("15:00 起扣款记在途，保存下一开放日归属", async () => {
     const { getDb } = await import("@/server/db");
     getDb();
     const { upsertDcaPlan } = await import("@/server/dca");
@@ -521,7 +522,7 @@ describe("定投计划", () => {
       }),
     ).toMatchObject({ ok: true });
     const { listPositions } = await import("@/server/ledger");
-    expect(listPositions()[0]).toMatchObject({ status: "pending", cutoffPeriod: "after_15", tDate: null });
+    expect(listPositions()[0]).toMatchObject({ status: "pending", cutoffPeriod: "after_15", tDate: "2026-08-28" });
   });
 
   it("补录关联计划不重复记账；失败后撤出在途与累计投入", async () => {
@@ -539,7 +540,7 @@ describe("定投计划", () => {
     expect(getDcaBoard().totalInvested).toBe(99);
     expect(getExposureSummary("nasdaq").pending?.cost).toBe(99);
     if (!created.ok) return;
-    expect(resolvePendingSubscription({ id: created.id, outcome: "settled", shares: 90, tDate: "2026-08-27", confirmedOn: "2026-08-28" })).toMatchObject({ ok: false });
+    expect(resolvePendingSubscription({ id: created.id, outcome: "settled", shares: 90, tDate: "2026-08-26", confirmedOn: "2026-08-28" })).toMatchObject({ ok: false });
     expect(resolvePendingSubscription({ id: created.id, outcome: "failed" }).ok).toBe(true);
     expect(listPositions()[0].status).toBe("failed");
     expect(listDcaExecutionHistory()).toMatchObject([{ status: "failed", cashDebited: 100 }]);

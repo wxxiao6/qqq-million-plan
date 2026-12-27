@@ -319,10 +319,10 @@ export function getQuotaBoard(): QuotaBoard {
     .prepare(`
       SELECT n.symbol, n.as_of, n.nav, n.nav_change_pct, n.market_price, n.market_price_at
       FROM nav_snapshots n
-      INNER JOIN (SELECT symbol, MAX(as_of) AS as_of FROM nav_snapshots GROUP BY symbol) latest
+      INNER JOIN (SELECT symbol, MAX(as_of) AS as_of FROM nav_snapshots WHERE as_of<=? GROUP BY symbol) latest
         ON latest.symbol = n.symbol AND latest.as_of = n.as_of
     `)
-    .all() as Array<{
+    .all(beijingTodayISO()) as Array<{
       symbol: string;
       as_of: string;
       nav: number;

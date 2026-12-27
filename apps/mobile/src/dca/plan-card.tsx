@@ -25,8 +25,8 @@ export function MobilePlanCard({ plan, platform, today, nextDate, amount, freque
     {plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate <= today && <p className="phone-warning">{plan.nextDebitDate < today ? `${plan.nextDebitDate.slice(5)} 起有待记账期次` : "待自动记账"}</p>}
     {plan.status === "active" && dcaChannelWarningLabel(plan.channelWarning) && <p className="phone-warning">{dcaChannelWarningLabel(plan.channelWarning)}</p>}
     <details><summary>本月投入与计划管理 <ChevronDown size={15} /></summary>
-      <p>预计 <DcaAmount value={totals?.monthProjected} /> · 已投入 <DcaAmount value={totals?.monthRecorded} />
-        {totals && totals.monthPending > 0 && <> · 含待确认 <DcaAmount value={totals.monthPending} /></>}</p>
+      <p>预计 <DcaAmount value={totals?.monthProjected} /> · 已记账 <DcaAmount value={totals?.monthRecorded} />
+        {totals && totals.monthPending > 0 && <> · 含在途 <DcaAmount value={totals.monthPending} /></>}</p>
       {links && <p className="flex gap-4 text-primary"><Link href={links.holdings}>持仓收益 ↗</Link><Link href={links.records}>申购记录 ↗</Link></p>}
       <div className="plan-actions">{actions}</div>
     </details>

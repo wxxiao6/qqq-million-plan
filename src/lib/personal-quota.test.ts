@@ -1,5 +1,6 @@
+import { subscriptionDate } from "./subscription-date";
 import { describe, expect, it } from "vitest";
-import { buildPersonalQuota, quotaOrderDay, type PersonalQuotaFund, type QuotaPlan, type QuotaOrder } from "./personal-quota";
+import { buildPersonalQuota, type PersonalQuotaFund, type QuotaPlan, type QuotaOrder } from "./personal-quota";
 
 const today = "2026-11-04";
 const fund = (code = "A", override: Partial<PersonalQuotaFund> = {}): PersonalQuotaFund => ({ code, name: code, currency: "CNY",
@@ -25,6 +26,11 @@ describe("personal daily quota", () => {
     expect(estimate([plan()], [order({ planId: 1, cash: 18 }), order({ id: 2, cash: 7, status: "settled" })])["A:agency"])
       .toMatchObject({ remaining: 75, recorded: 25, scheduled: 0 });
   });
+  it.each(["pending", "settled"] as const)("归属日按原笔占用一次，%s 不重复扣减计划", status => {
+    const previous = order({ planId: 1, executionOn: "2026-10-30", tDate: today, cash: 30, status });
+    const current = order({ id: 2, planId: 1, executionOn: today, tDate: "2026-11-05", cash: 20 });
+    expect(estimate([plan()], [previous, current])["A:agency"]).toMatchObject({ recorded: 30, scheduled: 0, remaining: 70 });
+  });
   it("ignores old pending balances and releases failed/cancelled occurrences", () => {
     const rows = [order({ id: 1, executionOn: "2026-11-03", cash: 40 }), order({ id: 2, planId: 1, status: "cancelled", cash: 20 }), order({ id: 3, status: "failed" })];
     expect(estimate([plan()], rows)["A:agency"]).toMatchObject({ remaining: 100, recorded: 0, scheduled: 0 });
@@ -38,7 +44,7 @@ describe("personal daily quota", () => {
     expect(estimate([plan({ importedThrough: today })])["A:agency"].scheduled).toBe(0);
   });
   it("uses the order's T day, handles Friday after-cutoff, and does not move confirmed dates", () => {
-    expect(quotaOrderDay("2026-11-06", "after_15")).toBe("2026-11-09");
+    expect(subscriptionDate("2026-11-06", "after_15")).toBe("2026-11-09");
     expect(estimate([plan({ cutoff: "after_15" })], [], [fund()], "2026-11-09")["A:agency"].scheduled).toBe(20);
     expect(estimate([plan()], [order({ executionOn: "2026-11-03", cutoff: "after_15", cash: 30 })])["A:agency"].recorded).toBe(30);
     expect(estimate([plan()], [order({ tDate: "2026-11-05", cash: 30 })])["A:agency"].recorded).toBe(0);

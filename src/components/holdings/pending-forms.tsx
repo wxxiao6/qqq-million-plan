@@ -21,11 +21,10 @@ import type { Account, CutoffPeriod } from "@/server/ledger";
 
 type SubscriptionPlan = Pick<DcaPlanView, "id" | "symbol" | "account" | "platformKey" | "status" | "frequencyLabel" | "amount">;
 
-export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLabel = "补录待确认申购", initialAccount = "alipay", initialSymbol = "" }: {
+export function PendingSubscriptionForm({ names, plans, managers = {}, initialAccount = "alipay", initialSymbol = "" }: {
   names: Record<string, string>;
   plans: readonly SubscriptionPlan[];
   managers?: Record<string, string>;
-  triggerLabel?: string;
   initialAccount?: string;
   initialSymbol?: string;
 }) {
@@ -37,6 +36,7 @@ export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLa
   const [symbol, setSymbol] = useState("");
   const [destination, setDestination] = useState("alipay");
   const [planId, setPlanId] = useState("");
+  const [platformDate, setPlatformDate] = useState("");
   const [executionOn, setExecutionOn] = useState(beijingTodayISO);
   const [cutoff, setCutoff] = useState<CutoffPeriod | "">("");
   const [cash, setCash] = useState("");
@@ -50,7 +50,7 @@ export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLa
   const feeNumber = Number(fee || 0);
   const validCash = cash.trim() !== "" && Number.isFinite(cashNumber) && cashNumber >= 0.01;
   const validFee = Number.isFinite(feeNumber) && feeNumber >= 0 && (!validCash || feeNumber < cashNumber);
-  const missing = !symbol ? "请从搜索结果中选择基金" : !isISODate(executionOn) ? "请填写实际申购日期" : !cutoff ? "请选择 15:00 前或后" : !validCash ? "请输入不小于 0.01 元的扣款金额" : !validFee ? "手续费须为非负数，且小于扣款金额" : null;
+  const missing = !symbol ? "请从搜索结果中选择基金" : !isISODate(executionOn) ? "请填写实际申购日期" : !cutoff ? "请选择 15:00 前或 15:00 起" : !validCash ? "请输入不小于 0.01 元的扣款金额" : !validFee ? "手续费须为非负数，且小于扣款金额" : null;
   const platform = purchasePlatform({ symbol, account, platformKey }, managers, platformNames).label;
 
   return <Dialog open={open} onOpenChange={(next) => {
@@ -58,11 +58,11 @@ export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLa
     setOpen(next);
     if (next) {
       setSymbol(Object.hasOwn(names, initialSymbol) ? initialSymbol : "");
-      setDestination(initialAccount); setPlanId(""); setExecutionOn(beijingTodayISO());
+      setDestination(initialAccount); setPlanId(""); setExecutionOn(beijingTodayISO()); setPlatformDate("");
       setCutoff(""); setCash(""); setFee("0"); setError(null);
     }
   }}>
-    <DialogTrigger asChild><Button size="sm" variant="outline">{triggerLabel}</Button></DialogTrigger>
+    <DialogTrigger asChild><Button size="sm" variant="outline">记录实际申购</Button></DialogTrigger>
     <DialogContent className="flex max-h-[90dvh] flex-col gap-0 overflow-hidden p-0 pc:max-w-2xl">
       <form className="flex min-h-0 flex-1 flex-col" aria-busy={busy} onSubmit={async (event) => {
         event.preventDefault();
@@ -72,20 +72,20 @@ export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLa
         const data = new FormData(event.currentTarget);
         try {
           const result = await addPendingSubscription({
-            symbol, account, platformKey, executionOn: String(data.get("executionOn") ?? ""), cutoffPeriod: cutoff as CutoffPeriod,
+            symbol, account, platformKey, tDate: platformDate || null, executionOn: String(data.get("executionOn") ?? ""), cutoffPeriod: cutoff as CutoffPeriod,
             cashDebited: cashNumber, feeAmount: feeNumber,
             dcaPlanId: planId ? Number(planId) : null,
             note: String(data.get("note") || ""),
           });
           if (!result.ok) { setError(result.error); return; }
-          setOpen(false); router.refresh(); notifySaved("待确认申购已保存");
+          setOpen(false); router.refresh(); notifySaved(planId ? "已记录定投实扣" : "已记录实际申购");
         } catch {
           setError("暂时无法保存，填写的内容已保留，请重试。");
         } finally { setBusy(false); }
       }}>
         <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left pc:px-6 pc:pr-12">
-          <DialogTitle>补录待确认申购</DialogTitle>
-          <DialogDescription>记录已扣款、尚未确认份额的申购，无需填写份额或净值。</DialogDescription>
+          <DialogTitle>记录实际申购</DialogTitle>
+          <DialogDescription>按平台实扣填写。关联定投可核实原笔，额外申购请选择不关联。</DialogDescription>
         </DialogHeader>
         <div className="min-h-0 overflow-y-auto px-5 py-5 pc:px-6">
           <fieldset disabled={busy} className="min-w-0 space-y-5">
@@ -107,11 +107,13 @@ export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLa
             </section>
             <section className="space-y-3 border-t border-border pt-4" aria-labelledby={`${formId}-amount-title`}>
               <PendingSectionTitle id={`${formId}-amount-title`} number="02" title="申购时间与扣款" />
+              <Label className="grid gap-2">平台申购归属日（选填）<Input name="tDate" type="date" min={executionOn} autoComplete="off" value={platformDate}
+                onChange={event => { setPlatformDate(event.target.value); setError(null); }} /></Label>
               <div className="grid gap-3 pc:grid-cols-2">
                 <div className="grid min-w-0 content-start gap-2"><Label htmlFor={`${formId}-date`}>实际申购日期</Label><Input id={`${formId}-date`} name="executionOn" type="date" defaultValue={executionOn} onChange={(event) => { setExecutionOn(event.target.value); setError(null); }} className="h-11 min-w-0 rounded-xl" required /></div>
                 <div className="grid min-w-0 content-start gap-2"><Label asChild><span id={`${formId}-cutoff-label`}>申请受理时间</span></Label>
                   <div role="group" aria-labelledby={`${formId}-cutoff-label`} className="grid grid-cols-2 gap-2">
-                    {([["before_15", "15:00 前"], ["after_15", "15:00 后"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={cutoff === value} onClick={() => { setCutoff(value); setError(null); }}
+                    {([["before_15", "15:00 前"], ["after_15", "15:00 起"]] as const).map(([value, label]) => <button key={value} type="button" aria-pressed={cutoff === value} onClick={() => { setCutoff(value); setError(null); }}
                       className={`h-11 rounded-xl border px-2 py-2 text-sm transition-colors ${cutoff === value ? "border-copper bg-copper/5 font-medium text-copper" : "border-border hover:bg-muted/40"}`}>{label}</button>)}
                   </div>
                 </div>
@@ -123,8 +125,8 @@ export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLa
               </div>
               <div id={`${formId}-amount-help`} aria-live="polite" className={`rounded-xl px-3.5 py-3 ${validFee ? "bg-muted/50" : "bg-destructive/5"}`}>
                 {!validFee ? <p className="text-xs text-destructive">手续费须为非负数，且小于扣款金额。</p> : <>
-                  <div className="flex flex-wrap items-baseline justify-between gap-2"><span className="text-xs text-muted-foreground">计入待确认资金</span><output className="break-all font-mono text-lg font-semibold">{validCash ? formatMoney(cashNumber) : "—"}</output></div>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{validCash ? `申购净额 ${formatMoney(cashNumber - feeNumber)}，手续费 ${formatMoney(feeNumber)}。` : "扣款金额包含手续费，请与平台扣款记录一致。"}确认份额后计入持仓与收益。</p>
+                  <div className="flex flex-wrap items-baseline justify-between gap-2"><span className="text-xs text-muted-foreground">实际扣款金额</span><output className="break-all font-mono text-lg font-semibold">{validCash ? formatMoney(cashNumber) : "—"}</output></div>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">{validCash ? `申购净额 ${formatMoney(cashNumber - feeNumber)}，手续费 ${formatMoney(feeNumber)}。` : "扣款金额包含手续费，请与平台扣款记录一致。"}在途资金不计持仓盈亏。</p>
                 </>}
               </div>
             </section>
@@ -140,10 +142,10 @@ export function PendingSubscriptionForm({ names, plans, managers = {}, triggerLa
         </div>
         <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 pc:px-6">
           <FormError error={error} />
-          <p id={`${formId}-save-help`} role="status" className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground"><Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />{missing ?? `将保存至${platform}，份额确认前收益显示待确认。`}</p>
+          <p id={`${formId}-save-help`} role="status" className="flex items-start gap-1.5 text-xs leading-relaxed text-muted-foreground"><Info className="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />{missing ?? `将记录${platform}的实际扣款。`}</p>
           <DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] gap-3 pc:flex">
             <Button type="button" variant="outline" className="h-11 px-5" disabled={busy} onClick={() => setOpen(false)}>取消</Button>
-            <Button disabled={busy || Boolean(missing)} aria-describedby={`${formId}-save-help`} className="h-11 px-6" type="submit">{busy ? <><Loader2 className="size-4 animate-spin" />保存中…</> : "保存待确认申购"}</Button>
+            <Button disabled={busy || Boolean(missing)} aria-describedby={`${formId}-save-help`} className="h-11 px-6" type="submit">{busy ? <><Loader2 className="size-4 animate-spin" />保存中…</> : "保存实际申购"}</Button>
           </DialogFooter>
         </div>
       </form>
@@ -235,7 +237,7 @@ export function ResolvePendingForm({ id, executionOn, cutoffPeriod, description 
     setOpen(next);
     if (next) setError(null);
   }}>
-    <DialogTrigger asChild><Button type="button" size="sm" variant="outline">处理待确认</Button></DialogTrigger>
+    <DialogTrigger asChild><Button type="button" size="sm" variant="outline">处理在途</Button></DialogTrigger>
     <DialogContent className="max-h-[90dvh] overflow-y-auto">
       <form className="grid gap-4" aria-busy={busy} onSubmit={(event) => {
         event.preventDefault();
@@ -252,7 +254,7 @@ export function ResolvePendingForm({ id, executionOn, cutoffPeriod, description 
       }}>
         <DialogHeader className="pr-5 text-left">
           <DialogTitle>确认申购份额</DialogTitle>
-          <DialogDescription>请先核对平台扣款金额，再填写实际确认的份额和日期。{description && <span className="mt-1 block">{description}</span>}</DialogDescription>
+          <DialogDescription>请按平台回单核对扣款金额，填写实际份额和日期。保存后本笔金额将计入已核实实扣。{description && <span className="mt-1 block">{description}</span>}</DialogDescription>
         </DialogHeader>
         <FormError error={error} />
         <fieldset disabled={busy} className="grid gap-4">
@@ -265,7 +267,7 @@ export function ResolvePendingForm({ id, executionOn, cutoffPeriod, description 
             <select id={`${formId}-cutoff`} name="cutoffPeriod" className="h-10 rounded-md border bg-background px-3" defaultValue="" required>
               <option value="" disabled>请选择</option>
               <option value="before_15">15:00 前</option>
-              <option value="after_15">15:00 后</option>
+              <option value="after_15">15:00 起</option>
             </select>
           </div>}
           <div className="grid gap-2">
@@ -273,8 +275,8 @@ export function ResolvePendingForm({ id, executionOn, cutoffPeriod, description 
             <Input id={`${formId}-shares`} name="shares" type="number" min="0.000001" step="any" required />
           </div>
           <div className="grid gap-2">
-            <Label htmlFor={`${formId}-t-date`}>基金确认的 T 日</Label>
-            <Input id={`${formId}-t-date`} name="tDate" type="date" required />
+            <Label htmlFor={`${formId}-t-date`}>平台申购归属日（T 日）</Label>
+            <Input id={`${formId}-t-date`} name="tDate" type="date" min={executionOn ?? undefined} required />
           </div>
           <div className="grid gap-2">
             <Label htmlFor={`${formId}-confirmed`}>份额确认日期</Label>

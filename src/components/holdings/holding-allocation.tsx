@@ -43,7 +43,7 @@ export function HoldingAllocation({ groups, comparisonGroups, managers, range, n
       <footer className="space-y-1 text-xs leading-relaxed text-muted-foreground">
         {data.total > 0 ? <p>占比合计 100% · 点击明细筛选持仓</p> : null}
         {data.unvaluedCount > 0 ? <p className="text-limit">{data.unvaluedCount} 笔缺少有效估值，未纳入占比分母。</p> : null}
-        {data.pendingCount > 0 ? <p>待确认 {data.pendingCount} 笔 · <Money value={data.pendingCash} />，未计入占比。</p> : null}
+        {data.pendingCount > 0 ? <p>在途 {data.pendingCount} 笔 · <Money value={data.pendingCash} />，未计入占比。</p> : null}
       </footer>
     </>}
   </section>;

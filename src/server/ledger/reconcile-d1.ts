@@ -1,9 +1,8 @@
-import { investedTotalDeltaSql } from "@/lib/sql-money";
-import { decimal } from "@/lib/decimal";
-import { calculateDcaFee, roundDcaMoney, type DcaFeeKind, type DcaFrequency } from "@/lib/dca";
+import { bookingCommands, existingPlan, type LedgerCommand } from "./booking-quota";
+import { calculateDcaFee, type DcaFeeKind, type DcaFrequency } from "@/lib/dca";
 import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import { dcaInstallments } from "@/lib/dca-schedule";
-import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
+import { closuresSql, dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
 
 export type D1Statement = { bind(...values: (string | number | null)[]): D1Statement };
 export type ReconcileD1 = { prepare(sql: string): D1Statement; batch(statements: D1Statement[]): Promise<Array<{ results: unknown[] }>> };
@@ -18,9 +17,9 @@ type QueryResult = { results: unknown[] };
 
 function reconciliationQueries(db: ReconcileD1, planId: number): D1Statement[] {
   return [
-    db.prepare(`SELECT id,symbol,account,platform_key,user_id,start_date,frequency,weekday,month_day,amount,fee_kind,fee_value,cutoff_period,imported_through,status,ended_at,invested_total,updated_at,schedule_revision,
-      ${dcaRevisionsSql("p")} AS revisions_json FROM dca_plans p WHERE id=? AND exposure='nasdaq'`).bind(planId),
-    db.prepare("SELECT f.code FROM nasdaq_funds f JOIN dca_plans p ON p.symbol=f.code WHERE p.id=? AND f.currency='CNY'").bind(planId),
+    db.prepare(`SELECT id,first_t_date,first_t_source,first_application_on,first_execution_on,first_cutoff_period,symbol,account,platform_key,user_id,start_date,frequency,weekday,month_day,amount,fee_kind,fee_value,cutoff_period,imported_through,status,ended_at,invested_total,updated_at,schedule_revision,
+      ${dcaRevisionsSql("p")} AS revisions_json, ${closuresSql()} AS closures_json FROM dca_plans p WHERE id=? AND exposure='nasdaq'`).bind(planId),
+    db.prepare("SELECT f.code FROM nasdaq_funds f JOIN dca_plans p ON p.symbol=f.code WHERE p.id=? AND f.currency='CNY' AND f.share_class=p.share_class AND f.market_type='otc'").bind(planId),
     db.prepare(`SELECT 1 FROM dca_plans other JOIN dca_plans current ON current.id=?
       WHERE other.id<>current.id AND other.exposure='nasdaq' AND other.symbol=current.symbol
       AND COALESCE(other.platform_key,other.account)=COALESCE(current.platform_key,current.account) AND other.ended_at IS NULL LIMIT 1`).bind(planId),
@@ -44,19 +43,20 @@ export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number
   const plan = resume ? { ...original, imported_through: original.imported_through && original.imported_through > yesterday ? original.imported_through : yesterday } : original;
   if (reconcile && !plan.account) throw new Error(`${plan.symbol} 定投计划缺少购买账户`);
   const from = plan.imported_through ? shiftISO(plan.imported_through, 1) : plan.start_date;
-  const installments = dcaInstallments(readDcaSchedule(plan), from);
-  const due: Array<{ date: string; amount: number; fee: number; cutoffPeriod: string }> = [];
-  let next = installments.next().value!;
-  while (reconcile && next.date <= today) {
+  const schedule = readDcaSchedule(plan);
+  const installments = dcaInstallments(schedule, from);
+  const due = [];
+  let next = installments.next().value;
+  while (reconcile && next && next.date <= today) {
     const fee = calculateDcaFee(next.amount, next.feeKind, next.feeValue);
     if (!funds.results.length || !plan.account || !["alipay", "gf_direct", "cmb", "jd", "other"].includes(plan.account) ||
         !Number.isFinite(next.amount) || next.amount <= 0 || !Number.isFinite(fee) || fee < 0 || fee >= next.amount ||
         (next.cutoffPeriod !== "before_15" && next.cutoffPeriod !== "after_15")) throw new Error(`${plan.symbol} 定投计划数据不合法`);
-    due.push({ date: next.date, amount: next.amount, fee, cutoffPeriod: next.cutoffPeriod });
+    due.push({ ...next, fee, cutoffPeriod: next.cutoffPeriod });
     if (due.length > 1000) throw new Error("待补记期数过多，请分批处理");
-    next = installments.next().value!;
+    next = installments.next().value;
   }
-  const date = next.date;
+  const date = next?.date ?? null;
   const now = new Date().toISOString();
   // value is NOT NULL. This statement writes nothing when the plan matches;
   // otherwise the constraint violation rolls back the entire batch.
@@ -74,17 +74,8 @@ export async function prepareDcaReconciliationD1(db: ReconcileD1, planId: number
       planId, plan.symbol, plan.platform_key ?? plan.account));
     statements.push(prepare("UPDATE dca_plans SET status='active',ended_at=NULL,imported_through=?,updated_at=? WHERE id=?", plan.imported_through, now, planId));
   }
-  for (const { date: executionOn, amount, fee, cutoffPeriod } of due) {
-    const cost = roundDcaMoney(decimal(amount).minus(fee).toNumber());
-    statements.push(prepare(`INSERT INTO positions (account,exposure,symbol,shares,cost,status,note,recorded_on,execution_on,
-      updated_at,dca_plan_id,cash_debited,fee_amount,cutoff_period,order_origin,auto_generated,platform_key,user_id)
-      SELECT ?, 'nasdaq', ?, NULL, ?, 'pending', '定投计划自动记账', ?, ?, ?, ?, ?, ?, ?, 'dca', 1, ?, ?
-      WHERE NOT EXISTS (SELECT 1 FROM positions WHERE dca_plan_id=? AND execution_on=?)
-        AND EXISTS (SELECT 1 FROM nasdaq_funds WHERE code=? AND currency='CNY')`,
-    plan.account, plan.symbol, cost, executionOn, executionOn, now, planId, amount, fee, cutoffPeriod, plan.platform_key ?? null, plan.platform_key ? plan.user_id ?? null : null,
-    planId, executionOn, plan.symbol));
-    statements.push(prepare(`UPDATE dca_plans SET invested_total=${investedTotalDeltaSql()}, updated_at=? WHERE id=? AND changes()=1`,
-      cost, now, planId));
+  for (const { sql, values } of bookingCommands(existingPlan(planId), due, now, schedule.closedDays)) {
+    statements.push(prepare(sql, ...values));
   }
   if (reconcile) {
     statements.push(prepare("UPDATE dca_plans SET imported_through=?, next_debit_date=? WHERE id=?",
@@ -126,33 +117,59 @@ export async function reconcileDueDcaPlansD1(db: ReconcileD1, today = beijingTod
   }
   if (statements.length) {
     try { await db.batch(statements); }
-    catch { errors.push("自动记账遇到并发修改或数据库错误，请刷新页面重试"); }
+    catch (error) {
+      // A concurrent scheduler may already have committed this entire window.
+      // Report any outstanding plan so a genuine write failure is not hidden.
+      if (!(error instanceof Error) || !/NOT NULL constraint failed: app_kv\.value/i.test(error.message)) {
+        errors.push("自动记账遇到数据库错误，请稍后重试");
+        return errors;
+      }
+      const [outstanding] = await db.batch([db.prepare(`SELECT 1 FROM dca_plans WHERE exposure='nasdaq'
+        AND status='active' AND ended_at IS NULL AND (imported_through IS NULL OR imported_through<?) LIMIT 1`).bind(today)]);
+      if (outstanding.results.length) errors.push("自动记账遇到并发修改或数据库错误，请刷新页面重试");
+    }
   }
   return errors;
 }
 
 /** Confirm automatic lots and non-QDII subscriptions once their matching NAV exists. */
 export function autoEstimateStatement(db: ReconcileD1, symbol: string, today: string, now: string): D1Statement {
+  const { sql, values } = settlementCommand(symbol, today, now);
+  return db.prepare(sql).bind(...values);
+}
+
+export function settlementCommand(symbol: string, today: string, now: string): LedgerCommand {
   // Integer long division computes cents * 10^8 / NAV-units without a large
   // intermediate product or a binary-floating half-cent tie. Eight steps keep
   // the update atomic even when NAVs were inserted earlier in the same batch.
-  return db.prepare(`WITH RECURSIVE history AS MATERIALIZED (
+  const sql = `WITH RECURSIVE history AS MATERIALIZED (
       SELECT as_of,nav FROM nav_snapshots WHERE symbol=? AND as_of<=? AND nav>0 ORDER BY as_of DESC LIMIT 3
     ), chosen AS MATERIALIZED (
-      SELECT p.id,p.cost,p.t_date,p.t_nav,
-        CASE WHEN p.t_date IS NOT NULL AND p.t_date<>'' AND p.t_nav IS NOT NULL AND p.t_nav<>0 THEN p.t_date
-          WHEN p.execution_on < (SELECT MIN(as_of) FROM history) THEN NULL
-          ELSE (SELECT MIN(as_of) FROM history WHERE CASE WHEN p.cutoff_period='after_15' THEN as_of>p.execution_on ELSE as_of>=p.execution_on END) END AS selected_date
-      FROM positions p WHERE p.symbol=? AND p.status='pending'
-        AND (p.auto_generated=1 OR (p.exposure='fund'
-          AND p.execution_on IS NOT NULL AND p.cutoff_period IN ('before_15','after_15')
+      SELECT p.id,p.cost,
+        CASE WHEN p.t_date IS NOT NULL THEN p.t_date
+          WHEN p.exposure='nasdaq' AND p.cutoff_period='before_15' THEN p.execution_on
+          WHEN p.exposure='fund' AND p.execution_on >= (SELECT MIN(as_of) FROM history)
+            THEN (SELECT MIN(as_of) FROM history WHERE CASE WHEN p.cutoff_period='after_15' THEN as_of>p.execution_on ELSE as_of>=p.execution_on END)
+        END AS selected_date
+      FROM positions p WHERE p.symbol=? AND p.status='pending' AND p.cost>0
+        AND (p.dca_plan_id IS NULL OR p.execution_on IS NULL OR p.execution_on<=?)
+        AND (p.t_date IS NULL OR p.t_date>=COALESCE(p.application_on,p.execution_on,p.t_date)) AND (
+        (p.exposure='nasdaq' AND (p.auto_generated=1 OR p.dca_plan_id IS NOT NULL)
+          AND EXISTS (
+            SELECT 1 FROM nasdaq_funds f JOIN funds c ON c.code=f.code AND c.currency=f.currency AND c.venue='otc'
+            LEFT JOIN dca_plans d ON d.id=p.dca_plan_id
+            WHERE f.code=p.symbol AND f.currency='CNY' AND f.market_type='otc'
+              AND (p.dca_plan_id IS NULL OR (d.symbol=p.symbol AND d.share_class=f.share_class))
+          )
+          AND NOT EXISTS (SELECT 1 FROM dca_quota_reviews r WHERE r.plan_id=p.dca_plan_id
+            AND r.execution_on=p.execution_on AND r.outcome<>'debited'))
+        OR (p.exposure='fund' AND p.execution_on IS NOT NULL AND p.cutoff_period IN ('before_15','after_15')
           AND EXISTS (SELECT 1 FROM funds f WHERE f.code=p.symbol AND f.currency='CNY' AND f.venue='otc'
-            AND f.is_nasdaq=0 AND UPPER(f.name || ' ' || COALESCE(f.fund_type,'')) NOT LIKE '%QDII%')))
-        AND EXISTS (SELECT 1 FROM history)
+            AND f.is_nasdaq=0 AND UPPER(f.name || ' ' || COALESCE(f.fund_type,'')) NOT LIKE '%QDII%'))
+      )
     ), resolved AS MATERIALIZED (
-      SELECT chosen.*, COALESCE((SELECT nav FROM history WHERE as_of=selected_date),
-        CASE WHEN selected_date=t_date THEN t_nav END) AS selected_nav
-      FROM chosen
+      SELECT c.*,n.nav AS selected_nav FROM chosen c JOIN nav_snapshots n
+        ON n.symbol=? AND n.as_of=c.selected_date AND n.as_of<=?
     ), scaled AS MATERIALIZED (
       SELECT *,CAST(ROUND(cost*100,0) AS INTEGER) AS cents,
         CAST(ROUND(selected_nav*100000000,0) AS INTEGER) AS nav_units FROM resolved
@@ -168,7 +185,11 @@ export function autoEstimateStatement(db: ReconcileD1, symbol: string, today: st
     )
     UPDATE positions SET shares=(division.quotient+CASE WHEN division.remainder>=(division.denominator+1)/2 THEN 1 ELSE 0 END)/100.0,
       t_nav=division.selected_nav,t_date=division.selected_date, status='settled', recorded_on=division.selected_date,
-      confirmed_on=?, updated_at=?
-    FROM division WHERE positions.id=division.id AND division.step=8
-      AND division.quotient+CASE WHEN division.remainder>=(division.denominator+1)/2 THEN 1 ELSE 0 END<=9007199254740991`).bind(symbol, today, symbol, today, now);
+      confirmed_on=?, nav_received_at=COALESCE(
+        (SELECT n.received_at FROM nav_snapshots n WHERE n.symbol=positions.symbol AND n.as_of=division.selected_date),
+        (SELECT MAX(h.fetched_at) FROM fund_nav_history h
+        WHERE h.code=positions.symbol AND h.nav_date=division.selected_date AND h.nav=division.selected_nav)), updated_at=?
+    FROM division WHERE positions.id=division.id AND positions.status='pending' AND division.step=8
+      AND division.quotient+CASE WHEN division.remainder>=(division.denominator+1)/2 THEN 1 ELSE 0 END<=9007199254740991`;
+  return { sql, values: [symbol, today, symbol, today, symbol, today, today, now] };
 }

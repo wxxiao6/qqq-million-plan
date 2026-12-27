@@ -1,3 +1,4 @@
+import { beijingTodayISO } from "@/lib/format";
 import { HOLDING_FUNDS_SQL, PENDING_FUNDS_SQL } from "../funds/personal";
 import { readDcaDashboardD1, type ReadD1 } from "../dca/read-d1";
 import {
@@ -33,9 +34,11 @@ export function assembleFundHoldings(
 
 /** Read-only valuation inputs shared by the holdings page and the overview. */
 export async function readFundHoldingsD1(db: ReadD1, userId?: string) {
+  const today = beijingTodayISO();
   const [rows, latest, prior, pendingFunds, funds, managerRows] = await db.batch([
     (db.prepare(VALUATION_POSITIONS_SQL) as D1Statement).bind(userId ?? null),
-    ...[LATEST_NAV_SQL, PRIOR_NAV_SQL, PENDING_FUNDS_SQL, HOLDING_FUNDS_SQL, NASDAQ_HOLDING_MANAGERS_SQL].map((sql) => db.prepare(sql)),
+    ...[LATEST_NAV_SQL, PRIOR_NAV_SQL].map(sql => (db.prepare(sql) as D1Statement).bind(today)),
+    ...[PENDING_FUNDS_SQL, HOLDING_FUNDS_SQL, NASDAQ_HOLDING_MANAGERS_SQL].map(sql => (db.prepare(sql) as D1Statement).bind()),
   ]);
   const positions = buildPositionDetails(rows.results.map((row) => mapPosition(row as Parameters<typeof mapPosition>[0])),
     latest.results as NavSnapshot[], prior.results as NavSnapshot[]);

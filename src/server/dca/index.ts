@@ -1,8 +1,7 @@
+import { previewDcaCreation } from "@/lib/dca-creation";
 import { investedTotalDeltaSql } from "@/lib/sql-money";
 import { decimal, estimateFundShares, isMoneyAmount, roundMoney, sumMoney } from "@/lib/decimal";
-import { importPastPlanPending, reconcileDueDcaPlan } from "../ledger/recent-pending";
-/** 纳指定投计划。借额度宇宙与渠道状态；P0 只做计划与额度预留。 */
-
+import { reconcileDueDcaPlan, updateAutoPendingEstimates } from "../ledger/recent-pending";
 import {
   dcaChannelWarning,
   dcaEditIdentityError,
@@ -30,7 +29,7 @@ import { listEffectiveQuotaCells } from "../funds/effective-quotes";
 import { beijingDateISOFromInstant, beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import { createPendingSubscription } from "../ledger/pending";
 import { dcaTermsOn, nextDcaScheduleInstallment } from "@/lib/dca-schedule";
-import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "./revision-storage";
+import { closuresSql, dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "./revision-storage";
 import { INVALID_PLATFORM } from "../platforms/named";
 
 export type { DcaBoard, DcaPlanView as DcaPlan, DcaShareCandidate };
@@ -71,6 +70,11 @@ export type PlanRow = {
   note: string | null;
   schedule_revision?: number;
   revisions_json?: string;
+  closures_json?: string;
+  first_t_date?: string | null;
+  first_application_on?: string | null;
+  first_execution_on?: string | null;
+  first_cutoff_period?: "before_15" | "after_15" | null;
 };
 
 export type UniverseRow = {
@@ -79,6 +83,8 @@ export type UniverseRow = {
   name: string;
   currency: "CNY" | "USD";
   market_type: "otc" | "etf" | "lof";
+  direct_closed?: string;
+  agency_closed?: string;
 };
 
 export type CellRow = {
@@ -89,8 +95,10 @@ export type CellRow = {
   daily_limit: number | null;
 };
 
-export const DCA_UNIVERSE_SQL = `SELECT code AS symbol, share_class, name
-       FROM nasdaq_funds
+export const DCA_UNIVERSE_SQL = `SELECT code AS symbol, share_class, name,
+        ${closuresSql("f.code", "f.share_class", "'direct'")} AS direct_closed,
+        ${closuresSql("f.code", "f.share_class", "'agency'")} AS agency_closed
+       FROM nasdaq_funds f
        WHERE currency = 'CNY' AND market_type = 'otc'
        ORDER BY code, share_class`;
 
@@ -112,6 +120,7 @@ export function buildDcaCandidates(universe: UniverseRow[], cells: CellRow[]): D
     shareClass: row.share_class,
     name: row.name,
     key: `${row.symbol}:${row.share_class}`,
+    closedDays: { direct: JSON.parse(row.direct_closed ?? "[]"), agency: JSON.parse(row.agency_closed ?? "[]") },
     directStatus:
       cellMap.get(`${row.symbol}:${row.share_class}:direct`)?.status ?? null,
     agencyStatus:
@@ -145,7 +154,7 @@ function mapPlan(row: PlanRow, candidates: DcaShareCandidate[], recordedDates: s
   const today = beijingTodayISO();
   const terms = dcaTermsOn(schedule, (row.ended_at && beijingDateISOFromInstant(row.ended_at)) || today);
   const from = row.imported_through ? shiftISO(row.imported_through, 1) : row.start_date;
-  const nextDebitDate = nextDcaScheduleInstallment(schedule, from, recordedDates).date;
+  const nextDebitDate = nextDcaScheduleInstallment(schedule, from, recordedDates)?.date ?? null;
   return {
     id: row.id,
     exposure: row.exposure ?? "nasdaq",
@@ -170,7 +179,7 @@ function mapPlan(row: PlanRow, candidates: DcaShareCandidate[], recordedDates: s
     status: row.ended_at ? "ended" : row.status,
     note: terms.note,
     frequencyLabel: dcaFrequencyLabel(terms.frequency, terms.weekday, terms.monthDay),
-    schedule: schedule.revisions.length ? schedule : undefined,
+    schedule: schedule.revisions.length || schedule.first || schedule.closedDays ? schedule : undefined,
     scheduleRevision: row.schedule_revision ?? 0,
     channelWarning:
       (row.exposure ?? "nasdaq") === "nasdaq" ? dcaChannelWarning(status) : null,
@@ -184,11 +193,11 @@ export function listDcaShareCandidates(): DcaShareCandidate[] {
 export const DCA_PLANS_SQL = `SELECT p.id, p.exposure, p.symbol, p.share_class, f.name, p.channel_kind, p.account, p.platform_key,
               p.amount, p.invested_total, p.fee_kind, p.fee_value, p.frequency, p.weekday,
               p.month_day, p.start_date, p.next_debit_date, p.imported_through, p.cutoff_period, p.status, p.ended_at, p.note, p.schedule_revision,
-              ${dcaRevisionsSql("p")} AS revisions_json
+              p.first_t_date,p.first_t_source,p.first_application_on,p.first_execution_on,p.first_cutoff_period, ${dcaRevisionsSql("p")} AS revisions_json, ${closuresSql()} AS closures_json
        FROM dca_plans p LEFT JOIN nasdaq_funds f ON f.code = p.symbol
        WHERE p.exposure = 'nasdaq' ORDER BY p.id`;
 export const DCA_RECORDED_DATES_SQL = `SELECT dca_plan_id, COALESCE(execution_on, recorded_on) AS date
-    FROM positions WHERE dca_plan_id IS NOT NULL AND status IN ('pending', 'settled')`;
+    FROM positions WHERE dca_plan_id IS NOT NULL UNION SELECT plan_id,execution_on FROM dca_quota_reviews`;
 export type DcaRecordedDate = { dca_plan_id: number; date: string | null };
 
 export function listDcaPlans(): DcaPlanView[] {
@@ -239,11 +248,13 @@ export type DcaFeeDetail = {
   platformKey?: string | null;
   recordedOn: string | null;
   tDate: string | null;
+  applicationOn?: string | null;
   executionOn: string | null;
   cashDebited: number;
   feeAmount: number;
   subscriptionAmount: number;
   autoGenerated: boolean;
+  debitVerified?: boolean;
   cutoffPeriod: "before_15" | "after_15" | null;
   status: "pending" | "settled" | "failed" | "cancelled";
 };
@@ -253,9 +264,9 @@ export function listDcaFeeDetails(): DcaFeeDetail[] {
 }
 
 export const DCA_HISTORY_SQL = `SELECT p.id AS position_id, p.dca_plan_id, p.symbol, p.account, p.platform_key,
-              p.recorded_on, p.t_date, p.execution_on, COALESCE(p.cash_debited, p.cost) AS cash_debited,
+              p.recorded_on, p.t_date, p.execution_on, p.application_on, COALESCE(p.cash_debited, p.cost) AS cash_debited,
               COALESCE(p.fee_amount, 0) AS fee_amount, p.cost AS subscription_amount,
-              p.status, p.auto_generated, p.cutoff_period
+              p.status, p.auto_generated, (p.auto_generated=0 AND p.cash_debited IS NOT NULL) AS debit_verified, p.cutoff_period
        FROM positions p
        JOIN dca_plans d ON d.id = p.dca_plan_id AND d.exposure = 'nasdaq'
        WHERE p.status IN ('pending', 'settled', 'failed', 'cancelled')
@@ -275,11 +286,13 @@ export function mapDcaHistory(rows: unknown[]): DcaFeeDetail[] {
         platform_key?: string | null;
         recorded_on: string | null;
         t_date: string | null;
+        application_on: string | null;
         execution_on: string | null;
         cash_debited: number;
         fee_amount: number;
         subscription_amount: number;
         auto_generated: number;
+        debit_verified: number;
         cutoff_period: "before_15" | "after_15" | null;
         status: DcaFeeDetail["status"];
       };
@@ -291,11 +304,13 @@ export function mapDcaHistory(rows: unknown[]): DcaFeeDetail[] {
         ...(value.platform_key && { platformKey: value.platform_key }),
         recordedOn: value.recorded_on,
         tDate: value.t_date,
+        applicationOn: value.application_on ?? value.execution_on,
         executionOn: value.execution_on,
         cashDebited: value.cash_debited,
         feeAmount: value.fee_amount,
         subscriptionAmount: value.subscription_amount,
         autoGenerated: value.auto_generated === 1,
+        debitVerified: value.debit_verified === 1,
         cutoffPeriod: value.cutoff_period,
         status: value.status,
       };
@@ -327,8 +342,7 @@ export function upsertDcaPlan(
       if (!result.ok) throw new Error(result.error);
       getDb().prepare('UPDATE dca_plans SET cutoff_period=? WHERE id=?').run(input.cutoffPeriod ?? 'before_15', result.id);
       if (!input.id && options?.importPastPending) {
-        importPastPlanPending(result.id);
-        reconcileDueDcaPlan(result.id);
+        reconcileDueDcaPlan(result.id, beijingTodayISO());
       }
       return result;
     }).immediate();
@@ -467,6 +481,16 @@ function upsertDcaPlanInternal(
       platformKey ? userId ?? null : null,
     );
   const id = Number(result.lastInsertRowid);
+  if (reconcileBeforeEdit || input.appliedAt || input.tDate || input.startDate === beijingTodayISO(new Date(now))) {
+    const { days } = getDb().prepare(`SELECT ${closuresSql()} AS days FROM dca_plans p WHERE id=?`).get(id) as { days: string };
+    const created = new Date(now);
+    const preview = previewDcaCreation(input, beijingTodayISO(created), JSON.parse(days), created);
+    if (!preview.ok) return preview;
+    const { first } = preview;
+    getDb().prepare(`UPDATE dca_plans SET first_application_on=?, first_cutoff_period=?, first_t_date=?,
+      first_execution_on=?, first_t_source=?, next_debit_date=? WHERE id=?`).run(first?.day ?? null, first?.cutoff ?? null, first?.tDate ?? null,
+      first?.executionOn ?? null, first?.source ?? null, preview.firstDate, id);
+  }
   const execution = recordDcaExecution({
     planId: id,
     symbol,
@@ -506,7 +530,7 @@ function recordDcaExecution(input: {
   if (subscriptionAmount <= 0) return { ok: false, error: "手续费不能大于等于定投金额" };
   return createPendingSubscription({
     symbol: input.symbol, account: input.account as "alipay" | "gf_direct" | "cmb" | "jd" | "other",
-    executionOn: executionDate,
+    executionOn: executionDate, tDate: execution.tDate, appliedAt: execution.appliedAt,
     cutoffPeriod: execution.status === "bought_before_cutoff" ? "before_15" : "after_15",
     cashDebited, feeAmount, dcaPlanId: input.planId,
     note: dcaPostNote(executionDate),
@@ -522,13 +546,15 @@ export function recordPlanExecution(planId: number, execution: DcaExecutionInput
   if (error) return { ok: false, error };
   const db = getDb();
   return db.transaction(() => {
-    const plan = db.prepare(`SELECT p.*, ${dcaRevisionsSql("p")} AS revisions_json
+    const plan = db.prepare(`SELECT p.*, ${dcaRevisionsSql("p")} AS revisions_json, ${closuresSql()} AS closures_json
       FROM dca_plans p WHERE id=? AND exposure='nasdaq'`).get(planId) as
       (StoredDcaSchedule & { id: number; symbol: string; account: string | null; ended_at: string | null; platform_key?: string | null; user_id?: string | null }) | undefined;
     if (!plan?.account) return { ok: false as const, error: "找不到该纳指定投计划" };
     if (plan.platform_key && userId && plan.user_id !== userId) return { ok: false as const, error: INVALID_PLATFORM };
     if (plan.ended_at) return { ok: false as const, error: "已结束的计划不可记录扣款" };
-    const terms = dcaTermsOn(readDcaSchedule(plan), execution.executionDate!);
+    const schedule = readDcaSchedule(plan);
+    const terms = dcaTermsOn(schedule, schedule.first && schedule.first.day === execution.executionDate
+      ? schedule.first.executionOn : execution.executionDate!);
     return recordDcaExecution({
       ...terms, planId: plan.id, symbol: plan.symbol, account: plan.account, execution,
     });
@@ -576,8 +602,8 @@ export function removeDcaPlan(id: number): DcaWriteResult {
     .prepare("SELECT id FROM dca_plans WHERE id = ? AND exposure = 'nasdaq'")
     .get(id) as { id: number } | undefined;
   if (!existing) return { ok: false, error: "找不到该定投计划" };
-  if (getDb().prepare("SELECT 1 FROM positions WHERE dca_plan_id = ? LIMIT 1").get(id)) {
-    return { ok: false, error: "计划已有扣款记录，请暂停计划以保留账本关联" };
+  if (getDb().prepare("SELECT 1 FROM positions WHERE dca_plan_id = ? UNION ALL SELECT 1 FROM dca_quota_reviews WHERE plan_id=? LIMIT 1").get(id, id)) {
+    return { ok: false, error: "计划已有记账或核对记录，请暂停计划以保留账本关联" };
   }
   getDb().prepare("DELETE FROM dca_plans WHERE id = ?").run(id);
   return { ok: true, id };
@@ -592,18 +618,20 @@ export function correctDcaExecution(input: { id: number; cashDebited: number; fe
   const db = getDb();
   try {
     return db.transaction(() => {
-      const row = db.prepare(`SELECT dca_plan_id, status, cost, auto_generated, t_nav, shares
+      const row = db.prepare(`SELECT symbol, dca_plan_id, status, cost, t_nav, shares, t_date < COALESCE(application_on,execution_on) AS reversed
         FROM positions WHERE id=? AND dca_plan_id IS NOT NULL`).get(input.id) as {
-          dca_plan_id: number; status: string; cost: number; auto_generated: number; t_nav: number | null; shares: number | null;
+          symbol: string; dca_plan_id: number; status: string; cost: number; reversed: number | null; t_nav: number | null; shares: number | null;
         } | undefined;
       if (!row || (row.status !== "pending" && row.status !== "settled")) return { ok: false as const, error: "找不到可修正的定投记录" };
       const cost = roundDcaMoney(decimal(input.cashDebited).minus(input.feeAmount).toNumber());
       const removed = input.outcome !== "keep";
-      const shares = row.auto_generated && row.t_nav && row.t_nav > 0 ? estimateFundShares(cost, row.t_nav) : row.shares;
-      db.prepare(`UPDATE positions SET cash_debited=?, fee_amount=?, cost=?, shares=?, status=?, closed_on=?, updated_at=? WHERE id=?`)
+      if (!removed && row.reversed) return { ok: false as const, error: "申购归属日早于申请日，请先核对原笔" };
+      const shares = row.t_nav && row.t_nav > 0 ? estimateFundShares(cost, row.t_nav) : row.shares;
+      db.prepare(`UPDATE positions SET auto_generated=0, cash_debited=?, fee_amount=?, cost=?, shares=?, status=?, closed_on=?, updated_at=? WHERE id=?`)
         .run(input.cashDebited, input.feeAmount, cost, shares, removed ? input.outcome : row.status, removed ? beijingTodayISO() : null, new Date().toISOString(), input.id);
       db.prepare(`UPDATE dca_plans SET invested_total=MAX(0, ${investedTotalDeltaSql()}), updated_at=? WHERE id=?`)
         .run(removed ? -row.cost : cost - row.cost, new Date().toISOString(), row.dca_plan_id);
+      if (!removed && row.status === "pending") updateAutoPendingEstimates(row.symbol);
       return { ok: true as const, id: input.id };
     })();
   } catch (error) { return { ok: false, error: error instanceof Error ? error.message : "修正记账失败" }; }

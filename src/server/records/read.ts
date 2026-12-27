@@ -18,8 +18,11 @@ export type InvestmentRecord = {
   name: string;
   manager: string | null;
   planId: number | null;
+  applicationOn?: string | null;
   executionOn: string | null;
   recordedOn: string | null;
+  recordedAt?: string | null;
+  navReceivedAt?: string | null;
   cutoffPeriod: CutoffPeriod | null;
   tDate: string | null;
   confirmedOn: string | null;
@@ -28,10 +31,11 @@ export type InvestmentRecord = {
   shares: number | null;
   status: PositionStatus;
   automatic: number;
+  debitVerified?: number;
   sharesEstimated: number;
 };
 
-type Totals = { count: number; estimatedCents: number; pendingCents: number; confirmedCents: number };
+type Totals = { count: number; settledCents: number; pendingCents: number; verifiedDebitCents: number };
 type PickerFund = { code: string; name: string; manager: string | null };
 type PickerPlan = {
   id: number;
@@ -49,6 +53,7 @@ type PickerPlan = {
 const ESTIMATED_SETTLEMENT = "(p.auto_generated=1 OR p.t_nav IS NOT NULL)";
 const EXECUTION_DATE = "COALESCE(p.execution_on,p.recorded_on)";
 const DEBIT = "COALESCE(p.cash_debited,p.cost)";
+const VERIFIED_DEBIT = "(p.auto_generated=0 AND p.cash_debited IS NOT NULL)";
 const DEBIT_CENTS = `CAST(ROUND((${DEBIT})*100,0) AS INTEGER)`;
 
 const PICKER_PLANS_SQL = `SELECT id,symbol,account,platform_key AS platformKey,amount,frequency,weekday,month_day AS monthDay,status
@@ -114,15 +119,15 @@ function recordQuery(userId: string, filters: RecordFilters, recordFunds: Record
   return {
     values,
     list: `SELECT p.id,p.account,p.platform_key AS platformKey,n.name AS platformName,p.symbol,COALESCE(f.name,p.symbol) AS name,f.manager,
-      p.dca_plan_id AS planId,p.execution_on AS executionOn,p.recorded_on AS recordedOn,
+      p.dca_plan_id AS planId,p.execution_on AS executionOn,COALESCE(p.application_on,p.execution_on) AS applicationOn,p.recorded_on AS recordedOn,p.recorded_at AS recordedAt,p.nav_received_at AS navReceivedAt,
       p.cutoff_period AS cutoffPeriod,p.t_date AS tDate,p.confirmed_on AS confirmedOn,
       ${DEBIT} AS cashDebited,COALESCE(p.fee_amount,0) AS feeAmount,p.shares,p.status,
-      p.auto_generated AS automatic,(p.status='settled' AND ${ESTIMATED_SETTLEMENT}) AS sharesEstimated
+      p.auto_generated AS automatic,${VERIFIED_DEBIT} AS debitVerified,(p.status='settled' AND ${ESTIMATED_SETTLEMENT}) AS sharesEstimated
       ${from} ORDER BY ${EXECUTION_DATE} DESC,p.id DESC`,
     totals: `SELECT COUNT(*) AS count,
-      COALESCE(SUM(CASE WHEN p.auto_generated=1 AND p.status IN ('pending','settled') THEN ${DEBIT_CENTS} END),0) AS estimatedCents,
-      COALESCE(SUM(CASE WHEN p.status='pending' AND p.auto_generated=0 THEN ${DEBIT_CENTS} END),0) AS pendingCents,
-      COALESCE(SUM(CASE WHEN p.status='settled' AND NOT ${ESTIMATED_SETTLEMENT} THEN ${DEBIT_CENTS} END),0) AS confirmedCents ${from}`,
+      COALESCE(SUM(CASE WHEN p.status='settled' THEN ${DEBIT_CENTS} END),0) AS settledCents,
+      COALESCE(SUM(CASE WHEN p.status='pending' THEN ${DEBIT_CENTS} END),0) AS pendingCents,
+      COALESCE(SUM(CASE WHEN p.status IN ('pending','settled') AND ${VERIFIED_DEBIT} THEN ${DEBIT_CENTS} END),0) AS verifiedDebitCents ${from}`,
   };
 }
 

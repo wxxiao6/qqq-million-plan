@@ -52,8 +52,8 @@ export function HoldingCategories({ groups, scope, onChange, narrowed, onReset }
               className={styles.choose} onClick={() => onChange(selected ? "all" : key)}>
               <span className={styles.icon}><Icon size={17} aria-hidden /></span>
               <span>{label}</span>
-              <span className="text-xs font-normal text-muted-foreground">{heldFunds ? `${heldFunds} 只持仓` : `仅待确认 ${summary.pendingCount} 笔`}
-                {heldFunds > 0 && summary.pendingCount > 0 && ` · ${summary.pendingCount} 笔待确认`}</span>
+              <span className="text-xs font-normal text-muted-foreground">{heldFunds ? `${heldFunds} 只持仓` : `仅在途 ${summary.pendingCount} 笔`}
+                {heldFunds > 0 && summary.pendingCount > 0 && ` · ${summary.pendingCount} 笔在途`}</span>
             </button>
           </th>
           {visible ? <>
@@ -73,7 +73,7 @@ export function HoldingCategories({ groups, scope, onChange, narrowed, onReset }
       {categories.length === 0 ? "没有匹配的基金，请调整搜索或平台筛选。" : noMatch ?
         `当前范围没有${HOLDING_FUND_LABELS[scope]}，可选择其他类别或查看全部类别。` :
         <>{narrowed ? "按搜索和平台筛选后的已估值市值计算仓位。" : "按全部已估值市值计算仓位。"}
-          {total.pendingCount > 0 && `待确认 ${total.pendingCount} 笔不计入仓位。`}
+          {total.pendingCount > 0 && `在途 ${total.pendingCount} 笔不计入仓位。`}
           {total.unvaluedCount > 0 && `另有 ${total.unvaluedCount} 笔缺估值，对应类别仅汇总已估值部分。`}</>}
     </footer>
   </section>;

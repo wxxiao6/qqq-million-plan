@@ -118,9 +118,10 @@ describe("D1 NAV chunk", () => {
     const { updateAutoPendingEstimates } = await import("../ledger/recent-pending");
     const { autoEstimateStatement } = await import("../ledger/reconcile-d1");
     const db = getDb();
+    const symbols = ["019547", "016452", "021000", "008971"];
     const cases = [[2.01, 2, 1.01], [10.01, 2, 5.01], [0.29, 2, 0.15], [985.22, 1.2345, 798.07]];
     for (const [index, [cost, nav]] of cases.entries()) {
-      const symbol = `99000${index}`;
+      const symbol = symbols[index];
       db.prepare("INSERT INTO nav_snapshots(symbol,as_of,nav,source) VALUES (?,'2026-11-02',?,'precision-test')").run(symbol, nav);
       db.prepare(`INSERT INTO positions(account,exposure,symbol,cost,status,execution_on,cutoff_period,auto_generated,updated_at)
         VALUES ('alipay','nasdaq',?,?,'pending','2026-11-02','before_15',1,'2026-11-02')`).run(symbol, cost);
@@ -129,7 +130,7 @@ describe("D1 NAV chunk", () => {
     const cloud = new Database(db.serialize());
     try {
       for (const [index, [, , shares]] of cases.entries()) {
-        const symbol = `99000${index}`;
+        const symbol = symbols[index];
         updateAutoPendingEstimates(symbol, "2026-11-03");
         await binding(cloud).batch([autoEstimateStatement(binding(cloud) as unknown as ReconcileD1, symbol, "2026-11-03", "2026-11-03")]);
         for (const database of [db, cloud]) expect(database.prepare("SELECT status,shares FROM positions WHERE symbol=?").get(symbol)).toEqual({ status: "settled", shares });
@@ -142,7 +143,6 @@ describe("D1 NAV chunk", () => {
       expect(cloud.prepare("SELECT dynamic_mv FROM portfolio_snapshots WHERE as_of='2026-11-03'").get()).toEqual({ dynamic_mv: 3.02 });
     } finally {
       cloud.close();
-      db.exec("DELETE FROM positions WHERE symbol LIKE '99000%'; DELETE FROM nav_snapshots WHERE symbol LIKE '99000%'");
     }
   });
 

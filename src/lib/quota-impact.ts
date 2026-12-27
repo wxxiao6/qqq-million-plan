@@ -4,7 +4,7 @@ import { decimal, roundMoney, sumMoney } from "./decimal";
 import { beijingDateISOFromInstant, isISODate } from "./format";
 import { documentedQuotaPool, QUOTA_CHANNELS, quotaEvidenceUrl, quotaRule, type QuotaSummaryRow } from "./nasdaq-quota-summary";
 import { purchasePlatform } from "./purchase-platform";
-import { quotaOrderDay } from "./personal-quota";
+import { subscriptionDate } from "./subscription-date";
 import { defaultQuotaScope, type ChannelKind } from "./quota-math";
 
 export type QuotaObservation = {
@@ -70,18 +70,18 @@ export function buildQuotaRuleIndex(funds: QuotaImpactFund[], observations: Quot
   return index;
 }
 
-type PlanIdentity = Pick<DcaPlanView, "id" | "symbol" | "name" | "channelKind" | "account" | "platformKey">;
+type PlanIdentity = Pick<DcaPlanView, "id" | "symbol" | "name" | "channelKind" | "account" | "platformKey" | "schedule">;
 export type QuotaInstallment = PlanIdentity & { date: string; quotaDate: string; amount: number; platform: ReturnType<typeof purchasePlatform> };
 export type QuotaImpactContext = { today: string; rules: QuotaRuleIndex; installments: QuotaInstallment[] };
 
 export function quotaInstallment(
   plan: PlanIdentity,
-  installment: Pick<DcaInstallment, "date" | "amount" | "cutoffPeriod">,
+  installment: Pick<DcaInstallment, "date" | "amount" | "cutoffPeriod" | "tDate">,
   platform = purchasePlatform(plan, {}),
 ): QuotaInstallment {
   const { id, symbol, name, channelKind, account, platformKey } = plan;
   return { id, symbol, name, channelKind, account, ...(platformKey && { platformKey }), platform, date: installment.date, amount: installment.amount,
-    quotaDate: quotaOrderDay(installment.date, installment.cutoffPeriod ?? "before_15") };
+    quotaDate: installment.tDate ?? subscriptionDate(installment.date, installment.cutoffPeriod ?? "before_15", plan.schedule?.closedDays) };
 }
 
 export function nextQuotaInstallments(

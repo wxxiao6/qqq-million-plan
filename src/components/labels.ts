@@ -35,8 +35,8 @@ export const SUBSCRIBE_LABELS = {
 export type SubscribeStatus = keyof typeof SUBSCRIBE_LABELS;
 
 export const POSITION_STATUS_LABELS = {
-  settled: "已确认",
-  pending: "待确认",
+  settled: "已入账",
+  pending: "在途",
 } as const;
 
 export const DCA_FREQUENCY_LABELS = {

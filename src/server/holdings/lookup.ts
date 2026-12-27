@@ -1,5 +1,6 @@
 /** 纳指代码拉取：统一目录决定成员资格，额度与净值单独读取。 */
 
+import { beijingTodayISO } from "@/lib/format";
 import type { ChannelKind } from "@/lib/quota-math";
 import { getDb } from "../db";
 import { listNasdaqFunds } from "../funds/catalog";
@@ -29,9 +30,9 @@ function latestNav(symbol: string): { nav: number; asOf: string } | null {
   const row = getDb()
     .prepare(
       `SELECT nav, as_of AS asOf FROM nav_snapshots
-       WHERE symbol = ? ORDER BY as_of DESC LIMIT 1`,
+       WHERE symbol = ? AND as_of<=? ORDER BY as_of DESC LIMIT 1`,
     )
-    .get(symbol) as { nav: number; asOf: string } | undefined;
+    .get(symbol, beijingTodayISO()) as { nav: number; asOf: string } | undefined;
   return row ?? null;
 }
 

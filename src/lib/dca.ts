@@ -49,12 +49,16 @@ export type DcaInput = {
   nextDebitDate?: string | null;
   note?: string | null;
   execution?: DcaExecutionInput | null;
+  /** First application evidence. These fields never imply a debit. */
+  appliedAt?: string | null;
+  tDate?: string | null;
   cutoffPeriod?: "before_15" | "after_15";
 };
 
 export type DcaExecutionInput = {
   status: DcaExecutionStatus;
   executionDate?: string | null;
+  appliedAt?: string | null;
   tDate?: string | null;
   actualCashDebited?: number | null;
   actualFeeAmount?: number | null;
@@ -69,6 +73,7 @@ export type DcaShareCandidate = {
   agencyStatus: string | null;
   directDailyLimit?: number | null;
   agencyDailyLimit?: number | null;
+  closedDays?: Record<DcaChannelKind, string[]>;
 };
 
 export type DcaPlanView = {
@@ -152,7 +157,7 @@ export function deriveNextDebitDate(input: {
   return cursor;
 }
 
-/** 目前只排除周末；基金节假日须按实际扣款记录处理。 */
+/** 先按工作日推进，基金休市由期次生成器过滤。 */
 function nextWeekday(date: string): string {
   const day = isoWeekday(date);
   return day === 6 ? shiftISO(date, 2) : day === 7 ? shiftISO(date, 1) : date;
@@ -261,7 +266,7 @@ export function normalizeDcaFee(
   return { ok: true, feeKind: kind, feeValue };
 }
 
-/** 金额按人民币分四舍五入；定投金额是实际扣款总额，手续费从中拆出。 */
+/** 金额按人民币分四舍五入；计划金额为含费记账金额，手续费从中拆出。 */
 export function calculateDcaFee(
   grossAmount: number,
   feeKind: DcaFeeKind | null | undefined,
@@ -323,19 +328,19 @@ export function validateDcaInput(input: DcaInput): string | null {
   const frequency = input.frequency as DcaFrequency;
   if (frequency === "weekly" || frequency === "biweekly") {
     const weekday = input.weekday;
-    if (weekday == null || weekday < 1 || weekday > 7) {
+    if (weekday == null || !Number.isInteger(weekday) || weekday < 1 || weekday > 5) {
       return "请选择周几";
     }
   }
   if (frequency === "monthly") {
     const monthDay = input.monthDay;
-    if (monthDay == null || monthDay < 1 || monthDay > 28) {
+    if (monthDay == null || !Number.isInteger(monthDay) || monthDay < 1 || monthDay > 28) {
       return "请选择几号（1–28）";
     }
   }
   if (!isISODate(input.startDate)) return "起始日格式须为 YYYY-MM-DD";
   if (input.nextDebitDate && !isISODate(input.nextDebitDate)) {
-    return "下次扣款日格式须为 YYYY-MM-DD";
+    return "下次执行日格式须为 YYYY-MM-DD";
   }
   return null;
 }

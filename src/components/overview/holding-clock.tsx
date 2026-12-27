@@ -96,7 +96,7 @@ export function HoldingClock({ ledger, custom, today }: { ledger: string | null;
             <strong>{custom ? "手动校正" : "按账本计算"}</strong>
             <p className="mt-1 text-muted-foreground">
               {ledger ? `账本最早已确认持仓为 ${ledger}` : "尚未找到有日期的已确认纳指持仓"}
-              。优先用确认日，缺失时用交易日或记录日。待确认和系统估算的份额不计入。
+              。优先用确认日，缺失时用交易日或记录日。在途和系统估算的份额不计入。
             </p>
             {duration && (
               <p className="mt-2">

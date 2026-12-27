@@ -65,7 +65,7 @@ describe("投资总览", () => {
   });
 });
 
-it("按持仓页收益日拆分单日贡献，剔除旧日和无收益的基金，待确认按渠道单列", () => {
+it("按持仓页收益日拆分单日贡献，剔除旧日和无收益的基金，在途按渠道单列", () => {
   const input = holdings(
     row(1, { today: -10.25 }), row(2, { account: "alipay", today: 0.15 }),
     row(3, { symbol: "008986", exposure: "fund", navAsOf: "2026-11-09", today: 3.12 }),

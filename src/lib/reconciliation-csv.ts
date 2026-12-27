@@ -1,3 +1,4 @@
+import { validSubscriptionDate } from "./subscription-date";
 import { ACCOUNT_LABELS, PLATFORM_ORDER, type AccountKey } from "@/components/labels";
 import { decimal } from "@/lib/decimal";
 import { isISODate } from "@/lib/format";
@@ -10,11 +11,11 @@ export const MAX_RECONCILIATION_FILES = 10;
 export const RECONCILIATION_COLUMNS = {
   account: ["购买平台", "平台", "购买账户", "account"],
   symbol: ["基金代码", "代码", "symbol", "fund_code"],
-  executionOn: ["申购日期", "执行日", "申购日", "execution_on"],
+  executionOn: ["实际申购日", "申购日期", "申购日", "application_on", "执行日", "execution_on"],
   cash: ["实际扣款", "扣款金额", "实际扣款金额", "cash_debited"],
   fee: ["手续费", "申购费", "fee_amount"],
   shares: ["确认份额", "成交份额", "份额", "shares"],
-  tDate: ["T日", "计价T日", "t_date"],
+  tDate: ["T日", "申购归属日", "计价T日", "t_date"],
   confirmedOn: ["确认日期", "份额确认日期", "确认日", "confirmed_on"],
   cutoff: ["受理时段", "受理时间", "cutoff_period"],
   reference: ["平台流水号", "流水号", "订单号", "transaction_id", "reference"],
@@ -27,6 +28,7 @@ export type StatementRow = {
   account: AccountKey;
   platformKey?: string;
   symbol: string;
+  /** Platform application day. Keep the CSV key stable for stored receipt signatures. */
   executionOn: string;
   cashCents: number;
   feeCents: number;
@@ -50,7 +52,7 @@ export function suggestStatementMapping(headers: string[]): ColumnMapping {
   const result: ColumnMapping = {};
   for (const field of RECONCILIATION_FIELDS) {
     const aliases = RECONCILIATION_COLUMNS[field].map(key);
-    const index = names.findIndex((name) => aliases.includes(name));
+    const index = aliases.map(alias => names.indexOf(alias)).find(column => column >= 0) ?? -1;
     if (index >= 0) result[field] = index;
   }
   return result;
@@ -102,9 +104,9 @@ export function normalizeStatementRow(draft: DraftStatementRow, today: string, p
   const [executionOn, tDate, confirmedOn] = [cells.executionOn, cells.tDate, cells.confirmedOn].map((value) => value.replaceAll("/", "-"));
   if (![executionOn, tDate, confirmedOn].every(isISODate)) return "申购日、T 日和确认日期须为有效日期";
   const cutoff = ["before_15", "15:00 前", "15:00前"].includes(cells.cutoff) ? "before_15"
-    : ["after_15", "15:00 后", "15:00后"].includes(cells.cutoff) ? "after_15" : null;
-  if (!cutoff) return "受理时段须为 15:00 前或后";
-  if (executionOn > tDate || (cutoff === "after_15" && executionOn === tDate) || tDate > confirmedOn || confirmedOn > today) {
+    : ["after_15", "15:00 起", "15:00 后", "15:00后"].includes(cells.cutoff) ? "after_15" : null;
+  if (!cutoff) return "受理时段须为 15:00 前或 15:00 起";
+  if (!validSubscriptionDate(executionOn, tDate) || tDate > confirmedOn || confirmedOn > today) {
     return "申购日、T 日和确认日期的顺序不合法";
   }
   const cashCents = cents(cells.cash);

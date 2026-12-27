@@ -204,7 +204,7 @@ export function HoldingsExplorer({ positions, history, today, names, managers, q
           {!mobile && <p className="mt-1 text-sm text-muted-foreground">按基金汇总，可展开查看各购买平台。</p>}
         </div>
         <div className="flex items-center gap-3">
-          <p aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">{scope !== "all" && <span className="sr-only">{HOLDING_FUND_LABELS[scope]}，</span>}显示 {groups.length} 只基金{groups.length > settledFundCount && `，其中 ${groups.length - settledFundCount} 只仅待确认`}</p>
+          <p aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">{scope !== "all" && <span className="sr-only">{HOLDING_FUND_LABELS[scope]}，</span>}显示 {groups.length} 只基金{groups.length > settledFundCount && `，其中 ${groups.length - settledFundCount} 只仅在途`}</p>
           <button type="button" onClick={resetFilters} disabled={!canReset}
             className="inline-flex min-h-10 items-center gap-1.5 rounded-lg px-3 text-sm text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-copper disabled:opacity-40">
             <RotateCcw className="size-3.5" aria-hidden="true" />恢复默认
@@ -243,7 +243,7 @@ function HoldingCard({ group, showNumbers, fundOptions, fundManagers, syncError 
     {mobile ? <summary className="phone-holding-row">
       <span className="font-medium leading-snug wrap-anywhere">{group.name}</span>
       <strong><PrivateValue visible={showNumbers}><Money value={group.marketValue} /></PrivateValue></strong>
-      <span className="text-xs text-muted-foreground">{group.symbol}{group.pendingCount > 0 && ` · ${group.pendingCount} 笔待确认`}{group.unvaluedCount > 0 && " · 缺估值"}</span>
+      <span className="text-xs text-muted-foreground">{group.symbol}{group.pendingCount > 0 && ` · ${group.pendingCount} 笔在途`}{group.unvaluedCount > 0 && " · 缺估值"}</span>
       <span className="text-xs"><PrivateValue visible={showNumbers}><Money value={group.holdingPnl} signed /></PrivateValue></span>
       <ChevronDown size={15} aria-hidden />
     </summary> : <summary className="grid cursor-pointer list-none items-center gap-x-4 gap-y-3 px-5 py-4 hover:bg-muted/25 pc:grid-cols-[minmax(0,1fr)_minmax(0,32rem)_auto] [&::-webkit-details-marker]:hidden">
@@ -255,7 +255,7 @@ function HoldingCard({ group, showNumbers, fundOptions, fundManagers, syncError 
           {group.navAsOf ? ` · 净值日 ${group.navAsOf}` : ""}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          {[sourceDescription(group), group.pendingCount > 0 && `${group.pendingCount} 笔待确认申购`].filter(Boolean).join(" · ")}
+          {[sourceDescription(group), group.pendingCount > 0 && `${group.pendingCount} 笔在途申购`].filter(Boolean).join(" · ")}
           {group.unvaluedCount ? ` · ${group.unvaluedCount} 笔估值缺口` : ""}
         </p>
       </div>
@@ -321,9 +321,9 @@ function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers
       <CardMetric label="持仓收益"><PrivateValue visible={showNumbers}><Money value={channel.holdingPnl} signed /></PrivateValue></CardMetric>
     </div>
     {channel.pendingPositions.length ? <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs">
-      <span className="text-muted-foreground">待确认资金 <PrivateValue visible={showNumbers}><Money value={channel.pendingCash} /></PrivateValue></span>
+      <span className="text-muted-foreground">在途资金 <PrivateValue visible={showNumbers}><Money value={channel.pendingCash} /></PrivateValue></span>
       <PendingHoldingsDialog positions={channel.pendingPositions} names={fundOptions} managers={fundManagers}
-        trigger={<button type="button" className="font-medium text-copper underline underline-offset-4">查看 {channel.pendingPositions.length} 笔待确认 →</button>} />
+        trigger={<button type="button" className="font-medium text-copper underline underline-offset-4">查看 {channel.pendingPositions.length} 笔在途 →</button>} />
     </div> : null}
   </article>;
 }

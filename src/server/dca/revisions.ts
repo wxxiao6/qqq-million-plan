@@ -4,7 +4,7 @@ import { beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import type { ReconcileD1 } from "../ledger/reconcile-d1";
 import type { DcaWriteResult } from "./index";
 import { resolveNamedPlatform } from "../platforms/named";
-import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "./revision-storage";
+import { closuresSql, dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "./revision-storage";
 
 export type DcaRevisionEdit = DcaInput & { id: number; effectiveOn: string; expectedRevision: number };
 
@@ -32,7 +32,7 @@ async function changeRevision(db: ReconcileD1, change: RevisionChange, today: st
   if (!isISODate(effectiveOn) || effectiveOn <= today) return { ok: false, error: "请选择今天之后的生效日期" };
   const bind = (sql: string, ...args: (string | number | null)[]) => db.prepare(sql).bind(...args);
   const [plans] = await db.batch([bind(`SELECT p.*, p.share_class AS shareClass, p.channel_kind AS channelKind, p.platform_key AS platformKey,
-    ${dcaRevisionsSql("p")} AS revisions_json,
+    ${dcaRevisionsSql("p")} AS revisions_json, ${closuresSql()} AS closures_json,
     EXISTS (SELECT 1 FROM nasdaq_funds f WHERE f.code=p.symbol AND f.share_class=p.share_class AND f.currency='CNY' AND f.market_type='otc') AS eligible
     FROM dca_plans p WHERE p.id=? AND p.exposure='nasdaq'`, id)]);
   const plan = plans.results[0] as RevisionPlan | undefined;
@@ -78,7 +78,7 @@ async function changeRevision(db: ReconcileD1, change: RevisionChange, today: st
   if (!edit && pending?.effectiveOn !== effectiveOn) return { ok: false, error: STALE };
   if (revision) schedule.revisions.push(revision);
   const from = plan.imported_through ? shiftISO(plan.imported_through, 1) : plan.start_date;
-  const nextDate = nextDcaScheduleInstallment(schedule, from).date;
+  const nextDate = nextDcaScheduleInstallment(schedule, from)?.date ?? null;
   const statements = [
     bind(`INSERT INTO app_kv(key,value) SELECT '__dca_revision_guard__',NULL WHERE NOT EXISTS (
       SELECT 1 FROM dca_plans WHERE id=? AND schedule_revision=? AND ended_at IS NULL AND status=?

@@ -1,5 +1,5 @@
 import { saveRecentNavHistory } from "../ledger/recent-pending";
-/** 任务 B：写入净值并重算估值；待确认申购的净值匹配及结转规则见 docs/dca-pending-rules.md。 */
+/** 任务 B：写入净值并重算估值；在途申购的净值匹配及结转规则见 docs/dca-pending-rules.md。 */
 
 import { beijingTodayISO } from "@/lib/format";
 import type { NasdaqShareSituation } from "@/lib/market";
@@ -12,30 +12,14 @@ export type NavJobResult =
   | { ok: true; bizDate: string; netInflow: number }
   | { ok: false; error: string };
 
-function writeNavForHeld(shares: NasdaqShareSituation[], held: Set<string>) {
-  const db = getDb();
-  const read = db.prepare(
-    `SELECT source FROM nav_snapshots WHERE symbol = ? AND as_of = ?`,
-  );
-  const upsert = db.prepare(
-    `INSERT INTO nav_snapshots (symbol, as_of, nav, source) VALUES (?, ?, ?, 'auto')
-     ON CONFLICT(symbol, as_of) DO UPDATE SET nav = excluded.nav, source = 'auto'`,
-  );
-
+function writeNavForHeld(shares: NasdaqShareSituation[], held: Set<string>, now: Date) {
   for (const share of shares) {
     if (!held.has(share.symbol)) continue;
-    if (share.navHistory?.length) saveRecentNavHistory(share.symbol, share.navHistory);
-    if (share.priorNav != null && Number.isFinite(share.priorNav) && share.priorNav > 0 &&
-        share.priorNavDate && share.navDate && share.priorNavDate < share.navDate) {
-      const prior = read.get(share.symbol, share.priorNavDate) as { source: string | null } | undefined;
-      if (prior?.source !== "manual") upsert.run(share.symbol, share.priorNavDate, share.priorNav);
-    }
-    if (share.nav == null || !share.navDate) continue;
-    const existing = read.get(share.symbol, share.navDate) as
-      | { source: string | null }
-      | undefined;
-    if (existing?.source === "manual") continue;
-    upsert.run(share.symbol, share.navDate, share.nav);
+    const history = [...(share.navHistory ?? [])];
+    if (share.priorNav != null && share.priorNavDate && share.navDate && share.priorNavDate < share.navDate)
+      history.push({ asOf: share.priorNavDate, nav: share.priorNav });
+    if (share.nav != null && share.navDate) history.push({ asOf: share.navDate, nav: share.nav });
+    if (history.length) saveRecentNavHistory(share.symbol, history, now, "auto");
   }
 }
 
@@ -79,7 +63,7 @@ export function runNavScan(input?: {
   try {
     const run = db.transaction(() => {
       const held = heldNasdaqSymbols();
-      writeNavForHeld(fetched.shares, held);
+      writeNavForHeld(fetched.shares, held, now);
       const netInflow = 0;
       if (input?.failAfterPost) throw new Error("forced-fail");
       const marketValue = getDynamicMarketValue(bizDate);

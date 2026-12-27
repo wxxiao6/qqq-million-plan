@@ -57,7 +57,7 @@ export function CorrectRecord({ record }: { record: CorrectionInput }) {
         <FormError error={error} />
         <fieldset disabled={busy} className="grid grid-cols-2 gap-3">
           <div className="grid gap-2">
-            <Label htmlFor={`${id}-cash`}>记账金额</Label>
+            <Label htmlFor={`${id}-cash`}>实际扣款金额</Label>
             <Input id={`${id}-cash`} name="cashDebited" type="number" min="0.01" step="0.01" defaultValue={record.cashDebited} required />
           </div>
           <div className="grid gap-2">
@@ -67,7 +67,7 @@ export function CorrectRecord({ record }: { record: CorrectionInput }) {
           <div className="col-span-2 grid gap-2">
             <Label htmlFor={`${id}-outcome`}>记录状态</Label>
             <select id={`${id}-outcome`} className="h-10 rounded-lg border border-border bg-card px-3 text-sm" value={outcome} onChange={(event) => setOutcome(event.target.value as typeof outcome)}>
-              <option value="keep">保留记录</option>
+              <option value="keep">按平台实扣修正原记录</option>
               <option value="failed">申购失败</option>
               <option value="cancelled">已撤单</option>
             </select>

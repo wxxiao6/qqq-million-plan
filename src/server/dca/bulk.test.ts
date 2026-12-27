@@ -18,6 +18,31 @@ function plans() {
 }
 
 describe("批量建立既有定投", () => {
+  it("首期 T 早于申请日，批量预览和直接提交均拒绝", async () => {
+    const [code] = symbols(1);
+    const source = { text: [minimal + ",首期申请时间,平台申购归属日",
+      `京东,${code},100,每日,${today},补录已有,${today} 14:59,2026-11-06`].join("\n"), defaultAccount: "" };
+    const db = localFundDatabase(ledger.db);
+    expect((await previewDcaBulk(db, source, today)).rows).toMatchObject([{ state: "invalid" }]);
+    expect(await commitDcaBulk(db, source, [{ line: 2 }], today, today)).toMatchObject([{ state: "failed" }]);
+    expect(plans()).toEqual([]);
+  });
+  it("批量补录与单笔创建按相同的首期证据和 15:00 分界处理", async () => {
+    const [code] = symbols(1);
+    const source = { text: [minimal + ",首期申请时间,平台申购归属日",
+      `京东,${code},100,每日,${today},补录已有,${today} 15:00,`,
+      `支付宝,${code},100,每日,${today},补录已有,${today} 15:00,${today}`,
+    ].join("\n"), defaultAccount: "" };
+    const db = localFundDatabase(ledger.db);
+    const { rows } = await previewDcaBulk(db, source, today);
+    expect(rows).toMatchObject([{ firstDate: future }, { firstDate: today }]);
+    const selections = rows.map(({ line, receipt }) => ({ line, confirmedBackfill: receipt }));
+    expect(await commitDcaBulk(db, source, selections, today, today)).toMatchObject([{ state: "created" }, { state: "created" }]);
+    expect(ledger.db.prepare("SELECT account,t_date,t_date_source FROM positions").all())
+      .toEqual([{ account: "alipay", t_date: today, t_date_source: "platform" }]);
+    expect(ledger.db.prepare("SELECT account,first_t_source FROM dca_plans ORDER BY account").all())
+      .toEqual([{ account: "alipay", first_t_source: "platform" }, { account: "jd", first_t_source: "inferred" }]);
+  });
   it("预览与提交 5 项京东和 10 项支付宝计划，相同代码允许跨平台，重复和错误日期零写入", async () => {
     const funds = symbols(10);
     const jd = funds.slice(0, 5).map((code) => `京东,${code},20,每日,${future},`);

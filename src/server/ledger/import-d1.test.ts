@@ -39,7 +39,12 @@ it("matches SQLite for manual updates and atomic CSV imports", async () => {
   await both(() => actions.savePortfolioSnapshot({ asOf: "2025-01-01", dynamicMv: 42 }));
   for (const table of ["positions", "nav_snapshots", "portfolio_snapshots"]) {
     const normalize = (db: Database.Database) => db.prepare(`SELECT * FROM ${table} ORDER BY rowid`).all().map((row) => {
-      const copy = { ...(row as Record<string, unknown>) }; delete copy.updated_at; return copy;
+      const copy = { ...(row as Record<string, unknown>) }; delete copy.updated_at;
+      if (table === "nav_snapshots") {
+        expect(copy.received_at).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+        delete copy.received_at;
+      }
+      return copy;
     });
     expect(normalize(cloud)).toEqual(normalize(local));
   }

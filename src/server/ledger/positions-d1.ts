@@ -14,7 +14,7 @@ const ROW_SIGNATURE = `SELECT json_array(id,account,platform_key,user_id,exposur
 function duplicateMessage(rows: Array<{ status: string }>): string | null {
   if (!rows.length) return null;
   if (rows.some((row) => row.status === "settled")) return "该购买平台已有此基金的持仓，请在持仓管理中编辑已有持仓";
-  return "该购买平台已有此基金的待确认申购，请在持仓管理中处理原有记录";
+  return "该购买平台已有此基金的在途申购，请在持仓管理中处理原有记录";
 }
 
 export async function savePositionD1(db: ReconcileD1, input: PositionInput, userId?: string): Promise<Result> {
@@ -27,7 +27,7 @@ export async function savePositionD1(db: ReconcileD1, input: PositionInput, user
   const symbol = input.symbol.trim();
   if (!symbol) return { ok: false, error: "基金代码不能为空" };
   if (!["settled", "pending"].includes(input.status)) return { ok: false, error: "状态不合法" };
-  if (input.status === "pending") return { ok: false, error: "请使用“补录待确认申购”录入扣款" };
+  if (input.status === "pending") return { ok: false, error: "请使用“记录实际申购”录入扣款" };
   const amounts = resolveHoldingNumbers(input);
   if (!amounts.ok) return amounts;
   const id = input.id ?? -1;
@@ -38,7 +38,7 @@ export async function savePositionD1(db: ReconcileD1, input: PositionInput, user
   ]);
   const existing = existingRows.results[0] as Existing | undefined;
   if (input.id && !existing) return { ok: false, error: "找不到持仓" };
-  if (existing && (existing.status !== "settled" || existing.dca_plan_id != null)) return { ok: false, error: "请使用待确认处理操作；定投持仓不可在此改写" };
+  if (existing && (existing.status !== "settled" || existing.dca_plan_id != null)) return { ok: false, error: "请使用在途处理操作；定投持仓不可在此改写" };
   if (existing && (existing.platform_key || destination.platformKey) &&
       ((existing.platform_key ?? null) !== destination.platformKey || existing.user_id !== userId)) {
     return { ok: false, error: "已有持仓的购买平台不可更改" };
@@ -69,7 +69,7 @@ export async function deletePositionD1(db: ReconcileD1, id: number): Promise<Res
   const [rows] = await db.batch([db.prepare(`SELECT status,dca_plan_id,(${ROW_SIGNATURE}) AS fingerprint FROM positions WHERE id=?`).bind(id, id)]);
   const row = rows.results[0] as Pick<Existing, "status" | "dca_plan_id" | "fingerprint"> | undefined;
   if (!row) return { ok: false, error: "找不到持仓" };
-  if (row.status === "pending" || row.dca_plan_id != null) return { ok: false, error: "待确认申购请标记失败或撤单；定投持仓不可直接删除" };
+  if (row.status === "pending" || row.dca_plan_id != null) return { ok: false, error: "在途申购请标记失败或撤单；定投持仓不可直接删除" };
   try {
     await db.batch([
       db.prepare(`INSERT INTO app_kv(key,value) SELECT '__position_delete_guard__',NULL WHERE (${ROW_SIGNATURE}) IS NOT ?`).bind(id, row.fingerprint),

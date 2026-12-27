@@ -22,13 +22,14 @@ export function MobileDcaSummary({ summary: s, today, scope, todayHref, tools }:
     </div>
     <dl className="month-totals">
       <div><dt>本月预计</dt><dd><DcaAmount value={s.monthProjected} /></dd></div>
-      <div><dt>已确认含估算</dt><dd><DcaAmount value={sumMoney([s.monthConfirmed, s.monthEstimated])} /></dd></div>
-      <div><dt>待确认</dt><dd><DcaAmount value={s.monthPending} /></dd></div>
+      <div><dt>本月已入账</dt><dd><DcaAmount value={s.monthSettled} /></dd></div>
+      <div><dt>在途</dt><dd><DcaAmount value={s.monthPending} /></dd></div>
     </dl>
+    <p className="mt-2 text-xs">本月已核实实扣 <DcaAmount value={s.monthVerifiedDebit} /></p>
     <details className="asset-notes"><summary>{scope} · {s.planCount} 项计划 <ChevronDown size={14} /></summary>
       <p>{s.fundCount} 只基金 · {s.platformCount} 个平台</p>
       <p>本月已记账 <DcaAmount value={s.monthRecorded} /> · 待记账 <DcaAmount value={s.monthPlanned} /></p>
-      <p>本月实际定投含自动确认，待确认部分在确认后计入。</p>
+      <p>按归属日净值自动入账，系统记账不代表平台实扣。</p>
     </details>
     <div className="plan-tools">{tools}</div>
   </section>;

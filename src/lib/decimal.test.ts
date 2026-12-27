@@ -3,8 +3,8 @@ import { decimal, estimateFundShares, roundDecimal, roundMoney, sumMoney } from 
 import { formatMoney, formatNav, formatPercent, formatQty, formatSignedMoney } from "./format";
 import { resolveHoldingNumbers } from "./holding-input";
 import { lotDayPnl, lotMarketValue } from "./formulas";
-import { calculateDcaFee } from "./dca";
-import { summarizeDcaAmounts } from "./dca-dashboard";
+import { calculateDcaFee, type DcaPlanView } from "./dca";
+import { summarizeDcaPlans } from "./dca-dashboard";
 import { groupHoldingChannels, groupNasdaqHoldings, summarizeNasdaqHoldings } from "./holdings-dashboard";
 import { parseMarketShare } from "./market";
 import type { PositionDetail } from "@/server/ledger";
@@ -64,6 +64,8 @@ describe("统一基金计算精度", () => {
   it("大量分金额定投累计保持精确", () => {
     expect(sumMoney(Array(10000).fill(0.01))).toBe(100);
     const records = Array.from({ length: 1000 }, () => ({ planId: 1, executionOn: "2026-11-03", recordedOn: "2026-11-03", cashDebited: 0.01, status: "settled" }));
-    expect(summarizeDcaAmounts([], records, "2026-11-03")).toEqual({ daily: 10, monthly: 10, total: 10 });
+    const plan = { id: 1, status: "paused", channelKind: "agency", account: "jd" } as DcaPlanView;
+    expect(summarizeDcaPlans([plan], records, {}, "2026-11-03"))
+      .toMatchObject({ todayRecorded: 10, monthRecorded: 10, monthSettled: 10 });
   });
 });

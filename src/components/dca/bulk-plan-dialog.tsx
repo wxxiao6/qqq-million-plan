@@ -173,9 +173,10 @@ export function BulkPlanDialog() {
           {filename ? <p className="text-xs text-muted-foreground">已读取 {filename}，可在上方检查或修改。</p> : null}
           <div className="space-y-1 rounded-xl bg-muted/50 p-3.5 text-xs leading-relaxed text-muted-foreground">
             <p>支持 UTF-8 CSV 或直接粘贴电子表格，每批最多 {MAX_DCA_BULK_ROWS} 项。平台列可填写已保存的平台名称，留空时使用默认平台。基金代码请保留前导零。</p>
-            <p>频率可填每日、每周、每两周或每月。每周与每两周的周期日填 1–7（周一为 1），每月填 1–28。</p>
+            <p>频率可填每日、每周、每两周或每月。每周与每两周的周期日填 1–5（周一为 1），每月填 1–28。</p>
             <p>日期格式为 YYYY-MM-DD。过去的起始日期请在补录方式列填写「补录已有」，预览会列出将生成的记账。</p>
-            <p>受理时段留空按 15:00 前处理。手续费类型可填费率或固定金额，费率列的 0.1 表示 0.1%。</p>
+            <p>首期优先填平台申购归属日，也可填北京时间的首期申请时间（YYYY-MM-DD HH:mm）。15:00 起归下一开放日。</p>
+            <p>常规受理时段留空按 15:00 前处理。手续费类型可填费率或固定金额，费率列的 0.1 表示 0.1%。</p>
           </div>
         </div> : <div className="space-y-4">
           <table className="stacked-list bulk-plan-list w-full border-collapse text-left text-sm">

@@ -4,11 +4,11 @@ import { beijingClock } from "@/lib/job-schedule";
 import { assessQuotaImpacts, quotaImpactKey, quotaInstallment, type QuotaInstallment, type QuotaRuleIndex } from "@/lib/quota-impact";
 import { defaultQuotaScope, type ChannelKind } from "@/lib/quota-math";
 import { scheduledMarketClosure } from "@/lib/us-stock-session";
-import { dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
+import { closuresSql, dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
 import type { ReconcileD1 } from "../ledger/reconcile-d1";
 
 type Plan = StoredDcaSchedule & {
-  id: number; symbol: string; name: string; channelKind: ChannelKind; account: string; platformKey: string | null;
+  id: number; importedThrough: string | null; symbol: string; name: string; channelKind: ChannelKind; account: string; platformKey: string | null;
 };
 type Order = {
   planId: number; date: string; status: string; cash: number; cutoff: "before_15" | "after_15"; tDate: string | null;
@@ -28,14 +28,13 @@ export async function readQuotaNotice(db: ReconcileD1, userId: string | null, no
   const today = beijingTodayISO(now);
   const from = shiftISO(today, -6);
   // A single valid receipt is enough here. Check each user's individual gaps below.
-  const [runs, receipts, closures, reviewTable] = await db.batch([
+  const [runs, receipts, closures] = await db.batch([
     db.prepare("SELECT collection_status AS state FROM quota_collection_runs WHERE biz_date=? ORDER BY started_at DESC LIMIT 1").bind(today),
     db.prepare(`SELECT 1 FROM quota_collection_runs c JOIN quota_ingestion_runs r ON r.collection_run_id=c.run_id
       WHERE c.biz_date=? AND r.status='accepted' AND r.accepted_count>0 AND date(r.observed_at,'+8 hours')=c.biz_date
       AND (EXISTS(SELECT 1 FROM quota_observations WHERE idempotency_key=r.idempotency_key)
         OR EXISTS(SELECT 1 FROM quota_exchange_observations WHERE idempotency_key=r.idempotency_key)) LIMIT 1`).bind(today),
     db.prepare("SELECT key FROM app_kv WHERE key BETWEEN ? AND ?").bind(`us-market-closed:${from}`, `us-market-closed:${today}`),
-    db.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='dca_quota_reviews'").bind(),
   ]);
   const received = receipts.results.length > 0;
   const failed = (runs.results[0] as { state: string } | undefined)?.state === "failed";
@@ -47,20 +46,20 @@ export async function readQuotaNotice(db: ReconcileD1, userId: string | null, no
   if (!userId) return notice;
 
   // A reviewed non-debit has no position. Do not count it as a scheduled order again.
-  const exclusions = reviewTable.results.length ? `UNION ALL
+  const exclusions = `UNION ALL
     SELECT r.plan_id,r.execution_on,'not_debited',0,NULL,NULL FROM dca_quota_reviews r
     JOIN dca_plans p ON p.id=r.plan_id WHERE p.user_id=? AND r.execution_on BETWEEN ? AND ?
-      AND r.outcome='not_debited'` : "";
+      AND r.outcome IN ('not_debited','pending')`;
   const [plans, orders, quotes] = await db.batch([
-    db.prepare(`SELECT p.id,p.symbol,f.name,p.account,p.platform_key AS platformKey,p.channel_kind AS channelKind,
+    db.prepare(`SELECT p.id,p.imported_through AS importedThrough,p.symbol,f.name,p.account,p.platform_key AS platformKey,p.channel_kind AS channelKind,
       p.start_date,p.frequency,p.weekday,p.month_day,p.amount,p.fee_kind,p.fee_value,p.cutoff_period,
-      ${dcaRevisionsSql("p")} AS revisions_json
+      p.first_t_date,p.first_t_source,p.first_application_on,p.first_execution_on,p.first_cutoff_period, ${dcaRevisionsSql("p")} AS revisions_json, ${closuresSql()} AS closures_json
       FROM dca_plans p JOIN nasdaq_funds f ON f.code=p.symbol AND f.share_class=p.share_class
       WHERE p.user_id=? AND p.exposure='nasdaq' AND p.status='active' AND p.ended_at IS NULL
         AND f.venue='otc' AND f.currency='CNY' AND p.start_date<=? ORDER BY p.id`).bind(userId, today),
     db.prepare(`SELECT dca_plan_id AS planId,execution_on AS date,status,COALESCE(cash_debited,cost+fee_amount) AS cash,
       cutoff_period AS cutoff,t_date AS tDate FROM positions WHERE user_id=? AND dca_plan_id IS NOT NULL
-      AND execution_on BETWEEN ? AND ? ${exclusions}`).bind(userId, from, today, ...(exclusions ? [userId, from, today] : [])),
+      AND execution_on BETWEEN ? AND ? ${exclusions}`).bind(userId, from, today, userId, from, today),
     // Read official observations, not the radar's secondary quotes. A valid paused rule is not a collection gap.
     db.prepare(`SELECT date(q.observed_at,'+8 hours') AS day,q.code,q.share_class AS shareClass,
       q.channel_kind AS channel,q.status AS state,q.daily_limit AS cap,q.quota_scope AS scope,
@@ -87,20 +86,22 @@ export async function readQuotaNotice(db: ReconcileD1, userId: string | null, no
 
   const installments: QuotaInstallment[] = [];
   for (const plan of plans.results as Plan[]) {
+    const schedule = readDcaSchedule(plan);
     const recorded = (orders.results as Order[]).filter(order => order.planId === plan.id);
     for (const order of recorded) {
       if (order.status !== "pending" && order.status !== "settled") continue;
-      const item = quotaInstallment(plan, { date: order.date, amount: order.cash, cutoffPeriod: order.cutoff });
-      item.quotaDate = order.tDate ?? item.quotaDate;
+      const item = quotaInstallment({ ...plan, schedule }, { date: order.date, amount: order.cash, cutoffPeriod: order.cutoff, tDate: order.tDate ?? undefined });
       if (item.quotaDate === today) installments.push(item);
     }
-    for (const due of dcaInstallments(readDcaSchedule(plan), from, today, recorded.map(order => order.date))) {
+    const first = plan.importedThrough && plan.importedThrough >= from ? shiftISO(plan.importedThrough, 1) : from;
+    for (const due of dcaInstallments(schedule, first, today, recorded.map(order => order.date))) {
       if (!trading(due.date)) continue;
-      const item = quotaInstallment(plan, due);
+      const item = quotaInstallment({ ...plan, schedule }, due);
       if (item.quotaDate === today) installments.push(item);
-      if (due.date === today && !overdue && !failure && !received) continue;
-      if (!seen.has(`${due.date}:${quotaImpactKey(plan.symbol, plan.channelKind)}`)) {
-        notice.gaps.push({ date: due.date, name: plan.name, code: plan.symbol, channel: plan.channelKind });
+      if (item.quotaDate > today || !trading(item.quotaDate)) continue;
+      if (item.quotaDate === today && !overdue && !failure && !received) continue;
+      if (!seen.has(`${item.quotaDate}:${quotaImpactKey(plan.symbol, plan.channelKind)}`)) {
+        notice.gaps.push({ date: item.quotaDate, name: plan.name, code: plan.symbol, channel: plan.channelKind });
       }
     }
   }

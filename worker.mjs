@@ -4,7 +4,7 @@ import { handleMarketJob, MARKET_JOB_PATH, runCloudMarket } from "./src/server/j
 import { checkQuotaReceipt } from "./src/server/jobs/quota-status.ts";
 import { JOB_CRONS } from "./src/lib/job-schedule.ts";
 
-export default {
+const worker = {
   fetch(request, env, ctx) {
     if (new URL(request.url).pathname === MARKET_JOB_PATH) return handleMarketJob(request, env.DB, env.CLOUD_JOB_TOKEN);
     return handler.fetch(request, env, ctx);
@@ -20,3 +20,5 @@ export default {
     }
   },
 };
+
+export default worker;

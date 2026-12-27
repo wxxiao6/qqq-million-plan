@@ -1,5 +1,6 @@
 "use server";
 
+import { resolveQuotaReview, type ReviewInput } from "./quota-review";
 import { requireUser } from "@/server/auth/context";
 import { revalidatePages } from "@/server/revalidate-pages";
 import type { DcaExecutionInput, DcaInput } from "@/lib/dca";
@@ -7,6 +8,7 @@ import { validateDcaCreation, type DcaCreationMode } from "@/lib/dca-creation";
 import { beijingTodayISO } from "@/lib/format";
 import { correctDcaExecutionD1, recordPlanExecutionD1, removeDcaPlanD1, setDcaPlanStatusD1 } from "./write-d1";
 import { createDcaPlanD1 } from "./create-d1";
+import { closuresSql } from "./revision-storage";
 import { fundDatabase } from "../funds/database";
 import { cancelDcaRevision, saveDcaRevision } from "./revisions";
 import type { ReconcileD1 } from "../ledger/reconcile-d1";
@@ -49,7 +51,14 @@ export async function saveDcaPlan(
   if (input.id) return toAction(await saveDcaRevision(await fundDatabase(), {
     ...input, id: input.id, effectiveOn: input.effectiveOn ?? "", expectedRevision: input.expectedRevision ?? -1,
   }, undefined, user.id));
-  const error = validateDcaCreation(input, beijingTodayISO());
+  let closedDays: string[] = [];
+  if (input.creationMode === "history") {
+    const db = await fundDatabase();
+    const [calendar] = await db.batch([db.prepare(`SELECT ${closuresSql("f.code", "f.share_class", "?")} AS days
+      FROM nasdaq_funds f WHERE f.code=? AND f.share_class=?`).bind(input.channelKind, input.symbol.trim(), input.shareClass)]);
+    closedDays = JSON.parse((calendar.results[0] as { days: string } | undefined)?.days ?? "[]");
+  }
+  const error = validateDcaCreation(input, beijingTodayISO(), closedDays);
   if (error) return { ok: false, error };
   if (process.env.CLOUDFLARE_RUNTIME === "1") return toAction(await createDcaPlanD1(await cloudDatabase(), input, undefined, user.id));
   return toAction(upsertDcaPlan(input, { importPastPending: true, userId: input.platformKey ? user.id : undefined }));
@@ -88,4 +97,11 @@ export async function deleteDcaPlan(id: number): Promise<ActionResult> {
 export async function correctDcaExecutionAction(input: Parameters<typeof correctDcaExecution>[0]): Promise<ActionResult> {
   await requireUser();
   return toAction(process.env.CLOUDFLARE_RUNTIME === "1" ? await correctDcaExecutionD1(await cloudDatabase(), input) : correctDcaExecution(input));
+}
+
+export async function resolveQuotaReviewAction(input: ReviewInput): Promise<ActionResult> {
+  const user = await requireUser();
+  const result = await resolveQuotaReview(await fundDatabase(), user.id, input);
+  if (result.ok) touch();
+  return result;
 }

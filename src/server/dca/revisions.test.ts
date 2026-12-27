@@ -135,3 +135,15 @@ describe("定投调整按期次的北京日期生效", () => {
     expect(nextDcaInstallment(listDcaPlans()[0], "2026-11-16")).toMatchObject({ date: "2026-11-18", amount: 10 });
   });
 });
+
+it("原渠道省略时沿用，变更平台、基金或份额以及调整时夹带实扣均拒绝", async () => {
+  const db = localFundDatabase(ledger.db);
+  const id = seed();
+  const edit = { ...input, id, effectiveOn: "2026-11-10", expectedRevision: 0, amount: 80 };
+  for (const override of [{ account: "jd" }, { symbol: "016452" }, { shareClass: "C" }, { channelKind: "direct", account: "gf_direct" },
+    { execution: { status: "bought_before_cutoff" as const, executionDate: "2026-11-09" } }]) {
+    expect(await saveDcaRevision(db, { ...edit, ...override }, "2026-11-09")).toMatchObject({ ok: false });
+  }
+  expect(await saveDcaRevision(db, { ...edit, account: undefined }, "2026-11-09")).toMatchObject({ ok: true });
+  expect(bookingRows(ledger.db)).toHaveLength(0);
+});

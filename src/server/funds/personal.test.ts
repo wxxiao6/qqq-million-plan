@@ -4,7 +4,7 @@ import path from "node:path";
 import Database from "better-sqlite3";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { parseFundIdentity } from "./discovery";
-import { discoverPersonalFund, readPersonalFund, attachFundNavStatement } from "./personal";
+import { discoverPersonalFund, readPersonalFund, attachFundNav } from "./personal";
 import { localFundDatabase } from "./database";
 import { savePositionD1 } from "../ledger/positions-d1";
 import { refreshCloudChunk } from "../market/refresh-d1";
@@ -97,7 +97,7 @@ describe("personal fund lifecycle", () => {
     const db = localFundDatabase(sqlite);
     sqlite.prepare("INSERT INTO fund_nav_history(code,nav_date,nav,source,source_url,fetched_at) VALUES('016452','2026-10-30',2,'tiantian','source','2026-10-31')").run();
     sqlite.prepare("INSERT INTO nav_snapshots(symbol,as_of,nav,source) VALUES('016452','2026-10-30',3,'manual')").run();
-    await db.batch([attachFundNavStatement(db, "016452")]);
+    await attachFundNav(db, "016452");
     expect(sqlite.prepare("SELECT nav FROM nav_snapshots WHERE symbol='016452' AND as_of='2026-10-30'").get()).toEqual({ nav: 3 });
   });
 

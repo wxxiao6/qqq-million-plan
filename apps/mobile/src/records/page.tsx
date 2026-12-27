@@ -22,7 +22,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
   return <div className="records-desk space-y-4">
     <PageHeader title="投资记录"
       aside={<div>
-        <PendingSubscriptionForm names={names} plans={plans} managers={managers} triggerLabel="记录实际申购"
+        <PendingSubscriptionForm names={names} plans={plans} managers={managers}
           initialAccount={namedSelected ? namedExists ? namedSelected : undefined : rawAccountForPlatform(filters.account) ?? undefined} initialSymbol={filters.fund} />
       </div>}
     />
@@ -77,7 +77,7 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
         </Button> : <Button type="button" variant="outline" size="sm" disabled><Download aria-hidden="true" />导出筛选结果</Button>}
         <ReconciliationDialog />
       </div>
-      <p className="pb-3 text-xs leading-relaxed text-muted-foreground">已确认包含按净值估算入账的记录。实际扣款和份额以购买平台记录为准。</p>
+      <p className="pb-3 text-xs leading-relaxed text-muted-foreground">已入账金额含自动记账。在途金额单列。已核实实扣按平台回单或手动实扣记录统计，与前两项有重叠。</p>
     </details>
     <MobileRecordList rows={rows} />
     {batches.length > 0 && <section className="space-y-2 rounded-xl border border-border bg-card p-4" aria-label="最近核对批次">

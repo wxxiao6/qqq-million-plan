@@ -3,11 +3,17 @@ import { purchaseAccountFilter, type PurchaseAccountFilter } from "./purchase-pl
 export const RECORD_STATES = ["pending", "settled", "failed", "cancelled"] as const;
 export type RecordState = typeof RECORD_STATES[number];
 export const RECORD_STATE_LABELS: Record<RecordState, string> = {
-  pending: "待确认",
-  settled: "已确认",
+  pending: "在途",
+  settled: "已入账",
   failed: "申购失败",
   cancelled: "已撤单",
 };
+
+export function recordAmountLabel(row: { status: RecordState; automatic: number; debitVerified?: number }) {
+  if (row.status === "failed" || row.status === "cancelled") return "原申请";
+  if (row.automatic) return "计划记账";
+  return row.debitVerified === 0 ? "未核实金额" : "实际扣款";
+}
 
 export type RecordFilters = {
   account: PurchaseAccountFilter | "";

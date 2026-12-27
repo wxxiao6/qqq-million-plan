@@ -24,6 +24,7 @@ vi.mock("@/components/region", () => ({ PageHeader: ({ aside }: { aside: React.R
 vi.mock("@/server/auth/context", () => ({ getCurrentUser: vi.fn(async () => ({ id: "test-user" })) }));
 vi.mock("@/server/dca", () => ({ getDcaBoard: vi.fn(() => data.board), listDcaExecutionHistory: vi.fn(() => data.records) }));
 vi.mock("@/server/ledger", () => ({ listNasdaqHoldingManagers: vi.fn(() => data.managers) }));
+vi.mock("@/server/dca/quota-review", () => ({ listQuotaReviews: vi.fn(async () => []) }));
 vi.mock("@/server/funds/database", () => ({ fundDatabase: vi.fn(async () => data.db) }));
 vi.mock("@/server/platforms/read", () => ({ loadNamedPlatforms: vi.fn(async () => []) }));
 vi.mock("@/server/funds/quota-impact", () => ({ readQuotaImpactRules: vi.fn(async () => ({})) }));
@@ -58,7 +59,7 @@ it.each(["0", "1"])("opening and revisiting an overdue plan reads data without a
     renderToStaticMarkup(await DcaPage({ searchParams: Promise.resolve({ record }) }));
     expect(vi.mocked(DcaDashboard).mock.lastCall?.[0]).toMatchObject({
       requestedRecordId: record ? 42 : null,
-      plans: data.board.plans, records: data.records, managers: data.managers, syncErrors: [],
+      plans: data.board.plans, records: data.records, managers: data.managers,
     });
   }
   expect(runtime === "1" ? readDcaDashboardD1 : getDcaBoard).toHaveBeenCalledTimes(2);
