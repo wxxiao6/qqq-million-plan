@@ -92,3 +92,21 @@ it.each(["mobile", "pc"] as const)("keeps holdings and filters in the expected o
   expect($('.filter-panel [aria-label="持仓筛选"]').length).toBe(site === "mobile" ? 1 : 0);
   expect($('input[type="search"]').attr("value")).toBe("000001");
 });
+
+it.each(["mobile", "pc"] as const)("%s 的 QDII 卡片按周一归集收益，单位净值保留周五日期", site => {
+  const fund = holding(21778, "nasdaq", "2026-12-25", -12.37);
+  const $ = load(renderToStaticMarkup(<SiteContext value={site}>
+    <HoldingsExplorer positions={[fund]} today="2026-12-28" history={{ dates: [], series: [] }}
+      names={{ "021778": "广发纳指人民币F" }} managers={{}} qdiiFunds={{ "021778": true }} />
+  </SiteContext>));
+  const card = $("#holding-021778");
+  const header = card.clone();
+  header.find("article").remove();
+  expect(header.text()).toContain("收益日 2026-12-28");
+  expect(header.text()).not.toContain("2026-12-25");
+  expect(header.text()).toContain("持有收益率");
+  expect(header.text()).toContain("单日收益");
+  expect(header.text()).toContain("12.37");
+  expect(card.find("article").text()).toContain("净值日 2026-12-25");
+  expect($('section[aria-label="持仓总览"]').text()).toContain(site === "mobile" ? "单日收益 12-28" : "今日收益（12月28日）");
+});
