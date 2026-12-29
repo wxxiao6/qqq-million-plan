@@ -22,7 +22,7 @@ export default async function QuotaPage({ searchParams }: {
   const data = await loadQuotaPage(params);
   if (!data) return <PublicQuotaSnapshot search={typeof params.q === "string" ? params.q : undefined} />;
   const {
-    user, quotaStatus, funds, changes, rules, today, allFunds, type, query, typeOptions,
+    user, quotaStatus, coverage, changes, rules, today, allFunds, type, query, typeOptions,
     defaultType, count, showCny, showUsd, otherTypes, cnyOtc, visibleCny, cnyIndex, cnyActive,
     table, visibleUsd,
   } = data;
@@ -61,8 +61,7 @@ export default async function QuotaPage({ searchParams }: {
           {otherTypes && <Link href={quotaHref(query, { type: "all" })} scroll={false} className="text-primary hover:underline">在全部类型中查询</Link>}
         </div>}
       </div>
-      <CollectionStatus compact status={quotaStatus} noCurrentRules={!funds.some(fund =>
-        fund.venue === "otc" && (fund.agencyTradeStatus || fund.directTradeStatus))} />
+      <CollectionStatus compact status={quotaStatus} coverage={coverage} />
       <QuotaMovements changes={changes} rules={rules} today={today} names={new Map(allFunds.map(row => [row.code, row.name]))} />
       {showCny && <QuotaTotals compact merged rows={cnyOtc} visibleCodes={new Set(visibleCny.map((fund) => fund.code))} channel={query.channel} today={today} marketClosed={quotaStatus.marketClosed} />}
       {showCny ? <Band label={`人民币场外基金（${visibleCny.length}）`}>

@@ -28,6 +28,19 @@ export type QuotaQuery = { channel: SalesChannel; usdChannel: SalesChannel; sort
 
 type QuotaParams = Record<string, string | string[] | undefined>;
 
+// Only use the rows normalized by currentQuotaRows. A receipt alone does not
+// establish a usable rule, and a verified pause is a valid result.
+function unverifiedShareCount(rows: CatalogRow[]) {
+  const verified = new Map<string, boolean>();
+  for (const row of rows) {
+    const key = `${row.code}:${row.shareClass}:${row.currency}`;
+    verified.set(key, Boolean(verified.get(key) || row.directTradeStatus || row.agencyTradeStatus));
+  }
+  return [...verified.values()].filter((covered) => !covered).length;
+}
+
+export type QuotaCoverage = { scope: string; missingCny: number; missingUsd: number };
+
 export async function loadQuotaPage(params: QuotaParams) {
   try {
     return await loadLiveQuota(params);
@@ -97,6 +110,11 @@ async function loadLiveQuota(params: QuotaParams) {
   const usd = byType.filter((fund) => fund.currency === "USD" && fund.venue === "otc");
   const visibleUsd = usd.filter(visibleOn(query.usdChannel));
   const count = visibleCny.length + visibleUsd.length;
+  const coverage: QuotaCoverage | null = count ? {
+    scope: `${type === "all" ? "全部类型" : THEME[type]} · ${query.q || query.status !== "all" ? "当前筛选" : "场外基金"}`,
+    missingCny: unverifiedShareCount(visibleCny),
+    missingUsd: unverifiedShareCount(visibleUsd),
+  } : null;
   const showCny = visibleCny.length > 0;
   const showUsd = visibleUsd.length > 0 || usd.some(visibleOn(query.usdChannel === "agency" ? "direct" : "agency"));
   const otherTypes = !count && type !== "all" && query.q && funds.some(fund => {
@@ -108,7 +126,7 @@ async function loadLiveQuota(params: QuotaParams) {
   const table = { query, today, sourceRows, scopes, personal, rules, impacts, assessments, marketClosed: quotaStatus.marketClosed };
 
   return {
-    user, quotaStatus, funds, changes, rules, today, allFunds, type, query, typeOptions,
+    user, quotaStatus, coverage, funds, changes, rules, today, allFunds, type, query, typeOptions,
     defaultType, count, showCny, showUsd, otherTypes, cnyOtc, visibleCny, cnyIndex, cnyActive,
     table, visibleUsd,
   };

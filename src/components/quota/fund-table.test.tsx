@@ -96,7 +96,7 @@ it("keeps amounts and excess private when the visibility setting is off", () => 
 it("keeps one closure notice, the date, the currency and both channel states even if balances were available", () => {
   const totals = { rows: [fund], visibleCodes: new Set([fund.code]), channel: "agency" as const, today, merged: true };
   const markup = <>
-    <CollectionStatus status={{ state: "uploaded", date: today, accepted: 2, expected: 2, receivedAt: null, marketClosed: true, overdue: false }} />
+    <CollectionStatus coverage={null} status={{ state: "uploaded", date: today, accepted: 2, expected: 2, receivedAt: null, marketClosed: true, overdue: false }} />
     <QuotaTotals {...totals} marketClosed />
     {table([agency, { ...direct, amount: 110 }], fund, { marketClosed: true })}
   </>;

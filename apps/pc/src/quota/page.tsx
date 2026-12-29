@@ -20,20 +20,19 @@ export default async function QuotaPage({ searchParams }: {
   const data = await loadQuotaPage(params);
   if (!data) return <PublicQuotaSnapshot search={typeof params.q === "string" ? params.q : undefined} />;
   const {
-    user, quotaStatus, funds, changes, rules, today, allFunds, type, query, typeOptions,
+    user, quotaStatus, coverage, changes, rules, today, allFunds, type, query, typeOptions,
     defaultType, count, showCny, showUsd, otherTypes, cnyOtc, visibleCny, cnyIndex, cnyActive,
     table, visibleUsd,
   } = data;
   return <>
     <PageHeader
       title="额度雷达"
-      lead="查看今日可投额度、各渠道的适用范围和核验来源。"
+      lead="查看今日可投额度和基金申购状态。"
       aside={<RefreshMarketButton />}
     />
     {user && <QuotaRefresh />}
     <div className="page-stack quota-desk">
-      <CollectionStatus status={quotaStatus} noCurrentRules={!funds.some(fund =>
-        fund.venue === "otc" && (fund.agencyTradeStatus || fund.directTradeStatus))} />
+      <CollectionStatus status={quotaStatus} coverage={coverage} />
       <QuotaMovements changes={changes} rules={rules} today={today} names={new Map(allFunds.map(row => [row.code, row.name]))} />
       <div id="quota-results" className="workspace-panel quota-filter scroll-mt-4">
         <Form action="/quota" scroll={false} role="search" aria-label="基金查询" key={`${type}:${query.status}`} className="flex flex-wrap items-end gap-3">

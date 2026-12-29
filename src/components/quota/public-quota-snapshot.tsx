@@ -8,7 +8,6 @@ import { PageHeader } from "@/components/region";
 import { formatBeijingDateTime } from "@/lib/format";
 
 const quotes = new Map(snapshot.items.map((item) => [`${item.fundCode}:${item.channel}`, item]));
-const expected = catalog.funds.filter((fund) => fund.venue === "otc").length * 2;
 
 function PublicQuote({ code, channel, currency }: { code: string; channel: string; currency: string }) {
   const item = quotes.get(`${code}:${channel}`);
@@ -30,7 +29,7 @@ export function PublicQuotaSnapshot({ search }: { search?: string }) {
       <div role="alert" className="rounded-lg border border-[#eac78b] bg-[#fff7e6] p-4 text-sm leading-relaxed text-[#76450b]">
         <p className="font-semibold">暂时无法获取最新额度，当前为只读模式。请在购买平台核实后再申购。</p>
         <p className="mt-1 text-muted-foreground">
-          快照日期 {snapshot.date} · 已接收 {snapshot.items.length}/{expected} 个渠道 ·
+          快照日期 {snapshot.date} ·
           接收时间 {formatBeijingDateTime(snapshot.receivedAt)}（北京时间）。
           这些金额仅代表快照当天；共享额度不能相加。点击额度可查看公告依据。
         </p>
