@@ -27,10 +27,6 @@ import { MobileHoldingAnalysis, MobileCategories } from "@qmp/mobile/holdings/an
 import { HoldingAnalysis } from "./holding-analysis";
 import { HoldingCategories } from "./holding-categories";
 
-function incomeLabel(incomeDate: string | null): string {
-  return incomeDate ? `${incomeDate} 收益` : "单日收益";
-}
-
 function calendarDateLabel(date: string, today: string): string {
   const [year, month, day] = date.split("-");
   const prefix = year === today.slice(0, 4) ? "" : `${year}年`;
@@ -238,6 +234,7 @@ function HoldingCard({ group, showNumbers, fundOptions, fundManagers, syncError 
   syncError?: string;
 }) {
   const channels = groupHoldingChannels(group.positions);
+  const incomeLabel = group.today != null && group.incomeDate ? `收益日 ${group.incomeDate}` : null;
   const mobile = useContext(SiteContext) === "mobile";
   return <details id={`holding-${group.symbol}`} className="group scroll-mt-24 overflow-hidden rounded-2xl border border-border bg-card open:border-copper/40">
     {mobile ? <summary className="phone-holding-row">
@@ -252,7 +249,7 @@ function HoldingCard({ group, showNumbers, fundOptions, fundManagers, syncError 
         <p className="mt-1 text-xs text-muted-foreground">
           <span className="font-mono text-copper">{group.symbol}</span>
           {` · ${HOLDING_FUND_LABELS[group.category]}`}
-          {group.navAsOf ? ` · 净值日 ${group.navAsOf}` : ""}
+          {incomeLabel ? ` · ${incomeLabel}` : ""}
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
           {[sourceDescription(group), group.pendingCount > 0 && `${group.pendingCount} 笔在途申购`].filter(Boolean).join(" · ")}
@@ -262,18 +259,18 @@ function HoldingCard({ group, showNumbers, fundOptions, fundManagers, syncError 
       <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 pc:grid-cols-4">
         <CardMetric label={group.unvaluedCount ? "已估值市值" : "持仓市值"}><PrivateValue visible={showNumbers}><Money value={group.marketValue} /></PrivateValue></CardMetric>
         <CardMetric label="持仓收益"><PrivateValue visible={showNumbers}><Money value={group.holdingPnl} signed /></PrivateValue></CardMetric>
-        <CardMetric label="收益率"><PrivateValue visible={showNumbers}><GainRate rate={group.gainRate} /></PrivateValue></CardMetric>
-        <CardMetric label={incomeLabel(group.incomeDate)}><PrivateValue visible={showNumbers}><Money value={group.today} signed /></PrivateValue></CardMetric>
+        <CardMetric label="持有收益率"><PrivateValue visible={showNumbers}><GainRate rate={group.gainRate} /></PrivateValue></CardMetric>
+        <CardMetric label="单日收益"><PrivateValue visible={showNumbers}><Money value={group.today} signed /></PrivateValue></CardMetric>
       </div>
       <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
     </summary>}
     <div className="space-y-3 border-t border-border bg-background/45 px-5 py-4">
       {mobile && <>
         <h3 className="text-sm font-semibold">{group.name}</h3>
-        <p className="text-xs text-muted-foreground">{[HOLDING_FUND_LABELS[group.category], sourceDescription(group), group.navAsOf && `净值日 ${group.navAsOf}`].filter(Boolean).join(" · ")}</p>
+        <p className="text-xs text-muted-foreground">{[HOLDING_FUND_LABELS[group.category], sourceDescription(group), incomeLabel].filter(Boolean).join(" · ")}</p>
         <div className="grid grid-cols-2 gap-2">
-          <CardMetric label="收益率"><PrivateValue visible={showNumbers}><GainRate rate={group.gainRate} /></PrivateValue></CardMetric>
-          <CardMetric label={incomeLabel(group.incomeDate)}><PrivateValue visible={showNumbers}><Money value={group.today} signed /></PrivateValue></CardMetric>
+          <CardMetric label="持有收益率"><PrivateValue visible={showNumbers}><GainRate rate={group.gainRate} /></PrivateValue></CardMetric>
+          <CardMetric label="单日收益"><PrivateValue visible={showNumbers}><Money value={group.today} signed /></PrivateValue></CardMetric>
         </div>
       </>}
       {syncError ? <p className="text-xs text-limit">净值更新暂缓，估值沿用账本中最近可用的净值。</p> : null}
@@ -317,7 +314,7 @@ function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers
       <CardMetric label="持仓成本"><PrivateValue visible={showNumbers}><Money value={settled ? channel.cost : null} /></PrivateValue></CardMetric>
       <CardMetric label="持有份额"><PrivateValue visible={showNumbers}><Qty value={channel.shares} /></PrivateValue></CardMetric>
       <CardMetric label="每份成本"><PrivateValue visible={showNumbers}><Money value={channel.unitCost} fractionDigits={4} /></PrivateValue></CardMetric>
-      <CardMetric label="单位净值"><Money value={channel.nav} fractionDigits={4} /></CardMetric>
+      <CardMetric label={channel.nav != null && channel.navAsOf ? `单位净值（净值日 ${channel.navAsOf}）` : "单位净值"}><Money value={channel.nav} fractionDigits={4} /></CardMetric>
       <CardMetric label="持仓收益"><PrivateValue visible={showNumbers}><Money value={channel.holdingPnl} signed /></PrivateValue></CardMetric>
     </div>
     {channel.pendingPositions.length ? <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs">
