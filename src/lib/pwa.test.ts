@@ -3,12 +3,14 @@ import vm from "node:vm";
 import { describe, expect, it, vi } from "vitest";
 import manifest from "@/app/manifest";
 
+const tabIconSizes = [16, 32, 48, 64];
+
 function worker() {
   const listeners: Record<string, (event: Record<string, unknown>) => void> = {};
   const cache = { addAll: vi.fn().mockResolvedValue(undefined) };
   const caches = {
     open: vi.fn().mockResolvedValue(cache), match: vi.fn().mockResolvedValue(new Response("offline")),
-    keys: vi.fn().mockResolvedValue(["million-plan-pwa-old", "another-app", "million-plan-pwa-v1", "million-plan-pwa-v2"]),
+    keys: vi.fn().mockResolvedValue(["million-plan-pwa-old", "another-app", "million-plan-pwa-v2", "million-plan-pwa-v3"]),
     delete: vi.fn().mockResolvedValue(true),
   };
   const fetch = vi.fn().mockResolvedValue(new Response("live"));
@@ -33,12 +35,30 @@ describe("PWA boundaries", () => {
     }
   });
 
+  it("ships the same transparent Opaline PNGs in the fallback ICO", () => {
+    const ico = readFileSync("public/favicon.ico");
+    expect(ico.readUInt16LE(2)).toBe(1);
+    expect(ico.readUInt16LE(4)).toBe(tabIconSizes.length);
+    tabIconSizes.forEach((size, index) => {
+      const png = readFileSync(`public/icons/opaline-${size}.png`);
+      expect([png.readUInt32BE(16), png.readUInt32BE(20), png[25]]).toEqual([size, size, 6]); // RGBA
+      const entry = 6 + index * 16;
+      expect([ico[entry], ico[entry + 1]]).toEqual([size, size]);
+      const offset = ico.readUInt32LE(entry + 12);
+      expect(ico.subarray(offset, offset + ico.readUInt32LE(entry + 8))).toEqual(png);
+    });
+  });
+
   it("precaches only offline UI and icons, without forcing activation", async () => {
     const w = worker();
     const waitUntil = vi.fn();
     w.listeners.install({ waitUntil });
     await waitUntil.mock.calls[0][0];
-    expect(w.cache.addAll.mock.calls[0][0]).toEqual(["/offline.html", "/brand/nasdaq-mark.svg", "/favicon.ico", "/icons/nasdaq-16.png", "/icons/nasdaq-32.png", "/icons/nasdaq-192.png", "/icons/nasdaq-512.png", "/icons/nasdaq-maskable-512.png", "/icons/nasdaq-apple-touch.png"]);
+    expect(w.cache.addAll.mock.calls[0][0]).toEqual([
+      "/offline.html", "/brand/nasdaq-mark.svg", "/favicon.ico",
+      ...tabIconSizes.map(size => `/icons/opaline-${size}.png`),
+      "/icons/nasdaq-192.png", "/icons/nasdaq-512.png", "/icons/nasdaq-maskable-512.png", "/icons/nasdaq-apple-touch.png",
+    ]);
     expect(w.self.skipWaiting).not.toHaveBeenCalled();
   });
 
@@ -77,7 +97,7 @@ describe("PWA boundaries", () => {
     const waitUntil = vi.fn();
     w.listeners.activate({ waitUntil });
     await waitUntil.mock.calls[0][0];
-    expect(w.caches.delete.mock.calls).toEqual([["million-plan-pwa-old"], ["million-plan-pwa-v1"]]);
+    expect(w.caches.delete.mock.calls).toEqual([["million-plan-pwa-old"], ["million-plan-pwa-v2"]]);
     expect(w.self.clients.claim).toHaveBeenCalledOnce();
     w.listeners.message({ data: { type: "OTHER" } });
     expect(w.self.skipWaiting).not.toHaveBeenCalled();

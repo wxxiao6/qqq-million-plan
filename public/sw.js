@@ -1,7 +1,11 @@
 /* Bump the version when changing offline assets. Financial pages are network-only. */
-const CACHE = "million-plan-pwa-v2";
+const CACHE = "million-plan-pwa-v3";
 const OFFLINE = "/offline.html";
-const ASSETS = [OFFLINE, "/brand/nasdaq-mark.svg", "/favicon.ico", "/icons/nasdaq-16.png", "/icons/nasdaq-32.png", "/icons/nasdaq-192.png", "/icons/nasdaq-512.png", "/icons/nasdaq-maskable-512.png", "/icons/nasdaq-apple-touch.png"];
+const ASSETS = [
+  OFFLINE, "/brand/nasdaq-mark.svg", "/favicon.ico",
+  "/icons/opaline-16.png", "/icons/opaline-32.png", "/icons/opaline-48.png", "/icons/opaline-64.png",
+  "/icons/nasdaq-192.png", "/icons/nasdaq-512.png", "/icons/nasdaq-maskable-512.png", "/icons/nasdaq-apple-touch.png",
+];
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(ASSETS)));

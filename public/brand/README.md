@@ -7,4 +7,8 @@
 
 `nasdaq-mark.svg` contains the three original blue symbol paths from the vector source, with their original proportions and colors. Only the wordmark and unused clipping definitions were removed. The project name remains 百万纳指计划.
 
-Generate browser, Apple touch and PWA icons with `node scripts/generate-pwa-icons.mjs`. The application icons have a solid light background and keep the mark inside the maskable safe circle. The Nasdaq name and mark belong to Nasdaq; including these assets does not indicate sponsorship or affiliation.
+The Apple touch and PWA installation icons have a solid light background and keep the mark inside the maskable safe circle. The Nasdaq name and mark belong to Nasdaq. Including these assets does not indicate sponsorship or affiliation.
+
+## Browser icons
+
+`opaline-favicon.svg` follows the navigation pearl in `src/app/opaline.css`. Run `node scripts/generate-pwa-icons.mjs` to generate the transparent tab PNGs, multi-size `favicon.ico` and the separate installation icons.
