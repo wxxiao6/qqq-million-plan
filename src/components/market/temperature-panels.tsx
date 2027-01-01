@@ -1,3 +1,4 @@
+import Link from "@/components/site-navigation";
 import { ArrowUpRight, ChartNoAxesCombined, Waves, TrendingDown, Activity } from "lucide-react";
 import { TemperatureMethodLink } from "@/components/market/temperature-method-link";
 import { formatIndex } from "@/lib/nasdaq-composite";
@@ -8,57 +9,34 @@ export const pct = (n: number) => `${n > 0 ? "+" : ""}${n.toFixed(2)}%`;
 export const rank = (n: number | null) => (n == null ? "—" : `${n.toFixed(1)}%`);
 const fearLabel = (n: number) => (n < 25 ? "极度恐惧" : n < 45 ? "恐惧" : n < 56 ? "中性" : n < 76 ? "贪婪" : "极度贪婪");
 
-export function Dial({ data }: { data: Temperature }) {
+export function Dial({ data, preview }: { data: Temperature; preview?: boolean }) {
   const value = data.last.heat;
-  const colors = ["#69b9f2", "#5fdac2", "#e0da86", "#ffac6e", "#fc7982"];
+  const colors = ["#7cd1e1", "#97b5ef", "#b6aae8", "#ffbc87", "#f67e9f"];
   const xy = (deg: number, r: number) => [
     160 - Math.cos((deg * Math.PI) / 180) * r,
     140 - Math.sin((deg * Math.PI) / 180) * r,
   ];
-  const [x, y] = xy((value ?? 0) * 1.8, 118);
+  const angle = (value ?? 0) * 1.8;
   return (
     <section className="heat-dial" aria-label="纳指 100 市场温度">
       <header>
-        <h2>市场温度</h2>
-        <TemperatureMethodLink />
+        <h2>纳指温度计</h2>
+        {preview ? <Link className="op-round" href="/market/temperature" aria-label="查看纳指温度计"><ArrowUpRight size={16} /></Link> : <TemperatureMethodLink />}
       </header>
       <div className="dial-face">
         <svg viewBox="0 0 320 168" aria-hidden="true">
-          {colors.map((color, i) => (
-            <path
-              key={color}
-              stroke={color}
-              strokeWidth="12"
-              strokeLinecap="round"
-              fill="none"
-              d={`M${xy(i * 36 + 4, 118).join(" ")} A118 118 0 0 1 ${xy(i * 36 + 32, 118).join(" ")}`}
-            />
-          ))}
-          {Array.from({ length: 41 }, (_, i) => (
-            <path
-              key={i}
-              d={`M${xy(i * 4.5, 101).join(" ")} L${xy(i * 4.5, i % 4 === 0 ? 92 : 97).join(" ")}`}
-              stroke="white"
-              opacity={i % 4 === 0 ? 0.65 : 0.3}
-            />
-          ))}
-          {value != null && (
-            <>
-              <circle cx={x} cy={y} r="12" fill="#0c3444" />
-              <circle
-                cx={x}
-                cy={y}
-                r="8"
-                stroke="white"
-                strokeWidth="3"
-                fill={colors[Math.min(4, Math.floor(value / 20))]}
-              />
-            </>
-          )}
-          <text x="43" y="160">
+          <defs>
+            <linearGradient id="heat-spectrum">
+              {colors.map((color, i) => <stop key={color} offset={i / 4} stopColor={color} />)}
+            </linearGradient>
+          </defs>
+          <path stroke="url(#heat-spectrum)" strokeWidth="25" strokeLinecap="round" fill="none" d="M42 140 A118 118 0 0 1 278 140" />
+          {value != null && <path d={`M${xy(angle, 101).join(" ")} L${xy(angle, 136).join(" ")}`}
+            stroke="#16151a" strokeWidth="4" strokeLinecap="round" />}
+          <text x="43" y="166">
             极冷
           </text>
-          <text x="277" y="160">
+          <text x="277" y="166">
             极热
           </text>
         </svg>
@@ -75,6 +53,9 @@ export function Dial({ data }: { data: Temperature }) {
           </div>
         ))}
       </dl>
+      <p>纳指 100 · 美东 {data.last.date}
+        {preview && (data.lagging || data.stale || data.failed.length > 0) && <><br />部分指标更新滞后，请核对数据日期。</>}
+      </p>
     </section>
   );
 }

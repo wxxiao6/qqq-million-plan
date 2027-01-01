@@ -35,9 +35,9 @@ export function RefreshMarketButton() {
   return (
     <div className="flex items-center gap-2">
       {error ? <span className="text-xs text-loss">{error}</span> : null}
-      <Button variant="outline" size="sm" onClick={refresh} disabled={pending}>
+      <Button variant="outline" size="sm" onClick={refresh} disabled={pending} aria-label={pending ? "正在更新净值与额度" : "更新净值与额度"}>
         <RefreshCw className={pending ? "animate-spin" : undefined} aria-hidden />
-        {pending ? "正在更新净值与额度…" : "更新净值与额度"}
+        <span>{pending ? "正在更新净值与额度…" : "更新净值与额度"}</span>
       </Button>
     </div>
   );

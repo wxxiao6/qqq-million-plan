@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { ArrowRight, ArrowUpRight, ChevronDown, FlaskConical } from "lucide-react";
 import { MarketTabs } from "@/components/market/market-tabs";
-import { PageHeader } from "@/components/region";
 import Link from "@/components/site-navigation";
 import { researchSlugs, studyHref, type ResearchSlug } from "@/lib/research-paths";
 import { sample, variants } from "./evidence";
@@ -45,20 +44,15 @@ function StudyPreview({ slug }: { slug: ResearchSlug }) {
   );
 }
 
-export default function ResearchLibrary({ mobile = false }: { mobile?: boolean }) {
-  const tabs = <MarketTabs active="research" />;
+export default function ResearchLibrary() {
   return (
     <article className={styles.library}>
-      {mobile && tabs}
-      <PageHeader
-        title="纳指策略实验室"
-        aside={!mobile && tabs}
-        meta={<span className={styles.sample}>
+      <MarketTabs active="research" />
+      <p className={styles.sample}>
           <span>纳斯达克 100（NDX）</span>
           <span>{sample.from} 至 {sample.through}</span>
           <span>{sample.sessions.toLocaleString("zh-CN")} 个交易日</span>
-        </span>}
-      />
+      </p>
       <section aria-label="已完成的研究" className={styles.grid}>
         {researchSlugs.map(slug => <StudyPreview key={slug} slug={slug} />)}
       </section>

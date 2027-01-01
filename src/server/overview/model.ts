@@ -37,6 +37,13 @@ export function buildInvestmentOverview(
 
   return {
     today,
+    distribution: {
+      holdings: groups.flatMap(group => group.marketValue != null && group.marketValue > 0
+        ? [{ symbol: group.symbol, name: group.name, amount: group.marketValue }] : [])
+        .sort((a,b) => b.amount - a.amount),
+      plans: plans.filter(plan => plan.status === "active")
+        .map(plan => ({ symbol: plan.symbol, name: plan.name ?? plan.symbol, amount: plan.amount })),
+    },
     contributions,
     settledFunds,
     pendingChannels,

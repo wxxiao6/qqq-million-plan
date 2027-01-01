@@ -5,9 +5,12 @@ import { ChevronDown, SlidersHorizontal } from "lucide-react";
 import { SiteContext } from "./site-navigation";
 
 /** Keep controls mounted so a closed panel still contributes to GET forms. */
-export function FilterPanel({ label, active, children }: { label: string; active: boolean; children: ReactNode }) {
+export function FilterPanel({ label, active, children, foldDesktop }: { label: string; active: boolean; foldDesktop?: boolean; children: ReactNode }) {
   const site = useContext(SiteContext);
-  if (site === "pc") return <>{children}</>;
+  if (site === "pc") return foldDesktop ? <details className="op-tools" open={active}>
+    <summary><SlidersHorizontal size={15} aria-hidden />{label}{active && " · 已筛选"}<ChevronDown size={15} /></summary>
+    {children}
+  </details> : <>{children}</>;
   return <details className="mobile-disclosure filter-panel">
     <summary>
       <SlidersHorizontal size={15} aria-hidden />{label}

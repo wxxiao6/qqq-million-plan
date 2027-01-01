@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 
 type EvidenceDialogProps = {
   kind: "sales" | "notice";
+  channel?: string;
   fundName: string;
   code: string;
   sourceUrl: string | null;
@@ -24,7 +25,7 @@ function NoticePages({ url }: { url: string }) {
     className="min-h-0 w-full flex-1 rounded-md border border-border bg-white" />;
 }
 
-export function EvidenceDialog({ kind, fundName, code, sourceUrl, sourceUrls: salesSourceUrls, sellers = [], sellerCount, quota, children }: EvidenceDialogProps) {
+export function EvidenceDialog({ kind, channel, fundName, code, sourceUrl, sourceUrls: salesSourceUrls, sellers = [], sellerCount, quota, children }: EvidenceDialogProps) {
   const [copied, setCopied] = useState(false);
   const [open, setOpen] = useState(false);
   const previewUrl = kind === "notice" && sourceUrl ? noticePreviewUrl(sourceUrl) : null;
@@ -36,13 +37,13 @@ export function EvidenceDialog({ kind, fundName, code, sourceUrl, sourceUrls: sa
 
   return <Dialog open={open} onOpenChange={(nextOpen) => { setOpen(nextOpen); setCopied(false); }}>
     <DialogTrigger asChild>
-      <button type="button" className="mt-1 block cursor-pointer text-xs text-muted-foreground underline hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+      <button type="button" className="quota-evidence block cursor-pointer text-xs text-muted-foreground underline hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
         {label}
       </button>
     </DialogTrigger>
-    <DialogContent className={`flex max-h-[90vh] flex-col ${previewUrl ? "h-[85vh] pc:max-w-[min(96vw,1000px)]" : "pc:max-w-[min(96vw,760px)]"}`}>
+    <DialogContent className={`flex max-h-[90dvh] flex-col overflow-y-auto ${previewUrl ? "h-[85vh] pc:max-w-[min(96vw,1000px)]" : "pc:max-w-[min(96vw,760px)]"}`}>
       <DialogHeader>
-        <DialogTitle>{label}</DialogTitle>
+        <DialogTitle>{channel && `${channel} · `}{label}</DialogTitle>
         <DialogDescription>{fundName}（{code}）</DialogDescription>
       </DialogHeader>
       {quota ? <dl className="grid gap-2 rounded-lg border border-border bg-muted/30 p-3 text-sm">

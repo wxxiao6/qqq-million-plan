@@ -50,3 +50,9 @@ it("preserves a public quota search through sign-in while rejecting duplicate st
   expect(resolveLoginDestination("/quota?type=all&q=016452&status=unknown").href).toBe("/quota?type=all&q=016452&status=unknown");
   expect(resolveLoginDestination("/quota?status=open&status=paused&q=016452").href).toBe("/quota?q=016452");
 });
+
+it("retains a single supported quota currency across login", () => {
+  expect(resolveLoginDestination("/quota?currency=USD&q=000055").href).toBe("/quota?currency=USD&q=000055");
+  expect(resolveLoginDestination("/quota?currency=EUR").href).toBe("/quota");
+  expect(resolveLoginDestination("/quota?currency=CNY&currency=USD").href).toBe("/quota");
+});

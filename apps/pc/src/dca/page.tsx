@@ -11,12 +11,13 @@ import { loadDcaPage } from "@/server/pages/dca";
 
 export default async function DcaPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
   const { params, board, managers, records, today, requestedRecordId, filters, prefill, warnings, context, reviews, quotaReviews } = await loadDcaPage("pc", searchParams);
+  const blank = params.add === "1" && params.symbol == null && params.channel == null && params.account == null;
   return <>
     <PageHeader title="我的定投" lead="查看当日定投与本月投入，按平台管理计划。"
-      aside={<DcaPlanToolbar add={<DcaPlanForm key={prefill ? `${prefill.key}:${prefill.channel}:${prefill.account}` : "new"}
+      aside={<DcaPlanToolbar add={<DcaPlanForm key={prefill ? `${prefill.key}:${prefill.channel}:${prefill.account}` : blank ? "blank" : "new"} initiallyOpen={blank}
         candidates={board.candidates} emptyUniverse={board.emptyUniverse} managers={managers} existingPlans={board.plans}
         prefill={prefill ?? undefined} dismissHref={dcaFilterHref(filters)} triggerLabel="新增定投" prominent />} />} />
-    {params.add === "1" && !prefill ? <p role="status" className="mb-4 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
+    {params.add === "1" && !blank && !prefill ? <p role="status" className="mb-4 rounded-xl border border-border bg-card px-4 py-3 text-sm text-muted-foreground">
       这条雷达链接的基金、渠道或今日额度暂无法核实。请重新从额度雷达选择，或打开新增定投查看可用份额。
     </p> : null}
     <QuotaRefresh />

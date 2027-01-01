@@ -2,7 +2,6 @@ import type { Metadata } from "next";
 import { ChevronDown, CircleHelp } from "lucide-react";
 import { MarketTabs } from "@/components/market/market-tabs";
 import { TemperatureChart } from "@/components/market/temperature-chart";
-import { PageHeader } from "@/components/region";
 import { formatBeijingDateTime } from "@/lib/format";
 import { formatIndex } from "@/lib/nasdaq-composite";
 import { loadTemperature } from "@/server/market/temperature";
@@ -15,27 +14,18 @@ export default async function TemperaturePage() {
   const d = await loadTemperature().catch(() => null);
   return (
     <article className="temperature-page">
-      <PageHeader
-        title="纳指温度计"
-        aside={<MarketTabs active="temperature" />}
-        meta={
-          d && (
-            <span className="inline-flex flex-wrap items-center gap-3">
-              <b>纳斯达克 100 · NDX</b>
-              <strong>{formatIndex(d.last.close)}</strong>
-              <span className={d.day >= 0 ? "text-gain" : "text-loss"}>{pct(d.day)}</span>
-              <span>{d.last.date} 美东收盘</span>
-              <span>北京时间 {formatBeijingDateTime(d.checked)} 核对</span>
-            </span>
-          )
-        }
-      />
+      <MarketTabs active="temperature" />
       {!d ? (
         <div role="alert" className="workspace-panel">
           暂时无法核实纳指 100 历史数据，请稍后刷新。
         </div>
       ) : (
         <>
+          <div className="op-plastic op-ndx">
+            <h2>纳斯达克 100 · NDX</h2>
+            <strong>{formatIndex(d.last.close)}</strong>
+            <p>{pct(d.day)}　·　美东 {d.last.date} 收盘　·　北京时间 {formatBeijingDateTime(d.checked)} 核对</p>
+          </div>
           {(d.stale || d.failed.length > 0 || d.lagging || d.last.heat == null) && (
             <div className="heat-warning" role="status">
               {d.failed.length > 0 && `${d.failed.join("、")}更新失败，保留最近可核实的记录。`}

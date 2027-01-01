@@ -81,7 +81,11 @@ it.each(["mobile", "pc"] as const)("keeps holdings and filters in the expected o
   const $ = load(html);
   expect($("#holding-categories")).toHaveLength(1);
   expect($("#holdings-results")).toHaveLength(1);
-  expect(html.indexOf('id="holding-categories"')).toBeLessThan(html.indexOf('id="holdings-results"'));
+  const results = html.indexOf('id="holdings-results"');
+  const categories = html.indexOf('id="holding-categories"');
+  expect(html.indexOf('aria-label="持仓总览"')).toBeLessThan(results);
+  if (site === "mobile") expect(categories).toBeLessThan(results);
+  else expect(results).toBeLessThan(categories);
   expect($("#holding-categories").parents("details")).toHaveLength(site === "mobile" ? 1 : 0);
   if (site === "mobile") {
     expect($("#holding-analysis .analysis-tabs")).toHaveLength(0);
@@ -91,4 +95,46 @@ it.each(["mobile", "pc"] as const)("keeps holdings and filters in the expected o
   }
   expect($('.filter-panel [aria-label="持仓筛选"]').length).toBe(site === "mobile" ? 1 : 0);
   expect($('input[type="search"]').attr("value")).toBe("000001");
+});
+
+it.each(["pc", "mobile"] as const)("%s 缺净值时保留成本，回补后基金与账户按同一币种和净值日显示负收益", site => {
+  const base = { ...holding(1, "nasdaq", "2026-12-30", -10), shares: 50 };
+  const missing = { ...base, navAsOf: null, nav: null, marketValue: null, holdingPnl: null, today: null };
+  const priced = { ...base, nav: 1.8, marketValue: 90, holdingPnl: -10 };
+  for (const row of [missing, priced]) {
+    const $ = load(renderToStaticMarkup(<SiteContext value={site}>
+      <HoldingsExplorer positions={[row]} today="2026-12-30" history={{ dates: [], series: [] }} names={{}} managers={{}} qdiiFunds={{}} />
+    </SiteContext>));
+    expect($('[aria-label="持仓总览"]').text()).toContain("人民币场外");
+    for (const scope of ["summary", "article"]) {
+      const block = $("#holding-000001").find(scope).first();
+      expect(block.text()).toContain("人民币");
+      const values = block.find(".valuation-metrics > div").map((_, el) => $(el).children().last().text()).get();
+      expect(values).toEqual(row === missing ? ["—", "¥100.00", "—", "—", "—"]
+        : ["¥90.00", "¥100.00", "-¥10.00", "-10.00%", "2026-12-30"]);
+    }
+  }
+});
+
+it.each(["pc", "mobile"] as const)("%s 按当前基金类型说明单日收益展示日，趋势保留实际净值日", site => {
+  function renderDates(isQdii: boolean, navDate: string) {
+    const row = holding(1, "fund", navDate, -10);
+    const $ = load(renderToStaticMarkup(<SiteContext value={site}>
+      <HoldingsExplorer positions={[row]} today={navDate} history={{ dates: [], series: [] }}
+        names={{}} managers={{}} qdiiFunds={{ [row.symbol]: isQdii }} />
+    </SiteContext>));
+    const notes = $('[aria-label="持仓总览"] details.asset-notes');
+    expect(notes.find("summary").text()).toContain("估值与收益日期");
+    expect(notes.text()).toContain("收益趋势按实际净值日展示");
+    expect(notes.text()).toContain(`净值日 ${navDate} · 1 只基金`);
+    return notes.text();
+  }
+  const qdii = renderDates(true, "2026-12-30");
+  expect(qdii).toContain("QDII 基金的单日收益展示日为净值日的下一个工作日（仅跳过周六、周日）");
+  expect(qdii).toContain("单日收益展示日 2026-12-31");
+  expect(qdii).not.toContain("净值日 2026-12-31");
+  expect(renderDates(true, "2026-12-25")).toContain("单日收益展示日 2026-12-28");
+  const domestic = renderDates(false, "2026-12-25");
+  expect(domestic).toContain("单日收益展示日 2026-12-25");
+  expect(domestic).not.toContain("下一个工作日");
 });

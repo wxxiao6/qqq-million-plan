@@ -33,7 +33,7 @@ it.each(["direct", "agency"] as const)("shows the current official limit while %
       [`${channel}QuoteSourceUrl`]: "https://www.gffunds.com.cn/notice.pdf",
     }]);
     const $ = load(renderToStaticMarkup(await QuotaPage({ searchParams: Promise.resolve({ channel }) })));
-    const text = $("tr").filter((_, el) => $(el).text().includes("021778")).first().text();
+    const text = $(`article[data-code="021778"] [data-channel="${channel}"]`).text();
     expect(text).toContain(expected);
     expect(text.includes("销售渠道待核实")).toBe(expected.includes("200"));
     expect(text).not.toContain("新增定投");

@@ -5,6 +5,7 @@ import { readQuotaDailyStatus } from "@/server/jobs/quota-status";
 import type { FundTheme } from "@/lib/fund-theme";
 import { type FundSort, type SalesChannel } from "@/lib/nasdaq-fund-sort";
 import { currentQuotaRows, documentedQuotaPool } from "@/lib/nasdaq-quota-summary";
+import type { TrialMember } from "@/lib/quota-trial";
 import { namedPlatformNames } from "@/lib/named-platform";
 import { loadNamedPlatforms } from "@/server/platforms/read";
 import { assessQuotaImpacts, nextQuotaInstallments } from "@/lib/quota-impact";
@@ -24,7 +25,7 @@ function availableTypes(rows: CatalogRow[]): FundTheme[] {
 }
 
 type StatusFilter = "all" | "open" | "unknown" | "paused";
-export type QuotaQuery = { channel: SalesChannel; usdChannel: SalesChannel; sort: FundSort; type: FundTypeFilterValue; status: StatusFilter; q: string };
+export type QuotaQuery = { currency?: "CNY" | "USD"; channel: SalesChannel; usdChannel: SalesChannel; sort: FundSort; type: FundTypeFilterValue; status: StatusFilter; q: string };
 
 type QuotaParams = Record<string, string | string[] | undefined>;
 
@@ -59,11 +60,12 @@ async function loadLiveQuota(params: QuotaParams) {
   const defaultType: FundTypeFilterValue = typeOptions.includes("nasdaq_100") ? "nasdaq_100" : "all";
   const type = params.type === "all" ? "all" : typeOptions.find((option) => option === params.type) ?? defaultType;
   const query: QuotaQuery = {
+    ...(params.currency === "USD" || params.currency === "CNY" ? { currency: params.currency } : {}),
     channel: params.channel === "direct" ? "direct" : "agency",
     usdChannel: params.usdChannel === "direct" ? "direct" : "agency",
     sort: params.sort === "quota_asc" || params.sort === "tracking_asc" || params.sort === "tracking_desc" ? params.sort : "quota",
     type,
-    status: params.status === "open" || params.status === "unknown" || params.status === "paused" ? params.status : "all",
+    status: !quotaStatus.marketClosed && (params.status === "open" || params.status === "unknown" || params.status === "paused") ? params.status : "all",
     q: typeof params.q === "string" ? params.q.trim().slice(0, 100) : "",
   };
   const db = await database;
@@ -79,15 +81,15 @@ async function loadLiveQuota(params: QuotaParams) {
   const changes = funds.some(row => row.venue === "otc" && (row.directTradeStatus || row.agencyTradeStatus))
     ? await readQuotaChanges(db, allFunds.filter(fund => fund.venue === "otc"), today).catch(() => null) : [];
   const sourceRows = new Map(allFunds.map((fund) => [fund.code, fund]));
-  const scopes = new Map<string, { channels: Set<SalesChannel>; funds: Set<string> }>();
+  const scopes = new Map<string, TrialMember[]>();
   for (const fund of funds) {
     for (const channel of ["direct", "agency"] as const) {
       if (fund[`${channel}TradeStatus`] !== "limited") continue;
       const key = documentedQuotaPool(fund, channel);
       if (!key) continue;
-      const pool = scopes.get(key) ?? { channels: new Set<SalesChannel>(), funds: new Set<string>() };
-      pool.channels.add(channel);
-      pool.funds.add(fund.code);
+      // Keep the exact pairs, including members outside the current search.
+      const pool = scopes.get(key) ?? [];
+      pool.push({ code: fund.code, shareClass: fund.shareClass, channel, limit: fund[`${channel}DailyLimit`] });
       scopes.set(key, pool);
     }
   }
@@ -128,6 +130,6 @@ async function loadLiveQuota(params: QuotaParams) {
   return {
     user, quotaStatus, coverage, funds, changes, rules, today, allFunds, type, query, typeOptions,
     defaultType, count, showCny, showUsd, otherTypes, cnyOtc, visibleCny, cnyIndex, cnyActive,
-    table, visibleUsd,
+    table, visibleUsd, usd,
   };
 }

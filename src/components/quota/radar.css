@@ -1,0 +1,171 @@
+.radar-overview { display:grid; gap:16px; margin-bottom:16px; }
+.radar-overview[data-summary=true] { grid-template-columns:minmax(0,2.15fr) minmax(0,1fr); }
+.radar-totals { display:grid; grid-template-columns:minmax(0,1fr) auto; align-content:start; gap:6px 14px; }
+.radar-totals .quota-amounts { grid-column:1/-1; display:grid; grid-template-columns:minmax(0,1.15fr) minmax(0,1fr); gap:16px; align-items:stretch; }
+.radar-totals .quota-amounts > div { border-radius:23px; padding:18px 22px; display:grid; gap:10px; overflow-wrap:anywhere; }
+.radar-totals .quota-amounts > div:last-child,.radar-notes,.radar-results { background:white; border-radius:23px; box-shadow:var(--panel-shadow); }
+.radar-totals .quota-amounts dd { font-size:27px; font-weight:600; letter-spacing:-.8px; line-height:1.26; }
+.radar-totals .quota-amounts small { font-size:12px; }
+.radar-totals small,.radar-info,.radar-rules,.radar-facts,.radar-heading,.radar-grid small { color:var(--muted-foreground); }
+.radar-totals .op-plastic small { color:#493d49; }
+.radar-rules,.radar-totals .quota-note { font-size:12px; margin-left:6px; }
+.radar-rules[open] { grid-column:1/-1; }
+.radar-rules summary { width:fit-content; cursor:pointer; }
+.radar-rules > div { padding:10px 14px; background:white; border-radius:14px; line-height:1.8; }
+.radar-notes { padding:14px 20px; align-self:start; display:grid; gap:4px; }
+.radar-notes :is(summary,.quota-update) { cursor:pointer; font-size:12px; }
+.radar-notes summary { display:flex; align-items:center; gap:7px; flex-wrap:wrap; min-height:30px; list-style:none; }
+.radar-movements summary strong { font-size:15px; }
+.radar-notes .quota-update { padding:0; }
+.radar-notes .quota-update p { color:var(--muted-foreground); }
+.radar-notes .is-warning { color:#874724; }
+.radar-overview[data-summary=true] .radar-notes { min-height:131px; align-content:center; }
+.radar-overview[data-summary=true] .radar-movements summary span { order:5; flex-basis:100%; }
+.radar-overview[data-summary=false] .radar-notes { display:flex; align-items:center; flex-wrap:wrap; justify-content:space-between; }
+.radar-overview[data-summary=false] .radar-movements { order:1; }
+.radar-overview[data-summary=false] .radar-movements[open] { flex-basis:100%; }
+.radar[data-closed=true] .radar-notes { background:linear-gradient(110deg,#eee5f5,#ffeddb); padding:16px 22px; box-shadow:none; }
+.radar[data-closed=true] .radar-notes section { padding:0; border:0; background:none; }
+.radar[data-closed=true] .radar-movements summary { background:#fff; border-radius:30px; min-height:40px; padding-inline:16px; }
+.radar[data-closed=true] .radar-movements summary span { display:none; }
+.radar-results { padding:17px 20px; }
+.radar-filter,.radar-info { display:flex; align-items:center; gap:10px; }
+.radar-filter > div { flex:1; }
+.radar-filter > div > div:first-child { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%); }
+.radar-filter kbd { display:none; }
+.radar-filter > div .group,html[data-site] .app-main .radar-filter select { background:#f5f5f6; border:none; border-radius:32px; min-width:0; width:auto; padding-inline:14px; font-size:13px; }
+.radar-filter input { border:none; }
+.radar-info { font-size:12px; margin-top:6px; flex-wrap:wrap; }
+.radar-info a { color:var(--foreground); }
+.radar-info nav { margin-bottom:0; }
+.radar-grid { display:flex; align-items:center; gap:16px; min-height:64px; padding:8px 0; text-align:right; font-size:14px; }
+.radar-grid > :first-child { text-align:left; flex:1; min-width:0; }
+.radar-grid small { display:block; font-size:12px; line-height:1.45; }
+.radar-heading { font-size:12px; min-height:38px; }
+.radar-fund { border-top:1px solid #eeeef0; }
+.radar-open { width:100%; display:block; }
+.radar-open:hover { background:#faf9fc; }
+.radar-grid .radar-name { display:flex; gap:12px; align-items:center; }
+.radar-name > span { min-width:0; overflow-wrap:anywhere; }
+.radar-name strong { font-weight:590; }
+.radar-name em { margin-left:10px; font-style:normal; color:var(--loss); }
+.radar-grid :is(.channel-price,.radar-fee,.nav-price,.tracking-price) { width:clamp(118px,10vw,154px); overflow-wrap:anywhere; }
+.radar-grid .nav-price { width:145px; }
+.radar-grid .channel-price { display:grid; justify-items:end; }
+.radar-grid .quota-remaining { font-size:12px; }
+.radar-grid .quota-remaining > span > span:first-child:not(:only-child) { position:absolute; clip-path:inset(50%); }
+.radar-grid .quota-remaining .personal-quota-line { justify-content:end; min-height:0; color:var(--muted-foreground); }
+.radar-grid .personal-quota-line.text-destructive { color:var(--destructive); }
+.radar-grid .personal-quota-line .font-mono { color:inherit; font-weight:450; }
+.radar-grid .quota-remaining .font-mono:before { content:"余 "; }
+.radar-grid .quota-limit { font-weight:580; line-height:1.35; }
+.radar-grid .quota-limit [data-state=paused] { color:var(--gain); }
+.radar-grid .radar-end { width:68px; display:flex; justify-content:end; align-items:center; gap:4px; font-size:12px; }
+.radar-fund .radar-end:has(span) { background:var(--muted); border-radius:30px; min-height:32px; justify-content:center; }
+.radar-sort,.radar-label { display:none; }
+.radar-channels.op-segments { width:100%; border-radius:24px; }
+.radar-channels.op-segments button { flex:1; min-height:44px; padding:6px; font-size:13px; display:flex; justify-content:center; flex-wrap:wrap; gap:4px; }
+.radar-channels button .block { flex-basis:100%; }
+.radar-facts,.radar-personal { background:#f7f7f9; padding:14px 16px; font-size:13px; border-radius:16px; display:grid; gap:8px; }
+.radar-facts strong { color:var(--foreground); }
+.radar-facts a { color:#306e62; }
+.radar-actions { display:flex; align-items:center; gap:10px; flex-wrap:wrap; }
+.radar-actions .quota-action { width:100%; background:#111; border-radius:30px; min-height:44px; color:white; display:grid; place-items:center; font-size:14px; }
+.radar-actions .quota-evidence { min-height:44px; }
+[data-site=mobile] {
+  .radar-overview,.radar-overview[data-summary=true] { grid-template-columns:minmax(0,1fr); gap:8px; margin-bottom:12px; }
+  .radar-overview[data-summary=true] .radar-notes,.radar-notes { padding:8px 14px; min-height:0; gap:2px; }
+  .radar-notes summary,.radar-notes .quota-update { font-size:12px; line-height:1.45; min-height:32px; }
+  .radar-movements summary strong { font-size:13px; }
+  .radar-overview .radar-movements:not([open]) summary span { display:none; }
+  .radar-overview .radar-movements[open] { grid-column:1/-1; }
+  .radar-overview[data-summary=true] .radar-notes { grid-template-columns:auto 1fr; }
+  .radar-notes .quota-update summary span { display:none; }
+  .radar[data-closed=true] .radar-notes { padding:13px 14px; border-radius:18px; }
+  .radar[data-closed=true] .radar-notes section { font-size:13px; }
+  .radar[data-closed=true] .radar-movements summary { padding-inline:10px; }
+  .radar-totals .quota-amounts { grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px; color:var(--foreground); }
+  .radar-totals .quota-amounts > div { gap:5px; padding:13px 14px; border:none; border-radius:19px; font-size:13px; }
+  .radar-totals .quota-amounts > div dd { font-size:clamp(18px,5.6vw,23px); color:inherit; }
+  .radar-totals .quota-amounts small { font-size:11px; }
+  .radar-totals .quota-note { margin:0; }
+  .radar-filter { display:grid; grid-template-columns:1fr auto; gap:7px; }
+  .radar-filter > :is(div,label),.radar-filter .op-segments { min-width:0; }
+  .radar-filter label { grid-row:2; grid-column:2; }
+  .radar-filter button[type=submit] { grid-area:1/2; min-height:44px; }
+  .radar-filter .op-segments { grid-column:1; width:100%; }
+  .radar-filter .op-segments a { flex:1; padding:0 3px; min-height:38px; }
+  .radar-filter > select { grid-column:1/-1; }
+  .radar-filter select,.radar-filter > div .group { min-height:44px; }
+  .radar-filter select[name=type] { max-width:126px; }
+  .radar-results { padding:13px 14px; border-radius:19px; }
+  .radar .op-title { flex-wrap:wrap; }
+  .radar .op-title > div:last-child:not(:first-child) { flex-wrap:wrap; }
+  .radar .op-title > div:last-child button { min-height:42px; }
+  .radar-heading,.radar-grid :is(.tracking-price,.radar-fee),.radar-funds[data-closed=false] .nav-price { display:none; }
+  .radar-sort:not(:empty) { display:flex; justify-content:space-between; font-size:12px; color:var(--muted-foreground); }
+  .radar-sort a,.radar-info a { min-height:40px; display:flex; align-items:center; }
+  .radar-info { margin-bottom:6px; }
+  .radar-grid { min-height:78px; gap:8px; font-size:13px; padding-block:11px; }
+  .radar-grid .radar-name { gap:8px; }
+  .radar-grid .op-mark { width:32px; height:32px; }
+  .radar-name strong { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; }
+  .radar-name small { margin-top:3px; }
+  .radar-grid .nav-price { width:auto; max-width:34%; }
+  .radar-grid .nav-price > span { display:block; }
+  .radar-grid .radar-end { width:auto; }
+  .radar-funds[data-closed=false] .radar-open .radar-grid { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; gap:6px; }
+  .radar-funds[data-closed=false] .radar-name { grid-column:1/3; }
+  .radar-grid .channel-price { width:auto; display:block; text-align:left; }
+  .radar-label { display:inline; color:var(--muted-foreground); font-size:12px; }
+  .radar-fund .radar-end:has(span) { grid-area:1/3/3/4; padding-inline:6px; }
+
+  .radar-grid .quota-remaining { display:block; }
+  @media(max-width:360px) {
+    .radar-results { padding:12px 10px; }
+    .radar-totals .quota-amounts > div { padding:11px; }
+    .radar-filter select[name=type] { max-width:108px; }
+    .radar-grid .op-mark { width:28px; height:28px; }
+    .radar-overview[data-summary=true] .radar-notes { grid-template-columns:minmax(0,1fr); }
+  }
+}
+.radar-info:not(:has(a)) { margin:0; }
+.radar .trade-state { background:none; font-size:inherit; color:inherit; padding:0; white-space:normal; }
+.radar .trade-state[data-state=unknown] { color:#866021; }
+.radar-grid .quota-remaining > span > span:first-child:not(:only-child) { width:1px; height:1px; overflow:hidden; }
+@layer base { .radar-filter .group input { background:transparent!important; } }
+[data-site=mobile] .radar .op-title button span { display:none; }
+[data-site=mobile] .radar .op-title button { width:44px; min-height:44px; padding:0; }
+[data-site=mobile] .radar-filter { grid-template-columns:minmax(0,1fr) minmax(0,1fr) auto; }
+[data-site=mobile] .radar-filter > div { grid-column:1/3; }
+[data-site=mobile] .radar-filter button[type=submit] { grid-area:1/3; }
+[data-site=mobile] .radar-filter .op-segments { grid-column:1/2; }
+[data-site=mobile] .radar-filter label { grid-column:3; }
+html[data-site=mobile] .radar-filter :is(select,select[name=type]) { grid-column:2; width:100%; max-width:100%; padding-inline:7px; font-size:12px; }
+[data-site=mobile] .radar[data-closed=true] .op-segments { grid-column:1/3; }
+[data-site=mobile] .radar-filter .op-segments a { padding:0 2px; font-size:12px; }
+[data-site=mobile] .radar-info { margin-bottom:0; }
+[data-site=mobile] .radar-grid .quota-remaining .personal-quota-line { justify-content:flex-start; gap:0; }
+[data-site=mobile] .radar-grid .channel-price { display:flex; align-items:baseline; flex-wrap:wrap; gap:1px 4px; }
+[data-site=mobile] .radar-grid .quota-limit .block { display:inline; margin-left:5px; font-weight:400; }
+[data-site=mobile] .radar-label { font-size:11px; }
+[data-site=mobile] .radar-name small { font-size:11px; }
+[data-site=mobile] .radar-grid .quota-remaining { flex-basis:100%; }
+@media(max-width:370px) {
+  [data-site=mobile] .radar-filter { grid-template-columns:minmax(0,1fr) auto; }
+  [data-site=mobile] .radar-filter > div { grid-column:1; }
+  [data-site=mobile] .radar-filter button[type=submit] { grid-area:1/2; }
+  [data-site=mobile] .radar-filter label { grid-column:2; min-width:106px; }
+  html[data-site=mobile] .radar-filter select[name=status] { grid-column:1/-1; }
+  [data-site=mobile] .radar[data-closed=true] .op-segments { grid-column:1; }
+}
+.radar-fund .radar-fee small:only-child { text-align:right; }
+.radar-actions .quota-evidence { border-radius:20px; background:var(--muted); padding-inline:14px; }
+.radar-channels .trade-state { padding:0; color:inherit; background:none; font-weight:inherit; font-size:inherit; }
+.radar-facts > div { flex-wrap:wrap; }
+[data-site=mobile] .radar-name > span:first-child { flex:none; }
+[data-site=mobile] .radar-end:has(span) { background:none; }
+
+.radar-history { border:none; }
+.radar-history summary,.radar-history a { cursor:pointer; padding-block:10px; }
+.radar-history a { display:block; }

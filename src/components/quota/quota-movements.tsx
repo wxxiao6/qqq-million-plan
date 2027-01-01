@@ -13,7 +13,7 @@ export function QuotaMovements({ changes, rules, today, names }: {
   function fund(code: string, channel: string) {
     return <Link className="font-medium hover:text-primary" href={`/quota?type=all&q=${code}&channel=${channel}&usdChannel=${channel}#quota-results`}>{names.get(code) ?? code} · {channel === 'direct' ? '直销' : '代销'} ↗</Link>;
   }
-  return <details className="workspace-panel group movements">
+  return <details className="group radar-movements">
     <summary className="flex list-none items-center gap-3 text-sm">
       <ArrowRightLeft className="size-4 text-primary" aria-hidden /><strong>额度变动</strong>
       <span className="text-muted-foreground">{changes === null ? '暂时无法对比历史额度' : changes.length ? `今日发现 ${changes.length} 个渠道变化` : '暂无可确认的变化'} · {future.length} 条待生效公告</span>

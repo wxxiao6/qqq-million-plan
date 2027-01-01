@@ -11,7 +11,7 @@ function axisStep(range: number) {
 
 export function IndexCandles({ bars: history }: { bars: IndexBar[] }) {
   const [period, setPeriod] = useState(0);
-  const [line, setLine] = useState(false);
+  const [line, setLine] = useState(true);
   const bars = period ? history.slice(-period) : history;
   const move = (bars.at(-1)!.close / bars[0].close - 1) * 100;
   const container = useRef<HTMLDivElement>(null);
@@ -62,7 +62,7 @@ export function IndexCandles({ bars: history }: { bars: IndexBar[] }) {
 
   return <div className="space-y-3 tabular-nums">
     <div className="market-tools flex flex-wrap items-center justify-between gap-3">
-      <div className="choice-strip" role="group" aria-label="行情图类型">{[false,true].map(value => <button type="button" key={String(value)} aria-pressed={line === value} onClick={() => setLine(value)}>{value ? "收盘走势" : "日 K 线"}</button>)}</div>
+      <div className="choice-strip" role="group" aria-label="行情图类型">{[true,false].map(value => <button type="button" key={String(value)} aria-pressed={line === value} onClick={() => setLine(value)}>{value ? "收盘走势" : "日 K 线"}</button>)}</div>
       <span className="text-xs text-muted-foreground">{bars[0].date} 至 {latest.date} · 首尾收盘涨跌 <strong className={move > 0 ? "text-gain" : move < 0 ? "text-loss" : ""}>{move > 0 ? "+" : ""}{move.toFixed(2)}%</strong></span>
       <div className="choice-strip" role="group" aria-label="行情区间">{[5,20,0].map(value => <button type="button" key={value} aria-pressed={period === value} disabled={value > history.length} onClick={() => {setSelectedDate(null);setPeriod(value)}}>{value ? `近 ${value} 日` : "近三个月"}</button>)}</div>
     </div>
@@ -95,8 +95,12 @@ export function IndexCandles({ bars: history }: { bars: IndexBar[] }) {
         </g>)}
         <path d={`M${right} 2V${bottom}H0`} fill="none" className="stroke-border" />
         {line ? <g>
-          <polyline points={bars.map((bar, i) => `${x(i)},${y(bar.close)}`).join(" ")} fill="none" stroke="var(--primary)" strokeWidth="2.5" strokeLinejoin="round" />
-          <circle cx={x(selected < 0 ? bars.length - 1 : selected)} cy={y(current.close)} r={5} fill="var(--primary)" stroke="white" strokeWidth={2} />
+          <defs><linearGradient id="index-shade" x1="0" y1="0" x2="0" y2="1">
+            <stop stopColor="#988aea" stopOpacity=".36" /><stop offset="1" stopColor="#988aea" stopOpacity="0" />
+          </linearGradient></defs>
+          <polygon fill="url(#index-shade)" points={`${x(0)},${bottom} ${bars.map((bar, i) => `${x(i)},${y(bar.close)}`).join(" ")} ${x(bars.length - 1)},${bottom}`} />
+          <polyline points={bars.map((bar, i) => `${x(i)},${y(bar.close)}`).join(" ")} fill="none" stroke="#8881f6" strokeWidth="2.5" strokeLinejoin="round" />
+          <circle cx={x(selected < 0 ? bars.length - 1 : selected)} cy={y(current.close)} r={5} fill="#8881f6" stroke="white" strokeWidth={2} />
         </g> : bars.map((bar, i) => {
           const color = bar.close >= bar.open ? "var(--gain)" : "var(--loss)";
           return <g key={bar.date} data-candle-date={bar.date}>

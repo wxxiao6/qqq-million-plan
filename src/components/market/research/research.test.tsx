@@ -17,7 +17,7 @@ import { studies } from "./studies";
 describe.each(["pc", "mobile"] as const)("%s strategy research", site => {
   const href = (path: string) => site === "mobile" ? "/m" + path : path;
   it("lists each published study with its own route and highlights the active tab", () => {
-    const $ = load(renderToStaticMarkup(<SiteContext value={site}><ResearchLibrary mobile={site === "mobile"} /></SiteContext>));
+    const $ = load(renderToStaticMarkup(<SiteContext value={site}><ResearchLibrary /></SiteContext>));
     expect($("nav a[aria-current=page]").attr("href")).toBe(href(researchHome));
     expect($("nav a")).toHaveLength(3);
     expect($("section a").map((_, el) => $(el).attr("href")).get()).toEqual(researchSlugs.map(slug => href(studyHref(slug))));

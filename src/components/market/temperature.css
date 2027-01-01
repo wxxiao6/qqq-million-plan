@@ -28,13 +28,13 @@
 }
 .heat-overview {
   display: grid;
-  grid-template-columns: minmax(330px, 0.94fr) 1.65fr;
+  grid-template-columns: minmax(0, 2fr) minmax(300px, 1fr);
   gap: 18px;
 }
 .heat-dial {
-  border-radius: 17px;
-  background: radial-gradient(ellipse at 52% 58%, #175357 0, transparent 71%), linear-gradient(115deg, #112e41, #0e4248);
-  color: #fff;
+  border-radius: 22px;
+  background: white;
+  box-shadow: var(--panel-shadow);
   padding: 19px 23px 16px;
   display: flex;
   flex-direction: column;
@@ -42,7 +42,7 @@
 }
 .heat-dial a {
   font-size: 12px;
-  color: #b4e7df;
+  color: var(--foreground);
 }
 .dial-face {
   position: relative;
@@ -52,7 +52,7 @@
 .dial-face text {
   text-anchor: middle;
   font-size: 12px;
-  fill: #cfe5e5;
+  fill: var(--muted-foreground);
 }
 .dial-face div {
   position: absolute;
@@ -61,7 +61,7 @@
   justify-items: center;
 }
 .dial-face strong {
-  font-size: clamp(42px, 3.6vw, 58px);
+  font-size: clamp(28px, 8vw, 36px);
   line-height: 1.15;
   letter-spacing: -0.055em;
 }
@@ -73,16 +73,16 @@
 .heat-dial dl {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
-  border-top: 1px solid #ffffff26;
+  border-top: 1px solid var(--border);
   padding-top: 13px;
   text-align: center;
 }
 .heat-dial dl div + div {
-  border-left: 1px solid #ffffff26;
+  border-left: 1px solid var(--border);
 }
 .heat-dial dt {
   font-size: 12px;
-  color: #bad3d9;
+  color: var(--muted-foreground);
 }
 .heat-dial dd {
   font-size: 18px;
@@ -229,3 +229,36 @@
   border: 1px solid #f0d3a6;
   font-size: 13px;
 }
+
+.op-indices {
+  display:grid;
+  grid-template-columns:minmax(0,2.08fr) minmax(280px,1fr);
+  gap:18px;
+}
+.op-quote { background:white; padding:26px; border-radius:23px; box-shadow:var(--panel-shadow); min-width:0; }
+.op-quote header,.op-close,.op-quote footer,.heat-dial > header {
+  display:flex; align-items:center; flex-wrap:wrap; gap:6px 12px; justify-content:space-between;
+}
+.op-quote :is(footer,p,dt),.heat-dial > p { font-size:12px; color:var(--muted-foreground); }
+.op-quote h2,.heat-dial h2 { font-size:18px; font-weight:630; }
+.op-close { justify-content:flex-start; margin:7px 0 12px; }
+.op-close span { border-radius:22px; font-size:13px; padding:3px 10px; background:color-mix(in srgb,currentColor 9%,transparent); }
+.op-close strong,.op-ndx strong { font-size:32px; letter-spacing:-.04em; font-weight:650; }
+.op-ndx p { font-size:13px; }
+.op-quote .market-tools > div:last-child { order:-1; }
+.op-quote .market-tools > span { order:1; flex-basis:100%; }
+.op-quote #market-ohlc { font-size:12px; gap:2px 10px; }
+.op-quote [role=group][tabindex] { height:clamp(230px,31vh,400px); }
+.op-quote dl { display:grid; gap:12px; grid-template-columns:repeat(4,minmax(0,1fr)); margin:16px 0; }
+.op-quote dd { margin-top:5px; font-size:17px; font-weight:600; }
+.op-quote footer { padding-top:12px; border-top:1px solid var(--border); }
+.heat-dial > p { margin-top:10px; }
+.heat-overview .heat-dial { order:1; }
+.op-indices aside > .op-pill { display:flex; margin-top:12px; justify-content:space-between; }
+.temperature-page > div:first-child .op-tabs { margin:0; }
+[data-site=mobile] .op-indices { grid-template-columns:minmax(0,1fr); }
+[data-site=mobile] .op-quote { padding:17px; }
+[data-site=mobile] .op-quote dl { grid-template-columns:repeat(2,minmax(0,1fr)); }
+[data-site=mobile] .op-quote [role=group][tabindex] { height:210px; }
+[data-site=mobile] .op-close strong { font-size:26px; }
+[data-site=mobile] .op-quote .choice-strip { max-width:100%; flex-wrap:wrap; }

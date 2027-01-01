@@ -8,6 +8,12 @@ import { useEffect } from "react";
 export function QuotaRefresh() {
   const router = useRouter();
   useEffect(() => {
+    function showMovements() {
+      const details = document.querySelector<HTMLDetailsElement>("#movements details.radar-movements");
+      if (location.hash === "#movements" && details) details.open = true;
+    }
+    showMovements();
+    window.addEventListener("hashchange", showMovements);
     let lastRead = Date.now();
     function refresh() {
       if (document.visibilityState !== "visible" || Date.now() - lastRead < 60_000 ||
@@ -20,6 +26,7 @@ export function QuotaRefresh() {
     document.addEventListener("visibilitychange", refresh);
     return () => {
       window.clearInterval(timer);
+      window.removeEventListener("hashchange", showMovements);
       window.removeEventListener("focus", refresh);
       document.removeEventListener("visibilitychange", refresh);
     };

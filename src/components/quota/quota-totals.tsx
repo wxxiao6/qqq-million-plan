@@ -1,88 +1,63 @@
-import { ChevronDown } from "lucide-react";
 import { formatMoney } from "@/lib/format";
 import { sumMoney } from "@/lib/decimal";
 import {
   estimatePurchasableQuota, sharedQuotaPools, sumVerifiedQuota, type QuotaSummaryRow,
 } from "@/lib/nasdaq-quota-summary";
-import type { SalesChannel } from "@/lib/nasdaq-fund-sort";
 
-export function QuotaTotals({ rows, visibleCodes, channel, today, compact = false, merged = false, marketClosed = false }: {
-  compact?: boolean;
-  merged?: boolean;
-  marketClosed?: boolean;
+export function QuotaTotals({ rows, visibleCodes, today, typeLabel, filtered, usdCount, currency = "CNY", marketClosed }: {
   rows: QuotaSummaryRow[];
   visibleCodes: ReadonlySet<string>;
-  channel: SalesChannel;
   today: string;
+  typeLabel: string;
+  filtered: boolean;
+  usdCount: number;
+  currency?: "CNY" | "USD";
+  marketClosed?: boolean;
 }) {
+  if (!rows.length || !visibleCodes.size) return null;
+  const date = <time dateTime={today}>{today} · 北京时间</time>;
+  if (marketClosed) return <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
+    <span>{typeLabel} · 人民币场外</span>{date}
+  </div>;
+
+  const label = currency === "USD" ? "美元" : "人民币";
+  const money = (n: number) => currency === "CNY" ? formatMoney(n) : formatMoney(n).replace("¥","US$");
   const total = estimatePurchasableQuota(rows);
   const direct = sumVerifiedQuota(rows.filter((row) => row.directStatus !== "unavailable"), "direct");
   const agency = sumVerifiedQuota(rows.filter((row) => row.agencyStatus !== "unavailable"), "agency");
-  const visible = merged
-    ? estimatePurchasableQuota(rows.filter((row) => visibleCodes.has(row.code)))
-    : sumVerifiedQuota(rows, channel, visibleCodes);
-  const visibleQuotaGroups = "quotaGroups" in visible ? Number(visible.quotaGroups) : 0;
-  const visibleHasQuota = merged
-    ? rows.some((row) => visibleCodes.has(row.code) &&
-        ((row.directTradeStatus === "limited" && row.directDailyLimit != null) ||
-          (row.agencyTradeStatus === "limited" && row.agencyDailyLimit != null)))
-    : visibleQuotaGroups > 0;
   const shared = sharedQuotaPools(rows);
-  if (!rows.length) return null;
-  if (marketClosed) {
-    if (compact) return <details className="quota-overview phone-panel" aria-label="人民币场外额度统计">
-      <summary>
-        <span>人民币场外 · 今日全部额度休市</span>
-        <strong>休市</strong><ChevronDown size={16} />
-      </summary>
-      <p>美股休市，今日不执行定投，也不计算可投金额。</p>
-    </details>;
-    return <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-      <span>人民币场外</span>
-      <time dateTime={today}>{today} · 北京时间</time>
-    </div>;
-  }
-  if (!rows.some(row => row.directTradeStatus || row.agencyTradeStatus)) return <section aria-label="人民币场外额度统计" className="dark-metric rounded-2xl px-5 py-4">
-    <div className="flex flex-wrap items-center justify-between gap-3"><h3 className="text-base font-semibold">人民币场外 · 暂无可核实额度</h3><time className="text-xs text-muted-foreground" dateTime={today}>{today} · 北京时间</time></div>
-    <p className="mt-2 text-xs text-muted-foreground">当前类型共 {rows.length} 只份额，直销和代销都缺少有效规则。暂不计算可投金额，缺少数据不代表额度为零。</p>
-  </section>;
-  const cards = [
-    { label: "今日可投额度 · 去重", value: direct.quotaGroups + agency.quotaGroups ? formatMoney(total.total) : "—",
-      note: `有限额度或暂停已核验 ${total.coveredShares}/${total.totalShares} 只份额` },
-    { label: "直销额度小计", value: direct.quotaGroups ? formatMoney(direct.total) : "—", note: `${direct.quotaGroups} 组有限额度` },
-    { label: "代销额度小计", value: agency.quotaGroups ? formatMoney(agency.total) : "—", note: `${agency.quotaGroups} 组有限额度` },
-  ];
-  if (compact) return <details className="quota-overview phone-panel" aria-label="人民币场外额度统计">
-    <summary>
-      <span>人民币场外 · {merged ? "全部渠道" : channel === "direct" ? "直销" : "代销"}筛选小计</span>
-      <strong>{visibleHasQuota ? formatMoney(visible.total) : "—"}</strong><ChevronDown size={16} />
-    </summary>
-    <p>当前类型 · 全部渠道 · {today} 北京时间</p>
-    <dl>{cards.map(card => <div key={card.label}><dt>{card.label}</dt><dd>{card.value}</dd><dd>{card.note}</dd></div>)}</dl>
-    <p>{shared.size > 0 && `共用额度 ${shared.size} 组（${formatMoney(sumMoney([...shared.values()]))}），合计仅计一次。`}无法证实渠道独立时取较高值。待核实、暂停及未披露上限的规则不计入可投金额。</p>
-  </details>;
-  return <section className="space-y-3" aria-label="人民币场外额度统计">
-    <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-muted-foreground">
-      <span>人民币场外 · 当前基金类型的全部渠道</span>
-      <time dateTime={today}>{today} · 北京时间</time>
-    </div>
-    <dl className="grid gap-3 pc:grid-cols-3">
-      {cards.map((card, index) => <div key={card.label}
-        className={`rounded-2xl border border-border px-5 py-4 ${index === 0 ? "dark-metric" : "bg-card"}`}>
-        <dt className="text-sm font-medium">{card.label}</dt>
-        <dd className="font-display mt-2 text-2xl font-semibold tabular-nums pc:text-3xl">{card.value}</dd>
-        <p className={`mt-2 text-xs ${index === 0 ? "opacity-85" : "text-muted-foreground"}`}>{card.note}</p>
-      </div>)}
+  const visibleRows = rows.filter((row) => visibleCodes.has(row.code));
+  const subset = filtered || visibleRows.length !== rows.length;
+  const visible = subset ? estimatePurchasableQuota(visibleRows) : total;
+  const directLimit = (subset ? sumVerifiedQuota(visibleRows, "direct") : direct).quotaGroups > 0;
+  const agencyLimit = (subset ? sumVerifiedQuota(visibleRows, "agency") : agency).quotaGroups > 0;
+  const allAmount = direct.quotaGroups || agency.quotaGroups ? money(total.total) : "—";
+  const note = !directLimit && !agencyLimit ? "暂无可计入的限额，请查看渠道状态。" :
+    subset && directLimit !== agencyLimit ? `仅计入已核实的${directLimit ? "直销" : "代销"}限额。` : null;
+
+  return <section aria-label={label + "场外额度统计"} className="radar-totals">
+    <dl className="quota-amounts">
+      <div className="op-plastic">
+        <dt>当前筛选小计</dt>
+        <dd>{directLimit || agencyLimit ? money(visible.total) : "—"}</dd>
+        <small>{visibleCodes.size} 只份额 · {visible.coveredShares} 只已核实限额或暂停</small>
+      </div>
+      <div>
+        <dt>全部去重额度</dt>
+        <dd>{allAmount}</dd>
+        <small>{typeLabel} · {label}场外 {total.totalShares} 只</small>
+      </div>
     </dl>
-    <div className="px-1 text-sm">
-    <p><strong className="font-semibold">当前筛选 · {merged ? "全部渠道" : channel === "direct" ? "直销" : "代销"}小计</strong>
-        <span className="ml-3 font-mono tabular-nums">{visibleHasQuota ? formatMoney(visible.total) : "—"}</span>
-        <span className="ml-3 text-xs text-muted-foreground">{visibleCodes.size} 只人民币场外份额</span>
-      </p>
-      <p className="mt-1.5 text-xs leading-relaxed text-muted-foreground">
-        {shared.size ? `直销和代销已核验共用 ${shared.size} 组额度（${formatMoney(sumMoney([...shared.values()]))}），合计仅计一次。` : ""}
-        同一份额的渠道额度无法证实独立时取较高的一侧。待核实、暂停及未披露上限的规则不计入可投金额。
-      </p>
-    </div>
+    <details className="radar-rules">
+      <summary>去重规则与渠道小计</summary>
+      <div>
+        <p>{date} · {typeLabel} · 全部{label}场外</p>
+        <p>直销 {direct.quotaGroups ? money(direct.total) : "—"} · 代销 {agency.quotaGroups ? money(agency.total) : "—"}</p>
+        <p>渠道小计不可直接相加。{shared.size > 0 && ("共用 " + shared.size + " 组额度（" + money(sumMoney([...shared.values()])) + "），仅计一次。")}
+          同一份额无法证实渠道独立时取较高值。待核实、暂停和未披露上限的规则不计入金额。待核实不代表开放或暂停申购。</p>
+        {usdCount > 0 && <p>美元 {usdCount} 只另列</p>}
+      </div>
+    </details>
+    {note && <p className="quota-note">{note}</p>}
   </section>;
 }

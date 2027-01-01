@@ -31,7 +31,6 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
           initialAccount={namedSelected ? namedExists ? namedSelected : undefined : rawAccountForPlatform(filters.account) ?? undefined} initialSymbol={filters.fund} />
       </div>}
     />
-    <RecordsSummary totals={totals} />
     <div className="workspace-panel record-filters">
       <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
         <nav aria-label="按记录状态快速筛选" className="choice-strip">
@@ -43,6 +42,10 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
             href={recordsHref({ ...filters, month:value, page:1 })}>{label}</Link>)}
         </nav>
       </div>
+      <details className="op-record-options" open={!!(filters.fund || filters.account || filters.month)}>
+        <summary>筛选与汇总 · {totals.count} 笔</summary>
+    <RecordsSummary totals={totals} />
+    <p className="text-xs leading-relaxed text-muted-foreground">已入账含自动记账。实扣按回单或手动记录统计，与在途、已入账可能重叠，请勿相加。</p>
       <Form action="/records" scroll={false} role="search" key={recordsHref({ ...filters, fund: "", page: 1 })}
         className="flex flex-wrap items-end gap-3 border-t border-border pt-4" aria-label="投资记录筛选">
         {filters.batch && <input type="hidden" name="batch" value={filters.batch} />}
@@ -69,9 +72,9 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
           <Link href="/records" scroll={false} className="inline-flex h-10 items-center text-sm text-primary hover:underline">重置筛选</Link>}
         <span role="status" className="ml-auto inline-flex h-10 items-center text-sm text-muted-foreground">共 {totals.count} 笔</span>
       </Form>
+      </details>
     </div>
     {filters.batch && <p className="text-sm text-muted-foreground">当前仅查看本批已更新的记录。<Link className="ml-2 text-copper underline" href={recordsHref({ ...filters, batch: undefined, page: 1 })}>清除批次筛选</Link></p>}
-    <p className="text-xs leading-relaxed text-muted-foreground">已入账金额含自动记账。在途金额单列。已核实实扣按平台回单或手动实扣记录统计，与前两项有重叠。</p>
     <RecordsTable rows={rows} />
     {batches.length > 0 && <section className="space-y-2 rounded-xl border border-border bg-card p-4" aria-label="最近核对批次">
       <h2 className="text-sm font-medium">最近核对批次</h2>

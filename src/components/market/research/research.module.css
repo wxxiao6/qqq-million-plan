@@ -7,7 +7,7 @@
   font-variant-numeric: tabular-nums;
 }
 .library > nav { margin-bottom: 14px; }
-.sample { display: inline-flex; gap: 0 14px; flex-wrap: wrap; }
+.sample { font-size:12px; color:var(--muted-foreground); margin-bottom:12px; display: inline-flex; gap: 0 14px; flex-wrap: wrap; }
 .sample span { white-space: nowrap; }
 .preview h2, .head h1, .section h2 { text-wrap: balance; }
 .grid {
@@ -53,37 +53,16 @@
   font-weight: 550;
   color: var(--primary);
 }
-.read { justify-self: start; }
-.preview:where(:first-child, :last-child:nth-child(even)) {
-  grid-column: 1 / -1;
-  grid-template-columns: 1.1fr 1fr;
-  grid-template-rows: 1fr auto;
-  gap: 22px 6%;
+.preview .read { color:var(--foreground); justify-content:center; padding:10px; border-radius:100px; background:var(--muted); }
+.preview > div:first-child {
+  --primary:#292432;
+  --subtle:#3d3547;
+  background:radial-gradient(ellipse at 40% 25%,#fed5e4,transparent 45%),linear-gradient(130deg,#ffb99d,#f3b1c9,#c1a9ee,#a5d5ff);
+  padding:clamp(16px,2vw,24px);
+  border-radius:22px;
+  box-shadow:0 6px 18px -9px #58416844;
 }
-.preview:where(:first-child, :last-child:nth-child(even)) .previewFigure { grid-area: 1 / 2 / 3 / 3; }
-.preview:first-child {
-  --primary: #85ecd4;
-  --subtle: #dbedee;
-  --plot: #65ddc2;
-  position: relative;
-  isolation: isolate;
-  overflow: hidden;
-  border: 0;
-  padding: 28px 32px;
-  color: white;
-  background: linear-gradient(113deg, #103144, #0f4049 62%, #09584f);
-}
-.preview:first-child::before {
-  content: "";
-  position: absolute;
-  inset: 0;
-  background: url("/contours.svg") right center / auto 100% no-repeat;
-  opacity: .48;
-  pointer-events: none;
-  z-index: -1;
-}
-.preview:first-child h2 { font-size: clamp(21px, 1.85vw, 28px); }
-.preview:first-child .previewFigure > p { font-size: 14px; }
+.preview:nth-child(even) > div:first-child { background:linear-gradient(120deg,#d8d9fe,#c7e5ff,#b8e8db); }
 .preview .balance { margin: 0; }
 .preview .axes { height: 112px; }
 .preview .bars { gap: 26px; margin: 22px 0; }

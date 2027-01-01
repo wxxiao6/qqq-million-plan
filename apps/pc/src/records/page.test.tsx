@@ -5,6 +5,8 @@ import type { RecordFilters } from "@/lib/record-filters";
 import { loadRecordsPage } from "@/server/pages/records";
 import { readInvestmentRecords } from "@/server/records/read";
 import RecordsPage from "./page";
+import MobileRecordsPage from "@qmp/mobile/records/page";
+import { SiteContext } from "@/components/site-navigation";
 
 vi.mock("next/navigation", async original => ({
   ...await original<typeof import("next/navigation")>(), useRouter: () => ({ refresh: vi.fn() }),
@@ -65,4 +67,18 @@ it.each([["", "全部记录"], ["pending", "在途"], ["settled", "已入账"]])
 it.each(["failed", "cancelled"])("retains the separate mobile %s filter", async status => {
   const page = await loadRecordsPage("mobile", Promise.resolve({ status }));
   expect(page.filters.status).toBe(status);
+});
+
+it.each(["", "pending", "settled", "failed", "cancelled"])("mobile renders three tabs and keeps the %s URL filter on search and export", async status => {
+  const searchParams = Promise.resolve({ ...otherFilters, status });
+  const page = await MobileRecordsPage({ searchParams });
+  const $ = load(renderToStaticMarkup(<SiteContext value="mobile">{page}</SiteContext>));
+  const tabs = $('nav[aria-label="按记录状态快速筛选"] a');
+  expect(tabs.map((_, el) => $(el).text()).get()).toEqual(["全部记录", "在途", "已入账"]);
+  expect(tabs.parents("details")).toHaveLength(0);
+  expect(tabs.filter('[aria-current="page"]')).toHaveLength(["failed", "cancelled"].includes(status) ? 0 : 1);
+  expect($('input[name="status"]').val()).toBe(status);
+  expect(vi.mocked(readInvestmentRecords).mock.calls[0][1]).toMatchObject({ ...otherFilters, status });
+  const href = new URL($("a[download]").attr("href")!, "https://example.test");
+  expect(Object.fromEntries(href.searchParams)).toEqual({ ...otherFilters, ...(status && { status }) });
 });

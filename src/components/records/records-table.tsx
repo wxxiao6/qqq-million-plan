@@ -1,5 +1,7 @@
 "use client";
 
+import { FundMark } from "@/components/opaline/fund-mark";
+
 import Link from "@/components/site-navigation";
 import { ArrowUpRight } from "lucide-react";
 import { useAmountVisibility } from "@/components/amount-visibility";
@@ -17,15 +19,15 @@ export type Totals = Awaited<ReturnType<typeof readInvestmentRecords>>["totals"]
 export function RecordsSummary({ totals }: { totals: Totals }) {
   const visible = useAmountVisibility();
   return <dl className="record-stats grid grid-cols-4 gap-4">
-    <SummaryCell title="筛选记录">{totals.count} 笔</SummaryCell>
-    <SummaryCell title="已入账金额"><PrivateMoney visible={visible} value={totals.settledCents / 100} /></SummaryCell>
-    <SummaryCell title="在途金额"><PrivateMoney visible={visible} value={totals.pendingCents / 100} /></SummaryCell>
     <SummaryCell title="已核实实扣"><PrivateMoney visible={visible} value={totals.verifiedDebitCents / 100} /></SummaryCell>
+    <SummaryCell title="在途金额"><PrivateMoney visible={visible} value={totals.pendingCents / 100} /></SummaryCell>
+    <SummaryCell title="已入账金额"><PrivateMoney visible={visible} value={totals.settledCents / 100} /></SummaryCell>
+    <SummaryCell title="筛选记录">{totals.count} 笔</SummaryCell>
   </dl>;
 }
 
 function SummaryCell({ title, children }: { title: string; children: React.ReactNode }) {
-  return <Card className={`gap-2 rounded-xl px-4 py-4 ${title === "筛选记录" ? "dark-metric" : ""}`}>
+  return <Card className={`gap-2 rounded-xl px-4 py-4 ${title === "已核实实扣" ? "dark-metric" : ""}`}>
     <dt className="text-xs text-muted-foreground">{title}</dt>
     <dd className="text-xl font-semibold">{children}</dd>
   </Card>;
@@ -72,7 +74,7 @@ export function RecordsTable({ rows }: { rows: InvestmentRecord[] }) {
               {record.tDate && <p className="mt-1 text-xs text-muted-foreground">申购归属日 {record.tDate}</p>}
             </td>
             <th scope="row" className="px-4 py-3 font-medium">
-              {record.name}
+              <FundMark name={record.name} index={Number(record.symbol)} />{record.name}
               <span className="mt-1 block text-xs font-normal text-muted-foreground">{record.symbol} · {platform.label}</span>
             </th>
             <td className="whitespace-nowrap px-4 py-3">
@@ -83,9 +85,9 @@ export function RecordsTable({ rows }: { rows: InvestmentRecord[] }) {
               </Link>}
             </td>
             <td className="whitespace-nowrap px-4 py-3 text-right">
-              <PrivateMoney visible={visible} value={record.cashDebited} />
+              <div className="record-debit"><span>{recordAmountLabel(record)}</span> <PrivateMoney visible={visible} value={record.cashDebited} /></div>
               <p className="mt-1 text-xs text-muted-foreground">
-                {recordAmountLabel(record)} · 手续费 <PrivateMoney visible={visible} value={record.feeAmount} />
+                手续费 <PrivateMoney visible={visible} value={record.feeAmount} />
               </p>
             </td>
             <td className="whitespace-nowrap px-4 py-3 text-right">
@@ -124,7 +126,7 @@ export function RecordActions({ record, platform, visible }: {
       </Link>}
     </div>
     {record.confirmedOn && <p className="mt-1 text-xs text-muted-foreground">
-      {record.sharesEstimated ? "估算入账" : "份额确认"} {record.confirmedOn}
+      {record.sharesEstimated ? "估算入账" : "份额确认"} <time className="whitespace-nowrap" dateTime={record.confirmedOn}>{record.confirmedOn}</time>
     </p>}
   </>;
 }

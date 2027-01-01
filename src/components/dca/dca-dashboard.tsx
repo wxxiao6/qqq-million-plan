@@ -1,5 +1,7 @@
 "use client";
 
+import { FundMark } from "@/components/opaline/fund-mark";
+
 import { MobilePlanCard } from "@qmp/mobile/dca/plan-card";
 import { MobileDcaSummary } from "@qmp/mobile/dca/summary";
 import { planLinks, type ReviewRow } from "@/lib/plan-review";
@@ -44,14 +46,13 @@ type Props = {
   filters: DcaFilters;
 };
 
-function ScheduleMetric({ label, value, detail, accent = false, href }: {
-  label: string; value: number; detail: React.ReactNode; accent?: boolean; href?: string;
+function ScheduleMetric({ label, value, detail }: {
+  label: string; value: number; detail: React.ReactNode;
 }) {
-  return <div className={`rounded-2xl border border-border p-5 ${accent ? "dark-metric" : "bg-card"}`}>
+  return <div className="rounded-2xl bg-card p-5">
     <p className="text-sm font-medium">{label}</p>
     <p className="font-display mt-2 break-all text-3xl font-semibold tracking-tight"><DcaAmount value={value} /></p>
-    <div className={`mt-2 text-xs ${accent ? "opacity-85" : "text-muted-foreground"}`}>{detail}</div>
-    {href ? <Link href={href} aria-label={`${label}，查看计划`} className="mt-3 inline-block text-xs underline underline-offset-4">查看计划 →</Link> : null}
+    <div className="mt-2 text-xs text-muted-foreground">{detail}</div>
   </div>;
 }
 
@@ -125,15 +126,21 @@ export function DcaDashboard({ reviews = [], plans, candidates, emptyUniverse, r
       </div>;
     const quotaState = review?.state;
     return <tr key={plan.id} data-quota-state={quotaState} className="border-b border-border/70 last:border-b-0">
-      <td className="max-w-64 px-2 py-4"><p className="font-medium leading-relaxed">{plan.name ?? plan.symbol}</p>
+      <td className="max-w-64 px-2 py-4"><FundMark name={plan.name ?? plan.symbol} index={Number(plan.symbol)} /><p className="font-medium leading-relaxed">{plan.name ?? plan.symbol}</p>
         <p className="mt-1 text-xs text-muted-foreground"><span className="font-mono">{plan.symbol}</span> · {platform}</p>
         {related}</td>
       <td data-label="每期投入" className="px-2 py-4"><DcaAmount value={amount} />
         <p className="mt-1 text-xs text-muted-foreground">{frequency}</p>
         {adjustment ? <p className="mt-1 text-xs text-copper">{adjustment.effectiveOn} 起 <DcaAmount value={adjustment.amount} /></p> : null}</td>
-      <td data-label="本月预计" className="px-2 py-4"><DcaAmount value={totals?.monthProjected} /></td>
+      <td data-label="本月预计" className="px-2 py-4"><DcaAmount value={totals?.monthProjected} />
+        <p className="mt-1 text-xs text-muted-foreground">待记账 <DcaAmount value={totals?.monthPlanned} /></p>
+      </td>
       <td data-label="本月已记账" className="px-2 py-4"><DcaAmount value={totals?.monthRecorded} />
-        {totals && totals.monthPending > 0 ? <p className="mt-1 text-xs text-muted-foreground">含在途 <DcaAmount value={totals.monthPending} /></p> : null}
+        <p className="mt-1 text-xs text-muted-foreground">含在途 <DcaAmount value={totals?.monthPending} /></p>
+        <p className="mt-1 text-xs text-muted-foreground">已入账 <DcaAmount value={totals?.monthSettled} /></p>
+      </td>
+      <td data-label="已核实实扣" className="px-2 py-4">
+        <DcaAmount value={totals?.monthVerifiedDebit} />
       </td>
       <td data-label="下次安排" className="px-2 py-4"><p className="font-mono text-xs">{plan.status === "active" ? next?.date ?? "—" : dcaStatusLabel(plan.status)}</p>
         {plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate <= today ? <p className="mt-1 text-xs text-limit">{plan.nextDebitDate < today ? `${plan.nextDebitDate.slice(5)} 起有待记账期次` : "待自动记账"}</p> : null}
@@ -150,31 +157,34 @@ export function DcaDashboard({ reviews = [], plans, candidates, emptyUniverse, r
     {mobile ? <MobileDcaSummary summary={summary} scope={scopeLabel} today={today}
       todayHref={href({ scope: "today", status: "all", query: "" }) + "#dca-plans"} tools={planTools} /> : (
     <section aria-label="定投总览" className="space-y-3">
+      <div className="op-plan-stats">
+        <div className="dark-metric">
+          <h3>当日定投金额 <strong><DcaAmount value={sumMoney([summary.todayRecorded, summary.todayPlanned])} /></strong></h3>
+          <p>已记账 <DcaAmount value={summary.todayRecorded} /> · {scheduledMarketClosure(today)
+            ? "美股休市，今日不执行定投"
+            : <>待记账 <DcaAmount value={summary.todayPlanned} />（{summary.todayPeriods} 期）</>}</p>
+          {summary.todayPeriods > 0 && <Link href={href({ scope: "today", status: "all", query: "" }) + "#dca-plans"}>查看计划 →</Link>}
+        </div>
+        <div>执行中<strong>{summary.activeCount} 项</strong>
+          <p>{scopeLabel} · {summary.planCount} 项计划 / {summary.fundCount} 只基金 / {summary.platformCount} 个平台</p>
+        </div>
+        <div>本月预计投入<strong><DcaAmount value={summary.monthProjected} /></strong>
+          <p>已记账 <DcaAmount value={summary.monthRecorded} /> · 待记账 <DcaAmount value={summary.monthPlanned} /></p>
+        </div>
+      </div>
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <p className="text-sm text-muted-foreground">
-          {scopeLabel} · <time dateTime={today}>{today}</time> · {summary.planCount} 项计划 / {summary.fundCount} 只基金 / {summary.platformCount} 个平台
-        </p>
+        <details className="op-tools op-month">
+          <summary><time dateTime={today}>{today}</time> · 实扣、在途与入账明细<ChevronDown size={14} /></summary>
+          <div className="dca-month grid grid-cols-3 gap-3">
+            <ScheduleMetric label="本月已核实实扣" value={summary.monthVerifiedDebit} detail="以回单或手动实扣记录为准" />
+            <ScheduleMetric label="本月在途金额" value={summary.monthPending} detail="已记账，等待入账" />
+            <ScheduleMetric label="本月已入账" value={summary.monthSettled} detail="含按归属日净值自动入账的记录" />
+          </div>
+        </details>
         <div className="flex flex-wrap gap-2">{planTools}</div>
       </div>
-      <div className="grid gap-3 pc:grid-cols-3">
-        <ScheduleMetric label="本月预计投入" value={summary.monthProjected} accent
-          detail={<>已记账 <DcaAmount value={summary.monthRecorded} /> · 待记账 <DcaAmount value={summary.monthPlanned} /></>} />
-        <ScheduleMetric label="当日定投金额" value={sumMoney([summary.todayRecorded, summary.todayPlanned])}
-          href={summary.todayPeriods ? href({ scope: "today", status: "all", query: "" }) + "#dca-plans" : undefined}
-          detail={scheduledMarketClosure(today)
-            ? <>美股休市，今日不执行定投 · 已记账 <DcaAmount value={summary.todayRecorded} /></>
-            : <>当日待记账 <DcaAmount value={summary.todayPlanned} />（{summary.todayPeriods} 期） · 已记账 <DcaAmount value={summary.todayRecorded} /></>} />
-        <ScheduleMetric label="本月已入账" value={summary.monthSettled}
-          detail={<>本月已核实实扣 <DcaAmount value={summary.monthVerifiedDebit} /></>} />
-      </div>
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2 rounded-xl border border-border bg-card px-4 py-3 text-xs text-muted-foreground">
-        <span>本月在途金额 <DcaAmount value={summary.monthPending} /></span>
-        <p className="text-xs text-muted-foreground">按归属日净值自动入账，系统记账不代表平台实扣。</p>
-      </div>
+      <p className="text-xs text-muted-foreground">系统记账不代表平台实扣。实扣与在途、已入账可能重叠，请勿相加。</p>
     </section> )}
-
-
-    {!mobile && distribution}
 
     <section id="dca-plans" className="section-band scroll-mt-24" aria-label="定投计划">
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -187,7 +197,7 @@ export function DcaDashboard({ reviews = [], plans, candidates, emptyUniverse, r
           </div>
         </div>
       </div>
-      <FilterPanel label="搜索、日期与渠道" active={!!query || scope !== "all" || channel !== "all"}>
+      <FilterPanel foldDesktop label="搜索、日期与渠道" active={!!query || scope !== "all" || channel !== "all"}>
         <div className="mt-4 space-y-3 border-b border-border pb-4">
           {mobile && <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="choice-strip" role="group" aria-label="按计划日期筛选">
@@ -209,7 +219,7 @@ export function DcaDashboard({ reviews = [], plans, candidates, emptyUniverse, r
         </div>
       </FilterPanel>
       {filtered.length ? mobile ? <div className="plan-list">{planRows}</div> : <div className="overflow-x-auto"><table className="stacked-list plan-list w-full pc:min-w-[760px] border-collapse text-sm">
-        <thead className="text-left text-xs text-muted-foreground"><tr>{["基金与购买平台", "每期投入", "本月预计", "本月已记账", "下次安排", "操作"].map((title) =>
+        <thead className="text-left text-xs text-muted-foreground"><tr>{["基金与购买平台", "每期投入", "本月预计", "本月已记账", "已核实实扣", "下次安排", "操作"].map((title) =>
           <th key={title} scope="col" className="border-b border-border px-2 py-3 font-medium last:text-right">{title}</th>)}</tr></thead>
         <tbody>{planRows}</tbody>
       </table></div> : <div className="py-12 text-center">
@@ -219,6 +229,7 @@ export function DcaDashboard({ reviews = [], plans, candidates, emptyUniverse, r
         </>}
       </div>}
     </section>
+    {!mobile && distribution}
     {mobile && <details className="mobile-disclosure"><summary>平台分布 <ChevronDown size={16} /></summary>{distribution}</details>}
   </div>;
 }

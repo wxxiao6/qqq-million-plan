@@ -3,7 +3,7 @@
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { decimal, roundMoney } from "@/lib/decimal";
-import { Target } from "lucide-react";
+import { Icon } from "@/components/opaline/icon";
 import { useAmountVisibility } from "@/components/amount-visibility";
 import { FormError } from "@/components/form-error";
 import { Button } from "@/components/ui/button";
@@ -52,7 +52,7 @@ function GoalEditor({ goal }: { goal: number | null }) {
     }
     setOpen(next);
   }}>
-    <DialogTrigger asChild><Button variant="link" size="sm" className="h-auto p-0 text-xs">{goal == null ? "设置市值目标" : "调整市值目标"}</Button></DialogTrigger>
+    <DialogTrigger asChild><button className="op-round" aria-label={goal == null ? "设置市值目标" : "调整市值目标"}><Icon name="expand" /></button></DialogTrigger>
     <DialogContent className="pc:max-w-md" showCloseButton={!pending}>
       <form className="grid gap-4" onSubmit={save} aria-busy={pending}>
         <DialogHeader className="text-left">
@@ -78,22 +78,26 @@ export function OverviewGoal({ goal, marketValue, unvaluedCount }: Pick<Portfoli
   const showAmounts = useAmountVisibility();
   const progress = showAmounts && goal != null ? portfolioGoalProgress(marketValue, goal) : null;
   const gap = progress && !progress.reached && !unvaluedCount ? roundMoney(decimal(goal!).minus(marketValue!)) : null;
-  return <section aria-labelledby="overview-goal-title" className="border-t border-border pt-5">
-    <div className="flex items-center justify-between gap-3">
-      <h3 id="overview-goal-title" className="inline-flex items-center gap-2 font-semibold">
-        <Target className="size-[18px] text-primary" aria-hidden />市值目标
-        {progress && <span className="ml-1 text-primary tabular-nums">{progress.label}</span>}
-      </h3>
-      {showAmounts ? <GoalEditor goal={goal} /> : <span className="text-xs text-muted-foreground">显示金额后可编辑</span>}
+  return <section className="op-card op-goal" aria-labelledby="overview-goal-title">
+    <div className="op-between">
+      <div className="op-line">
+        <h2 id="overview-goal-title">{goal === 1000000 && showAmounts ? "百万目标" : "市值目标"}</h2>
+        {progress && <span className="op-tag">{progress.label}</span>}
+      </div>
+      {showAmounts ? <GoalEditor goal={goal} /> : <small>显示金额后可编辑</small>}
     </div>
-    {progress && <div role="progressbar" aria-label="市值目标进度" aria-valuenow={progress.barValue} aria-valuetext={progress.label}
-      className="my-3 h-2 overflow-hidden rounded-full bg-secondary"><div className="h-full rounded-full bg-primary" style={{ width: `${progress.barValue}%` }} /></div>}
-    <div className="mt-2 flex flex-wrap justify-between gap-2 text-sm text-muted-foreground">
-      {goal == null ? <span>设置目标后，可按全部持仓市值查看进度。</span> : <>
-        <span>目标 <OverviewMoney value={goal} /></span>
-        {gap != null ? <span>还差 <OverviewMoney value={gap} /></span> : progress?.reached && <span>已达成目标</span>}
-        {marketValue == null ? <span>暂无可估值持仓，无法计算进度。</span> : unvaluedCount > 0 && <span>仅按已估值部分计算，{unvaluedCount} 笔缺少估值。</span>}
-      </>}
+    <div className="op-between op-metrics">
+      <div><small>当前市值</small><b><OverviewMoney value={marketValue} /></b></div>
+      {goal != null && <div className="text-right">
+        <small>{gap != null ? "距离目标还差" : progress?.reached ? "已达成目标" : "目标金额"}</small>
+        <b><OverviewMoney value={gap ?? goal} /></b>
+      </div>}
     </div>
+    {goal == null ? <small>设置目标后，可按全部持仓市值查看进度。</small> :
+      marketValue == null ? <small>暂无可估值持仓，无法计算进度。</small> :
+      unvaluedCount > 0 && <small>仅按已估值部分计算，{unvaluedCount} 笔缺少估值。</small>}
+    {progress && <div className="op-track" role="progressbar" aria-label="市值目标进度" aria-valuenow={progress.barValue} aria-valuetext={progress.label}>
+      <div style={{ width: progress.barValue + "%" }} />
+    </div>}
   </section>;
 }

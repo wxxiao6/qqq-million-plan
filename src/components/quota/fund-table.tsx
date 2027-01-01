@@ -1,29 +1,24 @@
 import { formatBeijingDateTime, formatNav, formatPercent, fundNavDisplayDate } from "@/lib/format";
 import { QuotaImpactDetails, QuotaInsufficient, QuotaRuleBasis } from "@/components/quota/quota-impact-details";
 import { EvidenceDialog } from "@/components/quota/evidence-dialog";
+import { QuotaTrial } from "@/components/quota/quota-trial";
+import { trialDayIssue, trialRule, type TrialMember } from "@/lib/quota-trial";
 import Link from "@/components/site-navigation";
 import { defaultDcaAccount } from "@/lib/dca";
 import { dcaAddHref } from "@/lib/dca-navigation";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
+import { FundMark } from "@/components/opaline/fund-mark";
+import { Icon } from "@/components/opaline/icon";
 import { groupFundsByManager, sortOtcFundGroups, type SalesChannel } from "@/lib/nasdaq-fund-sort";
-import { documentedQuotaPool, quotaEvidenceUrl, quotaRule } from "@/lib/nasdaq-quota-summary";
+import { documentedQuotaPool, quotaEvidenceUrl, quotaRule, type QuotaState } from "@/lib/nasdaq-quota-summary";
 import { quotaImpactKey, type QuotaAssessment, type QuotaImpact, type QuotaRuleIndex } from "@/lib/quota-impact";
 import type { CatalogRow } from "@/server/funds/catalog";
 import { FUND_THEME_LABELS as THEME } from "@/lib/fund-theme";
-import { PersonalQuotaLine } from "@/components/quota/personal-quota";
+import { PersonalQuotaLine, PersonalQuotaUsage } from "@/components/quota/personal-quota";
 import type { PersonalQuota } from "@/lib/personal-quota";
 import type { QuotaQuery } from "@/server/pages/quota";
-import { Fragment, type ReactNode } from "react";
 
 type Channel = "agency" | "direct" | "exchange";
 const CHANNEL_LABEL: Record<SalesChannel, string> = { agency: "代销", direct: "直销" };
-
-function middleEllipsis(name: string, maxChars = 20) {
-  const characters = Array.from(name);
-  if (characters.length <= maxChars) return name;
-  const leading = Math.ceil((maxChars - 1) / 2);
-  return `${characters.slice(0, leading).join("")}…${characters.slice(-(maxChars - 1 - leading)).join("")}`;
-}
 
 export function quotaHref(query: QuotaQuery, change: Partial<QuotaQuery> = {}) {
   const params = new URLSearchParams({ ...query, ...change });
@@ -48,13 +43,11 @@ export function ChannelTabs({ label, selected, href }: { label: string; selected
   </nav>;
 }
 
-function amount(row: CatalogRow, channel: SalesChannel) {
-  const status = row[`${channel}TradeStatus`];
-  const limit = row[`${channel}DailyLimit`];
+function amount(currency: CatalogRow["currency"], status: QuotaState, limit: number | null) {
   if (status === "paused") return "暂停申购";
   if (status === "open") return "开放申购（上限未披露）";
   if (status === "limited" && limit != null) {
-    return `${row.currency === "USD" ? "$" : "¥"}${limit.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
+    return `${currency === "USD" ? "$" : "¥"}${limit.toLocaleString("zh-CN", { maximumFractionDigits: 2 })}`;
   }
   return "额度待核实";
 }
@@ -77,7 +70,7 @@ export type FundListProps = {
   query: QuotaQuery;
   today: string;
   sourceRows: ReadonlyMap<string, CatalogRow>;
-  scopes: ReadonlyMap<string, { channels: Set<SalesChannel>; funds: Set<string> }>;
+  scopes: ReadonlyMap<string, TrialMember[]>;
   personal?: Record<string, PersonalQuota>;
   rules: QuotaRuleIndex;
   impacts: QuotaImpact[];
@@ -107,7 +100,7 @@ export function fundSortLinks({ query }: FundListProps) {
 // Both views use the same grouping, quote rules, evidence and eligible actions.
 export function fundGroups({ rows, channel, channels, query: { sort }, today, sourceRows, scopes, personal = {}, rules, impacts, assessments, marketClosed = false }: FundListProps) {
   const displayChannels = channel === "exchange" ? [] : channels ?? [channel];
-  const combined = displayChannels.length > 1;
+  const dayIssue = trialDayIssue(today, marketClosed, new Date());
   const companyGroups = channel === "exchange"
     ? groupFundsByManager(rows)
     : sortOtcFundGroups(rows, channel, sort);
@@ -135,10 +128,12 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
           ? row.agencySellers.slice(0, 20).map(({ name }) => ({ name }))
           : [];
         const pool = documentedQuotaPool(original, salesChannel);
-        const shared = pool ? scopes.get(pool) : undefined;
-        const scope = (shared?.channels.size ?? 0) > 1 ? "直销与代销共用额度" :
-          (shared?.funds.size ?? 0) > 1 ? "多个基金份额共用额度" :
+        const shared = pool ? scopes.get(pool) ?? [] : [];
+        const scope = shared.some(item => item.channel !== shared[0].channel) ? "直销与代销共用额度" :
+          shared.length > 1 ? "多个基金份额共用额度" :
             salesChannel === "direct" ? "该份额 · 基金公司直销" : "该份额 · 代销规则";
+        const terms = trialRule(rule, today, original[`${salesChannel}Status`] === "verified", salesChannel, shared);
+        const trial = marketClosed || terms.kind === "reference" ? dayIssue ?? terms : terms;
         const personalQuota = personal[`${row.code}:${salesChannel}`];
         const future = (rules[quotaImpactKey(row.code, salesChannel)] ?? []).filter((entry) => entry.kind === "announced")
           .sort((a, b) => a.effectiveOn.localeCompare(b.effectiveOn));
@@ -147,16 +142,21 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
         const affected = impacts.filter((impact) => impact.plans.some(isPlanForRow));
         const unknown = assessments.find(({ plan, rule: assessmentRule }) =>
           isPlanForRow(plan) && (!assessmentRule || assessmentRule.limit == null));
-        const sharedLabel = (shared?.channels.size ?? 0) > 1 || (shared?.funds.size ?? 0) > 1;
-        const quote: ReactNode = marketClosed ? <span className="trade-state" data-state="closed">休市</span> : <>
+        const sharedLabel = shared.length > 1;
+        const quote = marketClosed ? null : <>
           {showNoticeLimit ? <>
-            <span>公告限额 {amount(original, salesChannel)}</span>
-            <span className="ml-2 text-xs text-muted-foreground">销售渠道待核实</span>
-          </> : <span className="trade-state" data-state={rule.state}>{amount(row, salesChannel)}</span>}
-          {sharedLabel ? <span className="ml-2 text-xs text-muted-foreground">共用额度</span> : null}
-          {agencyEvidence ? <EvidenceDialog kind="sales" fundName={row.name} code={row.code} sourceUrl={agencyEvidence}
+            <span>公告限额 {amount(original.currency, "limited", original[`${salesChannel}DailyLimit`])}</span>
+            <span className="block text-xs text-muted-foreground">销售渠道待核实</span>
+          </> : <span className="trade-state" data-state={rule.state}>{amount(row.currency, rule.state, rule.limit)}</span>}
+          {sharedLabel ? <span className="block text-xs text-muted-foreground">共用额度</span> : null}
+        </>;
+        const historical = marketClosed && rule.source ? <a key={salesChannel} href={rule.source} target="_blank" rel="noreferrer">
+          {CHANNEL_LABEL[salesChannel]} · 原始依据{checkedAt && "（" + checkedAt + " 核对）"} ↗
+        </a> : null;
+        const evidence = !marketClosed && <>
+          {agencyEvidence ? <EvidenceDialog kind="sales" channel={CHANNEL_LABEL[salesChannel]} fundName={row.name} code={row.code} sourceUrl={agencyEvidence}
             sourceUrls={agencySources} sellerCount={row.agencySellers.length} sellers={agencySellerNames} /> : null}
-          {rule.source || future.length || affected.length || unknown ? <EvidenceDialog kind="notice" fundName={row.name} code={row.code} sourceUrl={rule.source ?? null}
+          {rule.source || future.length || affected.length || unknown ? <EvidenceDialog kind="notice" channel={CHANNEL_LABEL[salesChannel]} fundName={row.name} code={row.code} sourceUrl={rule.source ?? null}
             quota={rule.source ? { effectiveOn: rule.effectiveOn, checkedAt, scope } : undefined}>
             {future.length || affected.length || unknown ? <div className="space-y-3">
               {future.length ? <section aria-label="已公告额度变化" className="space-y-1.5 rounded-lg border border-border p-3">
@@ -167,105 +167,102 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
               {unknown ? <QuotaInsufficient assessment={unknown} /> : null}
             </div> : null}
           </EvidenceDialog> : null}
-          {!marketClosed && row.currency === "CNY" && row.venue === "otc" &&
-            (rule.state === "open" || (rule.state === "limited" && (rule.limit ?? 0) > 0))
-            ? <Link className="mt-1 block w-fit rounded text-xs font-medium text-primary hover:underline focus-visible:outline-2 focus-visible:outline-ring"
-                href={dcaAddHref(row.code, salesChannel, defaultDcaAccount(salesChannel))}>新增定投</Link> : null}
         </>;
-        return { channel: salesChannel, quote, personalQuota, purchaseFee: fee(row, salesChannel) };
+        const action = !marketClosed && row.currency === "CNY" && row.venue === "otc" &&
+          (rule.state === "open" || (rule.state === "limited" && (rule.limit ?? 0) > 0))
+            ? <Link className="quota-action"
+                href={dcaAddHref(row.code, salesChannel, defaultDcaAccount(salesChannel))}>新增定投</Link>
+            : !marketClosed && row.currency === "CNY" && (rule.state === "unknown" || rule.state === "paused")
+              ? <span className="text-xs text-muted-foreground">未计入</span> : null;
+        return {
+          channel: salesChannel, label: CHANNEL_LABEL[salesChannel], quote, trial, evidence, action, historical,
+          personalQuota, purchaseFee: fee(row, salesChannel),
+        };
       });
-      const wrapChannelValue = (salesChannel: SalesChannel, value: ReactNode) => combined
-        ? <div key={salesChannel} className="flex flex-wrap items-center gap-1.5">
-            <span className="text-xs font-medium text-muted-foreground">{CHANNEL_LABEL[salesChannel]}</span>{value}
-          </div>
-        : <Fragment key={salesChannel}>{value}</Fragment>;
-      const quote = channelRows.length
-        ? <div className={combined ? "space-y-1.5" : undefined}>
-            {channelRows.map(({ channel: salesChannel, quote: channelQuote }) => wrapChannelValue(salesChannel, channelQuote))}
-          </div>
-        : null;
-      const personalQuotas = channelRows.flatMap(({ channel: salesChannel, personalQuota }) =>
-        personalQuota ? [{ channel: salesChannel, value: personalQuota }] : []);
-      const personalQuota = personalQuotas[0]?.value;
-      const purchaseFee = combined
-        ? <div className="space-y-1">{channelRows.map(({ channel: salesChannel, purchaseFee: value }) =>
-            <div key={salesChannel}><span className="mr-1.5 text-xs text-muted-foreground">{CHANNEL_LABEL[salesChannel]}</span>{value}</div>)}</div>
-        : channelRows[0]?.purchaseFee ?? fee(row, channel);
       return {
-        row, quote, personalQuota, personalQuotas, navDisplayDate,
+        row, channelRows, navDisplayDate,
+        hasPlan: channelRows.some(({ personalQuota }) => personalQuota?.ownPlanCount),
         nav: row.nav == null ? "—" : formatNav(row.nav),
         change: percent(row.dailyChangePct),
         changeClass: row.dailyChangePct == null ? "" : row.dailyChangePct < 0 ? "text-loss" : "text-gain",
         trackingError: row.trackingErrorPct == null ? "—" : formatPercent(row.trackingErrorPct),
-        purchaseFee,
       };
     }),
   }));
 }
 
 export function FundTable(props: FundListProps) {
-  const { rows, channel, channels, query: { sort }, personal = {} } = props;
-  const displayChannels = channel === "exchange" ? [] : channels ?? [channel];
-  const combined = displayChannels.length > 1;
-  if (!rows.length) {
-    return <p className="rounded-xl border border-dashed border-border px-4 py-8 text-center text-sm text-muted-foreground">
-      {combined ? "当前渠道暂无匹配结果。" : channel === "agency" ? "代销暂无匹配结果，可切换到直销。" : "直销暂无匹配结果，可切换到代销。"}
-    </p>;
-  }
-  const companyGroups = fundGroups(props);
-  const { quotaSort, trackingSort, quota, tracking } = fundSortLinks(props);
-  const showPersonalQuota = channel !== "exchange" &&
-    rows.some((row) => displayChannels.some((salesChannel) => personal[`${row.code}:${salesChannel}`]));
-  return <div className="table-scroll"><Table>
-    <TableHeader><TableRow>
-      <TableHead>基金公司</TableHead>
-      <TableHead>名称（代码）</TableHead>
-
-      {channel !== "exchange" ? <TableHead aria-sort={quotaSort ? sort === "quota" ? "descending" : "ascending" : "none"}>
-        {combined ? "可投额度（渠道）" : quota}
-      </TableHead> : null}
-      {showPersonalQuota ? <TableHead className="min-w-36">今日预计剩余</TableHead> : null}
-      <TableHead>单位净值</TableHead>
-      <TableHead>日涨跌</TableHead>
-      {channel === "exchange" ? <TableHead>年化跟踪误差</TableHead> : <TableHead aria-sort={trackingSort ? sort === "tracking_asc" ? "ascending" : "descending" : "none"}>
-        {tracking}
-      </TableHead>}
-      <TableHead>购买手续费</TableHead>
-      <TableHead>净值展示日</TableHead>
-    </TableRow></TableHeader>
-    {companyGroups.map((group, groupIndex) => <TableBody key={`${channel}-${group.rows[0].row.code}`}>
-      {group.rows.map(({ row, quote, personalQuotas, navDisplayDate, nav, change, changeClass, trackingError, purchaseFee }, rowIndex) => {
-      return <TableRow key={`${channel}-${row.code}`} className={groupIndex > 0 && rowIndex === 0 ? "border-t border-t-border" : undefined}>
-        {rowIndex === 0 ? <th scope="rowgroup" rowSpan={group.rows.length}
-          className="min-w-20 border-r border-border bg-muted/20 px-3 py-3 text-left align-top text-sm font-semibold whitespace-nowrap">
-          {group.manager?.replace(/基金$/, "") ?? "待核验"}
-        </th> : null}
-        <TableCell className="quota-fund">
-          <a href={row.detailUrl} target="_blank" rel="noreferrer" title={row.name} aria-label={`${row.name}，打开基金详情`}
-            className="block truncate whitespace-nowrap font-medium hover:underline">{middleEllipsis(row.name)}</a>
-          <span className="mt-1 flex flex-wrap items-center gap-2 font-mono text-xs text-muted-foreground">{row.code} · {row.currency} · {THEME[row.theme]}
-            {personalQuotas.some(({ value }) => value.ownPlanCount) ? <span className="rounded border border-copper/20 bg-copper/5 px-1.5 py-0.5 font-sans text-[10px] text-copper">定投中</span> : null}
+  const { rows, marketClosed: closed = false, channel, personal = {}, query } = props;
+  const display = channel === "exchange" ? [] : props.channels ?? [channel];
+  const showPersonal = rows.some(row => display.some(ch => personal[row.code + ":" + ch]));
+  const { quota, tracking } = fundSortLinks(props);
+  const funds = fundGroups(props).flatMap(group => group.rows);
+  const showNav = funds.some(fund => fund.row.nav != null || fund.navDisplayDate != null);
+  const showTracking = funds.some(fund => fund.row.trackingErrorPct != null);
+  const showFees = closed && funds.some(fund => fund.channelRows.some(item => item.purchaseFee !== "—"));
+  return <div className="radar-funds" data-closed={closed}>
+    <div className="radar-heading radar-grid">
+      <span>基金名称 / 代码　{rows.length} 只</span>
+      {showNav && <span className="nav-price">单位净值 / 日涨跌</span>}
+      {showTracking && <span className="tracking-price">{tracking}</span>}
+      {showFees && <span className="radar-fee">手续费</span>}
+      {!closed && display.map(ch => <span key={ch} className="channel-price">
+        <Link scroll={false} href={quotaHref(query, {
+          ...(rows[0]?.currency === "USD" ? { usdChannel: ch } : { channel: ch }),
+          sort: channel === ch && query.sort === "quota" ? "quota_asc" : "quota",
+        })}>{CHANNEL_LABEL[ch]}额度 {channel !== ch || query.sort.startsWith("tracking") ? "↕" : query.sort === "quota" ? "↓" : "↑"}</Link>
+        {showPersonal && <small>今日预计剩余</small>}
+      </span>)}
+      <span className="radar-end">{closed ? "详情" : "操作"}</span>
+    </div>
+    <div className="radar-sort">{!closed && quota}{showTracking && tracking}</div>
+    {funds.map(({row,channelRows,navDisplayDate,hasPlan,nav,change,changeClass,trackingError},index) => {
+      const channels = channelRows.map(item => ({
+        channel:item.channel, label:item.label, quote:item.quote, rule:item.trial,
+        fee:item.purchaseFee, action:item.action, evidence:item.evidence,
+        usage: item.personalQuota ? <div className="radar-personal">
+          <div className="op-between">今日预计剩余<PersonalQuotaLine value={item.personalQuota} /></div>
+          <PersonalQuotaUsage value={item.personalQuota} /></div> : null,
+      }));
+      const preferred = channels.find(item => item.channel === channel && item.rule.kind === "reference")
+        ?? channels.find(item => item.rule.kind === "reference") ?? channels.find(item => item.channel === channel);
+      const facts = <div className="radar-facts">
+        <div className="op-between"><span>单位净值{navDisplayDate && " · " + navDisplayDate}</span><strong>{nav}　<span className={changeClass}>{change}</span></strong></div>
+        <div className="op-between">年化跟踪误差<strong>{trackingError}</strong></div>
+        {closed && channels.map(c => <div className="op-between" key={c.channel}>{c.label}购买手续费<strong>{c.fee}</strong></div>)}
+        {closed && channelRows.some(c => c.historical) && <details className="radar-history">
+          <summary>历史依据 · 不代表下一交易日额度</summary>
+          {channelRows.map(c => c.historical)}
+        </details>}
+        <a href={row.detailUrl} target="_blank" rel="noreferrer">{THEME[row.theme]} · 查看基金资料 ↗</a>
+      </div>;
+      return <article key={row.code} className="radar-fund" data-code={row.code}>
+        <QuotaTrial code={row.code} name={row.name} currency={row.currency} day={props.today}
+          closed={closed} channels={channels} facts={facts} preferred={preferred?.channel ?? channels[0]?.channel}>
+          <span className="radar-grid">
+            <span className="radar-name">
+              <FundMark name={row.manager || row.name} index={index} />
+              <span><strong>{row.name}</strong><small>{row.code}　{row.manager ?? "待核验"}
+                {hasPlan && <em>定投中</em>}</small></span>
+            </span>
+            {showNav && <span className="nav-price">{nav} <span className={changeClass}>{change}</span>
+              {navDisplayDate && <small><span className="sr-only">净值展示日</span><time dateTime={navDisplayDate}>{navDisplayDate}</time></small>}
+            </span>}
+            {showTracking && <span className="tracking-price">{trackingError}</span>}
+            {showFees && <span className="radar-fee">{channels.map(c => <small key={c.channel}>{c.label} {c.fee}</small>)}</span>}
+            {!closed && display.map(ch => {
+              const line = channelRows.find(item => item.channel === ch);
+              return <span key={ch} className="channel-price" data-channel={ch}>
+                <span className="radar-label">{CHANNEL_LABEL[ch]} </span>
+                <span className="quota-limit">{line?.quote ?? "—"}</span>
+                {showPersonal && <span className="quota-remaining"><PersonalQuotaLine label={display.length > 1 ? CHANNEL_LABEL[ch] : undefined}
+                  value={line?.personalQuota} /></span>}
+              </span>;
+            })}
+            <span className="radar-end">{!closed && <span>{channels.some(c => c.rule.kind === "reference") ? "试算" : "详情"}</span>}<Icon name="chev" /></span>
           </span>
-        </TableCell>
-
-        {quote && <TableCell>{quote}</TableCell>}
-        {showPersonalQuota ? <TableCell>
-          <div className="space-y-1.5">
-            {displayChannels.map((salesChannel) => <PersonalQuotaLine key={salesChannel}
-              label={combined ? CHANNEL_LABEL[salesChannel] : undefined}
-              value={props.marketClosed ? undefined : personalQuotas.find((item) => item.channel === salesChannel)?.value} />)}
-          </div>
-        </TableCell> : null}
-        <TableCell className="font-mono tabular-nums">{nav}</TableCell>
-        <TableCell className={`font-mono tabular-nums ${changeClass}`}>
-          {change}
-        </TableCell>
-        <TableCell className="font-mono tabular-nums">{trackingError}</TableCell>
-        <TableCell className="font-mono tabular-nums">{purchaseFee}</TableCell>
-        <TableCell className="font-mono text-xs tabular-nums text-muted-foreground">
-          {navDisplayDate ? <time dateTime={navDisplayDate}>{navDisplayDate}</time> : "—"}
-        </TableCell>
-      </TableRow>;
-    })}</TableBody>)}
-  </Table></div>;
+        </QuotaTrial>
+      </article>;
+    })}
+  </div>;
 }

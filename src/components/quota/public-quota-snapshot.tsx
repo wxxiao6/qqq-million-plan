@@ -5,7 +5,8 @@ import { FundSearch } from "@/components/fund-search";
 import catalog from "../../../config/nasdaq-funds.json";
 import snapshot from "../../../config/quota-public-snapshot.json";
 import { PageHeader } from "@/components/region";
-import { formatBeijingDateTime } from "@/lib/format";
+import { scheduledMarketClosure } from "@/lib/us-stock-session";
+import { beijingTodayISO, formatBeijingDateTime } from "@/lib/format";
 
 const quotes = new Map(snapshot.items.map((item) => [`${item.fundCode}:${item.channel}`, item]));
 
@@ -19,6 +20,7 @@ function PublicQuote({ code, channel, currency }: { code: string; channel: strin
 }
 
 export function PublicQuotaSnapshot({ search }: { search?: string }) {
+  const closed = scheduledMarketClosure(beijingTodayISO());
   const query = search?.trim().slice(0, 100) ?? "";
   const matches = matchFundQuery(query);
   const visible = catalog.funds.filter(({ code, name, shareClass, venue }) => venue === "otc" && matches({ symbol: code, name, shareClass }));
@@ -27,12 +29,14 @@ export function PublicQuotaSnapshot({ search }: { search?: string }) {
     <PageHeader title="额度雷达" lead="最近一次成功接收的公开额度快照" />
     <div className="space-y-5">
       <div role="alert" className="rounded-lg border border-[#eac78b] bg-[#fff7e6] p-4 text-sm leading-relaxed text-[#76450b]">
+        {closed ? <p>美股休市，当前为只读模式。下一交易日的额度尚未确认。</p> : <>
         <p className="font-semibold">暂时无法获取最新额度，当前为只读模式。请在购买平台核实后再申购。</p>
         <p className="mt-1 text-muted-foreground">
           快照日期 {snapshot.date} ·
           接收时间 {formatBeijingDateTime(snapshot.receivedAt)}（北京时间）。
-          这些金额仅代表快照当天；共享额度不能相加。点击额度可查看公告依据。
+          金额仅代表快照当天，共享额度不能相加。点击额度可查看公告依据。
         </p>
+        </>}
       </div>
       <Form action="/quota" scroll={false} role="search" aria-label="快照基金查询" className="workspace-panel flex items-end gap-3">
         <div className="min-w-0 flex-1 max-w-[32rem]"><FundSearch name="q" query={query} /></div>
@@ -44,12 +48,12 @@ export function PublicQuotaSnapshot({ search }: { search?: string }) {
         <div className="overflow-x-auto rounded-xl border border-border">
           <table className="stacked-list snapshot-list w-full pc:min-w-[39rem] text-left text-sm">
             <thead className="bg-muted/30"><tr>
-              {["基金", "直销", "代销"].map((label) => <th key={label} scope="col" className="p-3 font-medium">{label}</th>)}
+              {(closed ? ["基金"] : ["基金", "直销", "代销"]).map((label) => <th key={label} scope="col" className="p-3 font-medium">{label}</th>)}
             </tr></thead>
             <tbody>
               {visible.filter((fund) => fund.currency === currency).map((fund) => <tr key={fund.code} className="border-t border-border">
                 <th scope="row" className="p-3 font-normal"><span className="mr-2 font-mono">{fund.code}</span>{fund.name}</th>
-                {["direct", "agency"].map((channel) => <td key={channel} data-label={channel === "direct" ? "直销" : "代销"} className="whitespace-nowrap p-3 tabular-nums">
+                {!closed && ["direct", "agency"].map((channel) => <td key={channel} data-label={channel === "direct" ? "直销" : "代销"} className="whitespace-nowrap p-3 tabular-nums">
                   <PublicQuote code={fund.code} channel={channel} currency={currency} />
                 </td>)}
               </tr>)}

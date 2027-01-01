@@ -5,7 +5,7 @@ import { useAmountVisibility } from "@/components/amount-visibility";
 import { buildPersonalQuota, type QuotaPlan } from "@/lib/personal-quota";
 import type { CatalogRow } from "@/server/funds/catalog";
 import { CollectionStatus } from "./collection-status";
-import { FundTable, type FundListProps } from "./fund-table";
+import { fundGroups, FundTable, type FundListProps } from "./fund-table";
 import { QuotaTotals } from "./quota-totals";
 
 vi.mock("@/components/amount-visibility", () => ({ useAmountVisibility: vi.fn(() => true) }));
@@ -41,7 +41,7 @@ function table(plans: QuotaPlan[], row = fund, options: Partial<FundListProps> =
 
 function lines(markup: React.ReactElement) {
   const $ = load(renderToStaticMarkup(markup));
-  return $(".quota-fund + td + td > div > div").map((_, el) => $(el).text()).get();
+  return $(".quota-remaining .personal-quota-line").map((_, el) => $(el).text()).get();
 }
 
 it("keeps both channel positions even with only one estimate or one available channel", () => {
@@ -58,8 +58,8 @@ it("distinguishes exact exhaustion from a one-cent excess and only colors the af
   expect(lines(markup)).toEqual(["代销已超限", "直销¥0.00"]);
   const $ = load(renderToStaticMarkup(markup));
   expect($(".text-destructive").map((_, el) => $(el).text()).get()).toEqual(["代销已超限"]);
-  expect($("tbody").text()).not.toMatch(/已记录|待执行|今日计划超额/);
-  expect($(".quota-fund + td .trade-state")).toHaveLength(2);
+  expect($(".radar-fund").text()).not.toMatch(/已记录|待执行|今日计划超额/);
+  expect($(".quota-limit .trade-state")).toHaveLength(2);
 });
 
 it("uses the balance after recorded and scheduled purchases and keeps an unplanned row aligned", () => {
@@ -93,8 +93,8 @@ it("keeps amounts and excess private when the visibility setting is off", () => 
   expect(lines(table([agency, { ...direct, amount: 110 }]))).toEqual(["代销••••", "直销••••"]);
 });
 
-it("keeps one closure notice, the date, the currency and both channel states even if balances were available", () => {
-  const totals = { rows: [fund], visibleCodes: new Set([fund.code]), channel: "agency" as const, today, merged: true };
+it("keeps one closure notice, the date, the currency and hides channel states even if balances were available", () => {
+  const totals = { rows: [fund], visibleCodes: new Set([fund.code]), today, typeLabel: "示例", filtered: false, usdCount: 0 };
   const markup = <>
     <CollectionStatus coverage={null} status={{ state: "uploaded", date: today, accepted: 2, expected: 2, receivedAt: null, marketClosed: true, overdue: false }} />
     <QuotaTotals {...totals} marketClosed />
@@ -105,9 +105,55 @@ it("keeps one closure notice, the date, the currency and both channel states eve
   expect($("body").text()).not.toMatch(/今日全部额度休市|今日不执行定投|今日可投额度/);
   expect($("body").text()).toContain("人民币场外");
   expect($("time").text()).toContain(today + " · 北京时间");
-  expect($(".trade-state[data-state=closed]")).toHaveLength(2);
-  expect(lines(markup)).toEqual(["代销—", "直销—"]);
-  expect(renderToStaticMarkup(<QuotaTotals {...totals} />)).toContain("今日可投额度");
+  expect($(".trade-state,.quota-remaining,.quota-action,[data-channel]")).toHaveLength(0);
+  expect($(".radar-open")).toHaveLength(1);
+  expect($(".radar-open").text()).not.toMatch(/¥|超限|休市|试算/);
+  expect(renderToStaticMarkup(<QuotaTotals {...totals} />)).toContain("全部去重额度");
   expect(renderToStaticMarkup(<QuotaTotals {...totals} rows={[{ ...fund, agencyTradeStatus: null, directTradeStatus: null }]} />))
-    .toContain("暂无可核实额度");
+    .toContain("暂无可计入的限额");
+});
+
+it.each(["CNY", "USD"] as const)("keeps the selected %s subtotal ahead of the deduplicated full scope", (currency) => {
+  const symbol = currency === "CNY" ? "¥" : "US$";
+  const rows = [
+    { ...fund, agencyTradeStatus: null, directDailyLimit: 200 },
+    { ...fund, code: "000002", agencyTradeStatus: "paused" as const, directTradeStatus: "paused" as const },
+    { ...fund, code: "000003" },
+  ];
+  function summary(filtered: boolean, codes: string[]) {
+    return load(renderToStaticMarkup(<QuotaTotals rows={rows.map(row => ({ ...row, currency }))} visibleCodes={new Set(codes)}
+      today={today} typeLabel="纳指 100" usdCount={2} filtered={filtered} currency={currency} />));
+  }
+  const all = summary(false, rows.map(row => row.code));
+  expect(all(".quota-amounts dt").text()).toBe("当前筛选小计全部去重额度");
+  expect(all(".quota-amounts dd").text()).toBe(symbol + "300.00" + symbol + "300.00");
+  expect(all(".radar-rules").text()).toContain("美元 2 只另列");
+  const subset = summary(true, ["000001", "000002"]);
+  expect(subset(".quota-amounts dd").text()).toBe(symbol + "200.00" + symbol + "300.00");
+  expect(subset(".quota-amounts small").first().text()).toContain("2 只份额");
+  expect(subset(".quota-note").text()).toContain("仅计入已核实的直销限额");
+  expect(summary(true, ["000002"])(".quota-amounts dd").first().text()).toBe("—");
+  expect(summary(true, [])(".radar-totals")).toHaveLength(0);
+});
+
+it("keeps the fee and evidence on the same channel as an unknown limit without offering a plan", () => {
+  const view = table([], { ...fund, agencyTradeStatus: null, agencyDailyLimit: null, agencyPurchaseFeePct: 0 });
+  const $ = load(renderToStaticMarkup(view));
+  const agency = $("[data-channel=agency]");
+  expect(agency.find(".quota-limit").text()).toBe("额度待核实");
+  const [a,d] = fundGroups(view.props)[0].rows[0].channelRows;
+  expect(a.purchaseFee).toBe("0.00%");
+  expect(renderToStaticMarkup(a.evidence)).toContain("额度依据");
+  expect(renderToStaticMarkup(a.action)).not.toContain("新增定投");
+  expect(renderToStaticMarkup(d.action)).toContain("channel=direct");
+});
+
+it("keeps a stale limited quote on an unverified channel out of both the subtotal and its source label", () => {
+  const rows = [{ ...fund, directStatus: "unverified" as const, agencyTradeStatus: "paused" as const }];
+  const $ = load(renderToStaticMarkup(<QuotaTotals rows={rows} visibleCodes={new Set([fund.code])}
+    today={today} typeLabel="纳指 100" usdCount={0} filtered />));
+  expect($(".quota-amounts dd").map((_, el) => $(el).text()).get()).toEqual(["—", "—"]);
+  expect($(".quota-note").text()).toContain("暂无可计入的限额");
+  const list = load(renderToStaticMarkup(table([], rows[0])));
+  expect(list('[data-channel="direct"] .quota-limit').text()).toBe("额度待核实");
 });

@@ -1,35 +1,15 @@
 import type { Metadata, Viewport } from "next";
 import type { ComponentType, ReactNode } from "react";
-import { IBM_Plex_Mono, IBM_Plex_Sans, Newsreader } from "next/font/google";
 import { NamedPlatformsProvider } from "@/components/platforms/platform-provider";
 import { loadNamedPlatforms } from "@/server/platforms/read";
 import { SiteContext } from "@/components/site-navigation";
 import type { Site } from "@/lib/site-path";
-import { MarketAssistant } from "@/components/market-assistant";
 import { getCurrentUser } from "@/server/auth/context";
 import { UiProviders } from "@/components/ui-providers";
 import "./globals.css";
 import "./theme.css";
 
-const display = Newsreader({
-  subsets: ["latin"],
-  variable: "--font-newsreader",
-  display: "swap",
-});
-
-const sans = IBM_Plex_Sans({
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  variable: "--font-plex-sans",
-  display: "swap",
-});
-
-const mono = IBM_Plex_Mono({
-  subsets: ["latin"],
-  weight: ["400", "500"],
-  variable: "--font-plex-mono",
-  display: "swap",
-});
+import "./opaline.css";
 
 export const metadata: Metadata = {
   title: "百万纳指计划",
@@ -64,7 +44,7 @@ export async function SiteDocument({ children, site, Nav }: {
     <html
       lang="zh-CN"
       data-site={site}
-      className={`${display.variable} ${sans.variable} ${mono.variable} h-full`}
+      className="h-full"
       suppressHydrationWarning
     >
       <body className="min-h-full bg-background text-foreground" suppressHydrationWarning>
@@ -73,7 +53,6 @@ export async function SiteDocument({ children, site, Nav }: {
             <NamedPlatformsProvider key={user?.id ?? "guest"} initialPlatforms={platforms}>
               <Nav user={user ? { email: user.email } : null} />
               <main className="app-main">{children}</main>
-              {site === "pc" && <MarketAssistant />}
             </NamedPlatformsProvider>
           </UiProviders>
         </SiteContext>

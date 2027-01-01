@@ -1,5 +1,7 @@
 "use client";
 
+import { FundMark } from "@/components/opaline/fund-mark";
+
 import { useContext, useMemo, useState, type ReactNode } from "react";
 import Link, { SiteContext } from "@/components/site-navigation";
 import { FilterPanel } from "@/components/filter-panel";
@@ -25,6 +27,7 @@ import { PendingHoldingsDialog } from "./pending-holdings-dialog";
 import { RefreshFundNav } from "./refresh-fund-nav";
 import { MobileHoldingAnalysis, MobileCategories } from "@qmp/mobile/holdings/analysis";
 import { HoldingAnalysis } from "./holding-analysis";
+import { HoldingDateNotes } from "./holding-date-notes";
 import { HoldingCategories } from "./holding-categories";
 
 function incomeLabel(incomeDate: string | null): string {
@@ -128,12 +131,10 @@ export function HoldingsExplorer({ positions, history, today, names, managers, q
   }
 
   function chooseAllocation(dimension: AllocationDimension, key: string) {
-    if (dimension === "fund") {
-      setQuery(key);
-      if (mobile) requestAnimationFrame(() => document.getElementById("holdings-list-title")?.scrollIntoView({ block: "start" }));
-    }
+    if (dimension === "fund") setQuery(key);
     else if (dimension === "platform") setPlatform(key);
     else setScope(key as HoldingFundScope);
+    requestAnimationFrame(() => document.getElementById("holdings-list-title")?.scrollIntoView({ block: "start" }));
   }
 
   const mobile = useContext(SiteContext) === "mobile";
@@ -149,8 +150,13 @@ export function HoldingsExplorer({ positions, history, today, names, managers, q
       <div className="grid grid-cols-2 overflow-hidden rounded-2xl border border-border bg-card pc:grid-cols-4">
         <div className="min-w-0 dark-metric border-r border-b border-border p-4 pc:border-b-0 pc:px-5">
           <SummaryMetric label={summary.unvaluedCount ? "持仓市值 · 已估值部分" : "持仓市值"} prominent
-            detail={null}>
+            detail={<>人民币场外 · <span className="whitespace-nowrap">{summary.navDates.length > 1 ? "最早净值日" : "净值日"} {summary.navAsOf ?? "—"}</span></>}>
             <PrivateValue visible={showNumbers}><Money value={summary.marketValue} /></PrivateValue>
+          </SummaryMetric>
+        </div>
+        <div className="min-w-0 border-r border-border p-4 pc:px-5">
+          <SummaryMetric label="持仓总成本" detail="按账本中的持仓成本汇总">
+            <PrivateValue visible={showNumbers}><Money value={summary.settledCount ? summary.cost : null} /></PrivateValue>
           </SummaryMetric>
         </div>
         <div className="min-w-0 border-b border-border p-4 pc:border-r pc:border-b-0 pc:px-5">
@@ -160,17 +166,12 @@ export function HoldingsExplorer({ positions, history, today, names, managers, q
             <PrivateValue visible={showNumbers}><Money value={summary.holdingPnl} signed /></PrivateValue>
           </SummaryMetric>
         </div>
-        <div className="min-w-0 border-r border-border p-4 pc:px-5">
+        <div className="min-w-0 p-4 pc:px-5">
           <SummaryMetric label={summaryIncomeLabel(summary.incomeDate, today)} detail={summary.incomeDate ? <>
             已计入 {summary.incomeFundCount}/{settledFundCount} 只基金
             {summary.incomeFundCount < settledFundCount ? "（部分）" : ""}
           </> : "暂无可计算的单日收益"}>
             <PrivateValue visible={showNumbers}><Money value={summary.today} signed /></PrivateValue>
-          </SummaryMetric>
-        </div>
-        <div className="min-w-0 p-4 pc:px-5">
-          <SummaryMetric label="持仓总成本" detail="按账本中的持仓成本汇总">
-            <PrivateValue visible={showNumbers}><Money value={summary.settledCount ? summary.cost : null} /></PrivateValue>
           </SummaryMetric>
         </div>
       </div>
@@ -183,25 +184,24 @@ export function HoldingsExplorer({ positions, history, today, names, managers, q
         </div>
         <p>{summary.unvaluedCount ? `${summary.unvaluedCount} 笔缺少可用净值或份额，未计入市值与收益。` :
           summary.estimatedCount ? "市值与收益含系统按净值估算的份额。" : null}</p>
+        {groups.length > 0 && <HoldingDateNotes groups={groups} summary={summary} />}
       </div>
     </section>}
 
-    <FilterPanel label="搜索、筛选与排序" active={canReset}>
+    {mobile && <MobileHoldingAnalysis {...analysisProps} summary={summary} />}
+    <FilterPanel label="搜索、筛选与排序" active={canReset} foldDesktop>
       <HoldingsFilters rows={positions} managers={managers} query={query} scope={scope} platform={platform} sort={sort}
         onQueryChange={setQuery} onScopeChange={setScope} onPlatformChange={setPlatform} onSortChange={setSort} />
     </FilterPanel>
 
-    {mobile ? <>
-      {isFiltered && <div className="active-holdings"><span role="status">{[query, scope !== "all" && HOLDING_FUND_LABELS[scope], platform !== "all" && holdingPlatformLabel(platform, platformNames)].filter(Boolean).join(" · ")} · {groups.length} 只</span>
+    {mobile && isFiltered && <div className="active-holdings"><span role="status">{[query, scope !== "all" && HOLDING_FUND_LABELS[scope], platform !== "all" && holdingPlatformLabel(platform, platformNames)].filter(Boolean).join(" · ")} · {groups.length} 只</span>
         <button type="button" onClick={clearFilters}>清除筛选</button></div>}
-      <MobileHoldingAnalysis {...analysisProps} summary={summary} />
-    </> : <><HoldingAnalysis {...analysisProps} />{categories}</>}
 
     <section aria-labelledby="holdings-list-title" className="space-y-3">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
           <h2 id="holdings-list-title" className="text-xl font-semibold tracking-tight">基金持仓{scope !== "all" && ` · ${HOLDING_FUND_LABELS[scope]}`}</h2>
-          {!mobile && <p className="mt-1 text-sm text-muted-foreground">按基金汇总，可展开查看各购买平台。</p>}
+          {!mobile && <p className="mt-1 text-sm text-muted-foreground">人民币场外基金 · 展开查看各账户明细。</p>}
         </div>
         <div className="flex items-center gap-3">
           <p aria-live="polite" aria-atomic="true" className="text-sm text-muted-foreground">{scope !== "all" && <span className="sr-only">{HOLDING_FUND_LABELS[scope]}，</span>}显示 {groups.length} 只基金{groups.length > settledFundCount && `，其中 ${groups.length - settledFundCount} 只仅在途`}</p>
@@ -213,7 +213,6 @@ export function HoldingsExplorer({ positions, history, today, names, managers, q
       </div>
 
       {mobile && categories && <MobileCategories>{categories}</MobileCategories>}
-      {mobile && sortedGroups.length > 0 && <div className="flex justify-between px-2 text-xs text-muted-foreground"><span>基金 / 代码</span><span>持仓市值 / 持仓收益</span></div>}
       <div id="holdings-results" className="space-y-3">
         {sortedGroups.length ? sortedGroups.map((group) => <HoldingCard key={group.symbol} group={group} showNumbers={showNumbers}
           syncError={syncErrors[group.symbol]} fundOptions={names} fundManagers={managers} />) : (
@@ -227,6 +226,8 @@ export function HoldingsExplorer({ positions, history, today, names, managers, q
         )}
       </div>
     </section>
+    {mobile ? <MobileHoldingAnalysis {...analysisProps} summary={summary} charts /> :
+      <><HoldingAnalysis {...analysisProps} />{categories}</>}
   </div>;
 }
 
@@ -238,44 +239,24 @@ function HoldingCard({ group, showNumbers, fundOptions, fundManagers, syncError 
   syncError?: string;
 }) {
   const channels = groupHoldingChannels(group.positions);
-  const mobile = useContext(SiteContext) === "mobile";
   return <details id={`holding-${group.symbol}`} className="group scroll-mt-24 overflow-hidden rounded-2xl border border-border bg-card open:border-copper/40">
-    {mobile ? <summary className="phone-holding-row">
-      <span className="font-medium leading-snug wrap-anywhere">{group.name}</span>
-      <strong><PrivateValue visible={showNumbers}><Money value={group.marketValue} /></PrivateValue></strong>
-      <span className="text-xs text-muted-foreground">{group.symbol}{group.pendingCount > 0 && ` · ${group.pendingCount} 笔在途`}{group.unvaluedCount > 0 && " · 缺估值"}</span>
-      <span className="text-xs"><PrivateValue visible={showNumbers}><Money value={group.holdingPnl} signed /></PrivateValue></span>
-      <ChevronDown size={15} aria-hidden />
-    </summary> : <summary className="grid cursor-pointer list-none items-center gap-x-4 gap-y-3 px-5 py-4 hover:bg-muted/25 pc:grid-cols-[minmax(0,1fr)_minmax(0,32rem)_auto] [&::-webkit-details-marker]:hidden">
+    <summary className="valuation-row cursor-pointer list-none hover:bg-muted/25 [&::-webkit-details-marker]:hidden">
       <div className="min-w-0">
-        <h3 className="text-sm font-semibold leading-snug">{group.name}</h3>
+        <FundMark name={group.name} index={Number(group.symbol)} />
+        <h3 className="text-sm font-semibold leading-snug wrap-anywhere">{group.name}</h3>
         <p className="mt-1 text-xs text-muted-foreground">
-          <span className="font-mono text-copper">{group.symbol}</span>
-          {` · ${HOLDING_FUND_LABELS[group.category]}`}
-          {group.navAsOf ? ` · 净值日 ${group.navAsOf}` : ""}
+          <span className="font-mono text-copper">{group.symbol}</span> · {HOLDING_FUND_LABELS[group.category]} · 人民币
         </p>
         <p className="mt-1 text-xs text-muted-foreground">
-          {[sourceDescription(group), group.pendingCount > 0 && `${group.pendingCount} 笔在途申购`].filter(Boolean).join(" · ")}
-          {group.unvaluedCount ? ` · ${group.unvaluedCount} 笔估值缺口` : ""}
+          {[sourceDescription(group), group.pendingCount > 0 && `${group.pendingCount} 笔在途申购`,
+            group.unvaluedCount > 0 && `${group.unvaluedCount} 笔缺估值`].filter(Boolean).join(" · ")}
         </p>
       </div>
-      <div className="grid min-w-0 grid-cols-2 gap-x-4 gap-y-2 pc:grid-cols-4">
-        <CardMetric label={group.unvaluedCount ? "已估值市值" : "持仓市值"}><PrivateValue visible={showNumbers}><Money value={group.marketValue} /></PrivateValue></CardMetric>
-        <CardMetric label="持仓收益"><PrivateValue visible={showNumbers}><Money value={group.holdingPnl} signed /></PrivateValue></CardMetric>
-        <CardMetric label="收益率"><PrivateValue visible={showNumbers}><GainRate rate={group.gainRate} /></PrivateValue></CardMetric>
-        <CardMetric label={incomeLabel(group.incomeDate)}><PrivateValue visible={showNumbers}><Money value={group.today} signed /></PrivateValue></CardMetric>
-      </div>
+      <Valuation values={group} settled={group.settledCount > 0} visible={showNumbers} />
       <ChevronDown className="size-4 shrink-0 text-muted-foreground transition-transform group-open:rotate-180" aria-hidden="true" />
-    </summary>}
-    <div className="space-y-3 border-t border-border bg-background/45 px-5 py-4">
-      {mobile && <>
-        <h3 className="text-sm font-semibold">{group.name}</h3>
-        <p className="text-xs text-muted-foreground">{[HOLDING_FUND_LABELS[group.category], sourceDescription(group), group.navAsOf && `净值日 ${group.navAsOf}`].filter(Boolean).join(" · ")}</p>
-        <div className="grid grid-cols-2 gap-2">
-          <CardMetric label="收益率"><PrivateValue visible={showNumbers}><GainRate rate={group.gainRate} /></PrivateValue></CardMetric>
-          <CardMetric label={incomeLabel(group.incomeDate)}><PrivateValue visible={showNumbers}><Money value={group.today} signed /></PrivateValue></CardMetric>
-        </div>
-      </>}
+      <p className="valuation-income text-xs text-muted-foreground">{incomeLabel(group.incomeDate)} <PrivateValue visible={showNumbers}><Money value={group.today} signed /></PrivateValue></p>
+    </summary>
+    <div className="valuation-details space-y-3 border-t border-border bg-background/45">
       {syncError ? <p className="text-xs text-limit">净值更新暂缓，估值沿用账本中最近可用的净值。</p> : null}
       {group.unvaluedCount > 0 ? <p className="text-xs text-limit">{group.unvaluedCount} 笔持仓缺少可用净值或份额，未计入市值与收益。</p> : null}
       {syncError || group.unvaluedCount > 0 ? <RefreshFundNav code={group.symbol} /> : null}
@@ -283,6 +264,18 @@ function HoldingCard({ group, showNumbers, fundOptions, fundManagers, syncError 
         fundOptions={fundOptions} fundManagers={fundManagers} />)}
     </div>
   </details>;
+}
+
+function Valuation({ values, settled, visible }: {
+  values: HoldingGroup | HoldingChannelGroup; settled: boolean; visible: boolean;
+}) {
+  return <div className="valuation-metrics">
+    <CardMetric label={values.unvaluedCount ? "已估值市值" : "持仓市值"}><PrivateValue visible={visible}><Money value={values.marketValue} /></PrivateValue></CardMetric>
+    <CardMetric label="持仓成本"><PrivateValue visible={visible}><Money value={settled ? values.cost : null} /></PrivateValue></CardMetric>
+    <CardMetric label={values.unvaluedCount ? "已估值收益" : "持仓收益"}><PrivateValue visible={visible}><Money value={values.holdingPnl} signed /></PrivateValue></CardMetric>
+    <CardMetric label="收益率"><PrivateValue visible={visible}><GainRate rate={values.gainRate} /></PrivateValue></CardMetric>
+    <CardMetric label="净值日">{values.navAsOf ?? "—"}</CardMetric>
+  </div>;
 }
 
 function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers }: {
@@ -297,11 +290,11 @@ function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers
   const label = platform.label;
   const settled = channel.settledPositions.length > 0;
   const balanceAsOf = channel.settledPositions.find((position) => position.balanceAsOf)?.balanceAsOf;
-  return <article aria-label={`${label}持仓明细`} className="space-y-3 rounded-xl border border-border bg-card px-4 py-3">
-    <div className="flex flex-wrap items-start justify-between gap-2">
+  return <article aria-label={`${label}持仓明细`} className="valuation-row account-valuation">
+    <div className="flex min-w-0 flex-wrap items-start justify-between gap-2">
       <div>
         <div className="flex flex-wrap items-center gap-4 text-xs text-primary">
-          <h4 className="text-sm font-semibold text-foreground">{label}</h4>
+          <h4 className="w-full text-sm font-semibold text-foreground wrap-anywhere">{label} · 人民币</h4>
           <Link href={`/records?${new URLSearchParams({ fund: group.symbol, account: platform.key })}`}>申购记录 ↗</Link>
           {group.positions.some(position => position.exposure === "nasdaq") && <>
             <Link href={`${dcaFilterHref({ channel: platform.channel, detail: platform.detail, query: group.symbol })}#dca-plans`}>关联定投 ↗</Link>
@@ -312,15 +305,13 @@ function ChannelSummary({ channel, group, showNumbers, fundOptions, fundManagers
       </div>
       <ChannelActions channel={channel} fundOptions={fundOptions} fundManagers={fundManagers} />
     </div>
-    <div className="grid grid-cols-2 gap-x-4 gap-y-3 pc:grid-cols-6">
-      <CardMetric label={channel.unvaluedCount ? "已估值市值" : "持仓市值"}><PrivateValue visible={showNumbers}><Money value={channel.marketValue} /></PrivateValue></CardMetric>
-      <CardMetric label="持仓成本"><PrivateValue visible={showNumbers}><Money value={settled ? channel.cost : null} /></PrivateValue></CardMetric>
+    <Valuation values={channel} settled={settled} visible={showNumbers} />
+    <div className="valuation-units">
       <CardMetric label="持有份额"><PrivateValue visible={showNumbers}><Qty value={channel.shares} /></PrivateValue></CardMetric>
       <CardMetric label="每份成本"><PrivateValue visible={showNumbers}><Money value={channel.unitCost} fractionDigits={4} /></PrivateValue></CardMetric>
       <CardMetric label="单位净值"><Money value={channel.nav} fractionDigits={4} /></CardMetric>
-      <CardMetric label="持仓收益"><PrivateValue visible={showNumbers}><Money value={channel.holdingPnl} signed /></PrivateValue></CardMetric>
     </div>
-    {channel.pendingPositions.length ? <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs">
+    {channel.pendingPositions.length ? <div className="col-span-full flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2 text-xs">
       <span className="text-muted-foreground">在途资金 <PrivateValue visible={showNumbers}><Money value={channel.pendingCash} /></PrivateValue></span>
       <PendingHoldingsDialog positions={channel.pendingPositions} names={fundOptions} managers={fundManagers}
         trigger={<button type="button" className="font-medium text-copper underline underline-offset-4">查看 {channel.pendingPositions.length} 笔在途 →</button>} />

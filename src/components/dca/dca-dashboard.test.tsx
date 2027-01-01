@@ -97,18 +97,21 @@ it("待办已清空后打开今日链接会明确提示，并保留返回入口"
 it("美股休市日保留历史已记账与在途金额，并提示不执行新定投", () => {
   const $ = render("all", "2026-12-25", [record(1, "pending", 100, "2026-12-25", true)]);
   const overview = $('[aria-label="定投总览"]').text();
-  expect(overview).toContain("当日定投金额¥100.00");
+  expect(overview).toContain("当日定投金额 ¥100.00");
   expect(overview).toContain("美股休市，今日不执行定投");
-  expect(overview).toContain("本月在途金额 ¥100.00");
+  expect(overview).toContain("本月在途金额¥100.00");
 });
 
 it("本月已记账包含在途并单列说明，排除失败、撤单及上月申购", () => {
   const $ = render();
   expect($("#dca-plans thead th").map((_, el) => $(el).text()).get())
-    .toEqual(["基金与购买平台", "每期投入", "本月预计", "本月已记账", "下次安排", "操作"]);
+    .toEqual(["基金与购买平台", "每期投入", "本月预计", "本月已记账", "已核实实扣", "下次安排", "操作"]);
   const rows = $("#dca-plans tbody tr");
   expect(rows).toHaveLength(3);
-  expect(rows.map((_, row) => $(row).find("td").eq(3).text()).get()).toEqual(["¥250.74含在途 ¥99.99", "¥250.50", "¥0.00"]);
+  expect(rows.map((_, row) => $(row).find("td").eq(3).text()).get()).toEqual([
+    "¥250.74含在途 ¥99.99已入账 ¥150.75", "¥250.50含在途 ¥0.00已入账 ¥250.50", "¥0.00含在途 ¥0.00已入账 ¥0.00",
+  ]);
+  expect(rows.map((_, row) => $(row).find("td").eq(4).text()).get()).toEqual(["¥200.54", "¥0.00", "¥0.00"]);
   expect($("#dca-plans").text()).not.toContain("执行情况");
   expect($("#dca-plans").text()).not.toContain("已核对");
 });
@@ -117,8 +120,8 @@ it("隐藏金额时，本月已记账列也不泄露金额", () => {
   state.showAmounts = false;
   const $ = render();
   const cells = $("#dca-plans tbody tr").map((_, row) => $(row).find("td").eq(3).text()).get();
-  expect(cells).toEqual(["••••含在途 ••••", "••••", "••••"]);
-  expect($("#dca-plans").text()).not.toMatch(/250\.74|99\.99|250\.50/);
+  expect(cells).toEqual(Array(3).fill("••••含在途 ••••已入账 ••••"));
+  expect($("#dca-plans").text()).not.toMatch(/250\.74|99\.99|250\.50|200\.54|150\.75/);
 });
 
 it("按下期实际生效的金额和频率展示，已记账与调整前的原计划互不覆盖", () => {
@@ -133,8 +136,8 @@ it("按下期实际生效的金额和频率展示，已记账与调整前的原�
     filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />));
   const cells = $("#dca-plans tbody tr td");
   expect(cells.eq(1).text()).toBe("¥5.00每日");
-  expect(cells.eq(3).text()).toBe("¥810.00含在途 ¥10.00");
-  expect(cells.eq(4).text()).toBe("2026-12-15");
+  expect(cells.eq(3).text()).toBe("¥810.00含在途 ¥10.00已入账 ¥800.00");
+  expect(cells.eq(5).text()).toBe("2026-12-15");
 });
 
 it("keeps plan filters, dates and private amounts on mobile cards", () => {
@@ -153,7 +156,7 @@ it("keeps plan filters, dates and private amounts on mobile cards", () => {
   expect($(".plan-item details").first().text()).toContain("含在途");
   expect($(".plan-item details .plan-actions")).toHaveLength(3);
   expect($(".plan-list table")).toHaveLength(0);
-  expect($(".plan-list").text()).not.toMatch(/250\.74|99\.99|250\.50/);
+  expect($(".plan-list").text()).not.toMatch(/250\.74|99\.99|250\.50|200\.54|150\.75/);
 });
 
 it.each(["pc", "mobile"] as const)("%s 自动入账 100 元不会增加已核实实扣", (site) => {
@@ -178,4 +181,22 @@ it.each(["pc", "mobile"] as const)("%s 周六已有在途保留在当月，不�
   expect(text).toMatch(/已记账¥100.00/);
   expect(text).toMatch(/在途(金额)?¥100.00/);
   expect(text).toContain("本月已核实实扣¥0.00");
+});
+
+it.each(["pc", "mobile"] as const)("%s 同一期跨日确认仅转移在途和已入账，不重复计算计划和实扣", site => {
+  const plan = { ...plans[0], nextDebitDate: "2027-01-05", startDate: "2026-12-29", amount: 100, weekday: 2, frequency: "weekly" as const };
+  const payment = record(1, "pending", 100, "2026-12-29");
+  for (const status of ["pending", "settled"] as const) {
+    const html = renderToStaticMarkup(<SiteContext value={site}>
+      <DcaDashboard plans={[plan]} records={[{ ...payment, status }]} candidates={[]} emptyUniverse={false}
+        managers={{}} today={status === "pending" ? "2026-12-29" : "2026-12-30"}
+        filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />
+    </SiteContext>);
+    const text = load(html)('[aria-label="定投总览"]').text().replace(/\s+/g, "");
+    expect(text).toMatch(/本月预计(投入)?¥100.00/);
+    expect(text).toContain("本月已核实实扣¥100.00");
+    expect(text).toContain(status === "pending" ? "本月在途金额¥100.00" : "本月在途金额¥0.00");
+    expect(text).toContain(status === "pending" ? "本月已入账¥0.00" : "本月已入账¥100.00");
+    expect(text).not.toContain("¥200.00");
+  }
 });

@@ -8,7 +8,7 @@ export function FundTypeFilter({ selected, availableTypes }: {
   selected: FundTypeFilterValue;
   availableTypes: FundTheme[];
 }) {
-  return <label className="grid gap-1.5 text-xs text-muted-foreground">基金类型
+  return <label className="grid gap-1.5 text-xs text-muted-foreground"><span className="sr-only">基金类型</span>
     <select name="type" aria-label="筛选基金类型" defaultValue={selected}
       className="h-10 w-44 border border-input bg-card px-3 text-sm text-foreground"
       onChange={event => event.currentTarget.form?.requestSubmit()}>

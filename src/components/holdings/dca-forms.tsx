@@ -130,6 +130,7 @@ export function DcaPlanForm({
   prominent = false,
   managers = {},
   existingPlans = [],
+  initiallyOpen = false,
   prefill,
   dismissHref = "/dca",
 }: {
@@ -140,12 +141,13 @@ export function DcaPlanForm({
   prominent?: boolean;
   managers?: Record<string, string>;
   existingPlans?: DcaPlanView[];
+  initiallyOpen?: boolean;
   prefill?: DcaAddPrefill;
   dismissHref?: string;
 }) {
   const router = useRouter();
   const resolveHref = useSiteHref();
-  const [open, setOpen] = useState(Boolean(prefill));
+  const [open, setOpen] = useState(initiallyOpen || Boolean(prefill));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [creationMode, setCreationMode] = useState<DcaCreationMode>("now");
@@ -301,7 +303,7 @@ export function DcaPlanForm({
 
   function dismiss() {
     setOpen(false);
-    if (prefill) router.replace(resolveHref(dismissHref), { scroll: false });
+    if (prefill || initiallyOpen) router.replace(resolveHref(dismissHref), { scroll: false });
   }
 
   async function onSubmit(event: React.FormEvent<HTMLFormElement>) {

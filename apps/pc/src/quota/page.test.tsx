@@ -3,8 +3,8 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import { listNasdaqFunds } from "@/server/funds/catalog";
 import { listNasdaqFundsForRuntime } from "@/server/funds/catalog-runtime";
+import { readPersonalQuota } from "@/server/funds/personal-quota";
 import { loadQuotaPage } from "@/server/pages/quota";
-import MobileQuotaPage from "@qmp/mobile/quota/page";
 import { isolatedLedger } from "@/test/isolated-ledger";
 import QuotaPage from "./page";
 
@@ -17,7 +17,7 @@ vi.mock("next/navigation", async (importOriginal) => ({
   useRouter: () => ({ push: vi.fn(), refresh: vi.fn() }),
 }));
 vi.mock("@/server/auth/context", () => ({ getCurrentUser: currentUser }));
-vi.mock("@/server/funds/personal-quota", () => ({ readPersonalQuota: async () => ({}) }));
+vi.mock("@/server/funds/personal-quota", () => ({ readPersonalQuota: vi.fn(async () => ({})) }));
 vi.mock("@/server/platforms/read", () => ({ loadNamedPlatforms: async () => [] }));
 vi.mock("@/server/overview/read", () => ({
   loadOverviewDca: async () => ({
@@ -35,7 +35,7 @@ vi.mock("@/server/jobs/quota-status", () => ({
 
 const fixture = isolatedLedger();
 
-afterEach(() => vi.unstubAllEnvs());
+afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
 
 it("shows quota content without personal DCA review or exchange ETFs", async () => {
   currentUser.mockResolvedValueOnce({ id: "test-user" });
@@ -45,8 +45,7 @@ it("shows quota content without personal DCA review or exchange ETFs", async () 
   });
   vi.mocked(listNasdaqFundsForRuntime).mockResolvedValueOnce(listNasdaqFunds(fixture.db).filter(fund => fund.code === "016452"));
   const markup = renderToStaticMarkup(await QuotaPage({ searchParams: Promise.resolve({}) }));
-  expect(load(markup)(".page-header > p").text()).toBe("查看今日可投额度和基金申购状态。");
-  expect(markup).toContain("纳指 100 · 场外基金");
+  expect(markup).not.toMatch(/已接收|未收到|场外渠道|采集|数据不完整/);
   expect(markup).toContain("额度变动");
   expect(markup).toContain("基金查询");
   expect(markup).not.toContain("我的定投核对");
@@ -66,6 +65,7 @@ it("excludes exchange funds from the radar result count and markup", async () =>
 });
 
 it("shows the timestamped public snapshot when production D1 has exhausted its daily reads", async () => {
+  vi.useFakeTimers().setSystemTime(new Date("2026-11-25T01:00:00Z"));
   vi.stubEnv("CLOUDFLARE_RUNTIME", "1");
   vi.mocked(listNasdaqFundsForRuntime).mockRejectedValueOnce(new Error(
     "D1_ERROR: Your account has exceeded D1's free tier daily row read limit.",
@@ -80,6 +80,7 @@ it("shows the timestamped public snapshot when production D1 has exhausted its d
 });
 
 it("does not hide unrelated database errors behind the snapshot", async () => {
+  vi.useFakeTimers().setSystemTime(new Date("2026-11-25T01:00:00Z"));
   vi.stubEnv("CLOUDFLARE_RUNTIME", "1");
   vi.mocked(listNasdaqFundsForRuntime).mockRejectedValueOnce(new Error("D1_ERROR: no such table"));
   await expect(QuotaPage({ searchParams: Promise.resolve({}) })).rejects.toThrow("no such table");
@@ -91,9 +92,10 @@ it("displays the next calendar day for each quota table without shifting the sto
     VALUES (?,'2026-11-23',2.15,'test','https://example.test/nav','2026-11-24T01:00:00Z')`);
   for (const code of codes) insertNav.run(code);
   const readRows = () => listNasdaqFunds(fixture.db).filter(({ code }) => codes.includes(code));
-  vi.mocked(listNasdaqFundsForRuntime).mockResolvedValueOnce(readRows());
-
-  const markup = renderToStaticMarkup(await QuotaPage({ searchParams: Promise.resolve({ type: "all" }) }));
+  const markup = (await Promise.all(["CNY","USD"].map(async currency => {
+    vi.mocked(listNasdaqFundsForRuntime).mockResolvedValueOnce(readRows());
+    return renderToStaticMarkup(await QuotaPage({ searchParams: Promise.resolve({ type: "all", currency }) }));
+  }))).join("");
   expect(markup).toContain("净值展示日");
   expect(markup.match(/<time dateTime="2026-11-24">2026-11-24<\/time>/g)).toHaveLength(codes.length);
   expect(markup).not.toContain("2026-11-23");
@@ -119,12 +121,41 @@ it("merges direct and agency OTC quotes into one fund row", async () => {
   }]);
 
   const $ = load(renderToStaticMarkup(await QuotaPage({ searchParams: Promise.resolve({}) })));
-  const row = $("tbody tr").filter((_, element) => $(element).text().includes("016452")).first();
-  expect(row.text()).toContain("代销");
+  const row = $('.radar-fund[data-code="016452"]');
+  expect(row).toHaveLength(1);
+  expect(row.find("[data-channel=agency] .quota-limit").text()).toBe("¥10");
+  expect(row.find("[data-channel=direct] .quota-limit").text()).toBe("¥5");
+  expect(row.find("button.radar-open")).toHaveLength(1);
   expect(row.text()).toContain("¥10");
   expect(row.text()).toContain("直销");
   expect(row.text()).toContain("¥5");
   expect($('nav[aria-label="人民币销售渠道"]').length).toBe(0);
+});
+
+it("访客筛选单只基金后只带入同日同币种同依据的共用渠道，不读个人额度", async () => {
+  vi.mocked(readPersonalQuota).mockClear();
+  const source = "https://example.test/notice";
+  const base = listNasdaqFunds(fixture.db).find(fund => fund.code === "016452")!;
+  const row = {
+    ...base, directTradeStatus: null, agencyStatus: "verified", agencyTradeStatus: "limited",
+    agencyDailyLimit: 100, agencyLimitScope: "AC", agencyQuoteSourceUrl: source, agencyScopeSourceUrl: source,
+    agencyQuoteObservedAt: "2026-11-25T01:00:00Z", agencyQuoteEffectiveOn: "2026-11-25",
+  } as const;
+  vi.mocked(listNasdaqFundsForRuntime).mockResolvedValueOnce([
+    row, { ...row, code: "016453", shareClass: "C" },
+    { ...row, code: "000055", currency: "USD" },
+    { ...row, code: "000002", agencyQuoteObservedAt: "2026-11-24T01:00:00Z" },
+    { ...row, code: "000003", agencyStatus: "unverified" },
+    { ...row, code: "000004", agencyScopeSourceUrl: source + "-other" },
+  ]);
+  const data = await loadQuotaPage({ q: row.code });
+  expect(data?.visibleCny.map(fund => fund.code)).toEqual([row.code]);
+  const members = [...data!.table.scopes.values()].find(group => group.some(member => member.code === row.code));
+  expect(members).toEqual([
+    { code: "016452", shareClass: "A", channel: "agency", limit: 100 },
+    { code: "016453", shareClass: "C", channel: "agency", limit: 100 },
+  ]);
+  expect(readPersonalQuota).not.toHaveBeenCalled();
 });
 
 function currentFund(code = "016452") {
@@ -155,32 +186,41 @@ it("counts each code, share class and currency once using today's valid rules on
   expect((await loadQuotaPage({}))?.coverage).toMatchObject({ missingCny: 6, missingUsd: 1 });
 });
 
-it.each([QuotaPage, MobileQuotaPage])("uses the filtered OTC shares in the rendered notice (%#)", async (Page) => {
+it("retains the coverage of the filtered OTC shares independently of the receipt display", async () => {
   const rows = [
     currentFund(),
     { ...currentFund("021778"), directStatus: "unverified" as const },
     { ...currentFund("000055"), directTradeStatus: null },
     { ...currentFund("007721"), directTradeStatus: null },
   ];
-  async function renderNotice(params: Record<string, string>) {
+  async function coverage(params: Record<string, string>) {
     vi.mocked(listNasdaqFundsForRuntime).mockResolvedValueOnce(rows);
-    const $ = load(renderToStaticMarkup(await Page({ searchParams: Promise.resolve(params) })));
-    return $('.quota-desk > section[role], .quota-update').first().text();
+    return (await loadQuotaPage(params))?.coverage;
   }
-  const initial = await renderNotice({});
-  expect(initial).toContain("今日有 2 只基金份额待核实");
-  expect(initial).toContain("人民币 1 只、美元 1 只");
-  expect(await renderNotice({ type: "all" })).toContain("今日有 3 只基金份额待核实");
-  expect(await renderNotice({ type: "sp500" })).toContain("人民币 1 只");
-  expect(await renderNotice({ q: "016452" })).toContain("今日额度已更新");
-  expect(await renderNotice({ status: "open" })).toContain("今日额度已更新");
-  expect(await renderNotice({ q: "999999" })).toBe("");
+  expect(await coverage({})).toMatchObject({ missingCny: 1, missingUsd: 1 });
+  expect(await coverage({ type: "all" })).toMatchObject({ missingCny: 2, missingUsd: 1 });
+  expect(await coverage({ type: "sp500" })).toMatchObject({ missingCny: 1, missingUsd: 0 });
+  expect(await coverage({ q: "016452" })).toMatchObject({ missingCny: 0, missingUsd: 0 });
+  expect(await coverage({ status: "open" })).toMatchObject({ missingCny: 0, missingUsd: 0 });
+  expect(await coverage({ q: "999999" })).toBeNull();
 });
 
 it("counts a valid USD rule without copying it to the other sales channel", async () => {
   vi.mocked(listNasdaqFundsForRuntime).mockResolvedValueOnce([currentFund("000055")]);
   const $ = load(renderToStaticMarkup(await QuotaPage({ searchParams: Promise.resolve({ usdChannel: "agency" }) })));
-  expect($(".quota-desk > section[role=status]").text()).toContain("今日额度已更新");
-  expect($("tbody").text()).toContain("额度待核实");
-  expect($("tbody").text()).not.toContain("$5");
+  expect($(".quota-update").text()).toContain("今日额度已更新");
+  expect($(".quota-update").text()).not.toMatch(/份额待核实|缺失|采集/);
+  expect($("[data-channel=agency]").text()).toContain("额度待核实");
+  expect($("[data-channel=agency]").text()).not.toContain("$5");
+  expect($("[data-channel=direct]").text()).toContain("$5");
+});
+
+it("does not resurrect historical limits in the holiday read-only fallback", async () => {
+  vi.useFakeTimers().setSystemTime(new Date("2027-01-01T02:00:00Z"));
+  vi.stubEnv("CLOUDFLARE_RUNTIME", "1");
+  vi.mocked(listNasdaqFundsForRuntime).mockRejectedValueOnce(new Error("D1_ERROR: daily row read limit"));
+  const $ = load(renderToStaticMarkup(await QuotaPage({ searchParams: Promise.resolve({}) })));
+  expect($("body").text().match(/美股休市/g)).toHaveLength(1);
+  expect($("tbody td, .quota-action")).toHaveLength(0);
+  expect($("tbody th").length).toBeGreaterThan(0);
 });

@@ -39,6 +39,7 @@ const DESTINATIONS: Record<string, Destination> = {
     label: "额度雷达",
     filters: {
       channel: oneOf("direct", "agency"),
+      currency: oneOf("CNY", "USD"),
       usdChannel: oneOf("direct", "agency"),
       sort: oneOf("quota", "quota_asc", "tracking_asc", "tracking_desc"),
       type: oneOf("all", ...Object.keys(FUND_THEME_LABELS)),
