@@ -18,10 +18,13 @@ export const metadata: Metadata = {
   appleWebApp: { capable: true, title: "百万纳指", statusBarStyle: "default" },
   icons: {
     icon: [
-      { url: "/icons/nasdaq-32.png", sizes: "32x32", type: "image/png" },
-      { url: "/icons/nasdaq-16.png", sizes: "16x16", type: "image/png" },
+      { url: "/icons/opaline-64.png", sizes: "64x64", type: "image/png" },
+      { url: "/icons/opaline-48.png", sizes: "48x48", type: "image/png" },
+      { url: "/icons/opaline-32.png", sizes: "32x32", type: "image/png" },
+      { url: "/icons/opaline-16.png", sizes: "16x16", type: "image/png" },
     ],
-    shortcut: "/favicon.ico",
+    // The old worker serves the unversioned ICO cache-first until it retires.
+    shortcut: "/favicon.ico?v=opaline",
     apple: "/icons/nasdaq-apple-touch.png",
   },
 };
