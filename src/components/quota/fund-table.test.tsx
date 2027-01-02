@@ -7,6 +7,8 @@ import type { CatalogRow } from "@/server/funds/catalog";
 import { CollectionStatus } from "./collection-status";
 import { fundGroups, FundTable, type FundListProps } from "./fund-table";
 import { QuotaTotals } from "./quota-totals";
+import { PublicQuotaSnapshot } from "./public-quota-snapshot";
+import { currentQuotaRows } from "@/lib/nasdaq-quota-summary";
 
 vi.mock("@/components/amount-visibility", () => ({ useAmountVisibility: vi.fn(() => true) }));
 
@@ -156,4 +158,78 @@ it("keeps a stale limited quote on an unverified channel out of both the subtota
   expect($(".quota-note").text()).toContain("暂无可计入的限额");
   const list = load(renderToStaticMarkup(table([], rows[0])));
   expect(list('[data-channel="direct"] .quota-limit').text()).toBe("额度待核实");
+});
+
+it("groups visible shares once across channels and counts only shares with their own running plans", () => {
+  const shared = { ...fund, agencyLimitScope: "shared", directLimitScope: "shared" };
+  const rows = [shared, { ...shared, code: "000002", shareClass: "C" as const, manager: "示例基金管理有限公司" },
+    { ...fund, code: "000003", shareClass: "I" as const, agencyTradeStatus: "paused" as const, directTradeStatus: "paused" as const }];
+  const personal = buildPersonalQuota(rows, [agency, direct], [], today);
+  const $ = load(renderToStaticMarkup(table([], shared, {
+    rows, personal, signedIn: true, changedCodes: new Set(["000002"]),
+  })));
+  expect($(".radar-company[open]")).toHaveLength(1);
+  expect($(".company-title").text()).toBe("示例基金额度变动");
+  expect($(".company-count").text()).toContain("可申购 2 只");
+  expect($(".company-count").text()).toContain("已定投 1 只");
+  expect($(".company-limit strong").text()).toBe("¥100.00");
+  expect($(".radar-fund").map((_, row) => $(row).attr("data-code")).get()).toEqual(["000001", "000002", "000003"]);
+  expect($(".radar-fund [data-channel]")).toHaveLength(6);
+  const guest = load(renderToStaticMarkup(table([], shared, { changedCodes: new Set(["000002"]) })));
+  expect(guest("summary").text()).not.toMatch(/已定投|额度变动/);
+  expect(guest(".company-count").text()).toBe("可申购 1 只");
+});
+
+it("uses the same filtered, deduplicated currency subtotal and excludes off-screen shares", () => {
+  const rows = [fund, { ...fund, code: "000002", directDailyLimit: 200, agencyDailyLimit: 50 },
+    { ...fund, code: "000003", directDailyLimit: 300 }].map(row => ({ ...row, currency: "USD" as const }));
+  const subset = rows.slice(0, 2);
+  const $ = load(renderToStaticMarkup(<>
+    <QuotaTotals rows={rows} visibleCodes={new Set(subset.map(row => row.code))} today={today}
+      typeLabel="示例" usdCount={0} filtered currency="USD" />
+    {table([], subset[0], { rows: subset, signedIn: true })}
+  </>));
+  expect($(".company-limit strong").text()).toBe("US$300.00");
+  expect($(".company-limit strong").text()).toBe($(".quota-amounts dd").first().text());
+  expect($(".quota-amounts dd").last().text()).toBe("US$600.00");
+  expect($(".company-count").text()).toContain("已定投 0 只");
+});
+
+it("keeps unknown, paused, open without a limit, verified zero and market closure distinct", () => {
+  function summary(row: CatalogRow, marketClosed = false) {
+    const $ = load(renderToStaticMarkup(table([], row, { marketClosed, changedCodes: new Set([row.code]) })));
+    return $(".radar-company > summary").text();
+  }
+  const missing = { ...fund, directTradeStatus: null, agencyTradeStatus: null, directDailyLimit: null, agencyDailyLimit: null };
+  expect(summary(missing)).toContain("申购待核实去重可投 —");
+  expect(summary({ ...missing, agencyTradeStatus: "open" })).toContain("可申购 1 只去重可投 —");
+  expect(summary({ ...missing, agencyTradeStatus: "paused", directTradeStatus: "paused" })).toContain("可申购 0 只去重可投 —");
+  expect(summary({ ...fund, directDailyLimit: 0, agencyDailyLimit: 0 })).toContain("可申购 0 只去重可投 ¥0.00");
+  expect(summary(fund, true)).not.toMatch(/可申购|去重可投|额度变动|¥/);
+  expect(summary(fund, true)).toContain("1 只份额");
+});
+
+it("keeps expired source amounts out of the group even if they still exist on the raw record", () => {
+  const original = { ...fund, agencyQuoteObservedAt: "2026-11-03T01:00:00Z", directQuoteObservedAt: null };
+  const [current] = currentQuotaRows([original], today);
+  const $ = load(renderToStaticMarkup(table([], current, { sourceRows: new Map([[original.code, original]]) })));
+  expect($(".company-count").text()).toBe("申购待核实");
+  expect($(".company-limit strong").text()).toBe("—");
+  expect($(".trade-state").text()).toBe("额度待核实额度待核实");
+});
+
+it("keeps the fallback snapshot read-only without a live group, personal count or trial", () => {
+  vi.useFakeTimers();
+  try {
+    for (const day of ["2027-01-04", "2027-01-02"]) {
+      vi.setSystemTime(new Date(day + "T01:00:00Z"));
+      const $ = load(renderToStaticMarkup(<PublicQuotaSnapshot search="016452" />));
+      expect($("[role=alert]").text()).toContain("只读模式");
+      expect($(".snapshot-list tbody tr")).toHaveLength(1);
+      expect($(".radar-company,.radar-view,.radar-open,.quota-amounts")).toHaveLength(0);
+      expect($("body").text()).not.toMatch(/已定投|去重可投|试算/);
+      if (day === "2027-01-04") expect($("[role=alert]").text()).toContain("金额仅代表快照当天");
+      else expect($(".snapshot-list td")).toHaveLength(0);
+    }
+  } finally { vi.useRealTimers(); }
 });

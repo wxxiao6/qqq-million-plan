@@ -1,4 +1,5 @@
 import { sumVerifiedQuota, type QuotaSummaryRow } from "./nasdaq-quota-summary";
+import { normalizeManager } from "./purchase-platform";
 
 export type FundSort = "quota" | "quota_asc" | "tracking_asc" | "tracking_desc";
 export type SalesChannel = "agency" | "direct";
@@ -49,17 +50,16 @@ export function sortOtcFunds<T extends SortableFund>(funds: T[], channel: SalesC
   });
 }
 
-/** Preserve the selected sort and keep paused shares at the end of the table. */
-export function groupFundsByManager<T extends SortableFund & { code: string; manager: string | null }>(
-  funds: T[], channel?: SalesChannel,
-) {
+/** One group per catalog manager. Paused shares stay last within their company. */
+export function groupFundsByManager<T extends { code: string; manager: string | null; currency?: string; venue?: string }>(funds: T[]) {
   const groups = new Map<string, { manager: string | null; rows: T[] }>();
   for (const fund of funds) {
     // An unknown manager must not merge unrelated funds into one company.
-    const key = `${fund.manager ?? fund.code}:${channel && isPaused(fund, channel) ? "paused" : "other"}`;
+    const manager = normalizeManager(fund.manager ?? "") || null;
+    const key = JSON.stringify([fund.venue, fund.currency, manager, manager ? null : fund.code]);
     let group = groups.get(key);
     if (!group) {
-      group = { manager: fund.manager, rows: [] };
+      group = { manager, rows: [] };
       groups.set(key, group);
     }
     group.rows.push(fund);
@@ -71,7 +71,7 @@ export function groupFundsByManager<T extends SortableFund & { code: string; man
 export function sortOtcFundGroups<T extends SortableFund & QuotaSummaryRow & { manager: string | null }>(
   funds: T[], channel: SalesChannel, sort: FundSort,
 ) {
-  const groups = groupFundsByManager(sortOtcFunds(funds, channel, sort), channel);
+  const groups = groupFundsByManager(sortOtcFunds(funds, channel, sort));
   if (sort !== "quota" && sort !== "quota_asc") return groups;
   const rank = (rows: T[]) => Math.min(...rows.map((row) => quotaRank(row, channel)[0]));
   return groups.sort((a, b) => {

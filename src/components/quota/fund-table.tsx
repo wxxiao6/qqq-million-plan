@@ -8,13 +8,15 @@ import { defaultDcaAccount } from "@/lib/dca";
 import { dcaAddHref } from "@/lib/dca-navigation";
 import { FundMark } from "@/components/opaline/fund-mark";
 import { Icon } from "@/components/opaline/icon";
-import { groupFundsByManager, sortOtcFundGroups, type SalesChannel } from "@/lib/nasdaq-fund-sort";
+import { groupFundsByManager, sortOtcFundGroups, sortOtcFunds, type SalesChannel } from "@/lib/nasdaq-fund-sort";
 import { documentedQuotaPool, quotaEvidenceUrl, quotaRule, type QuotaState } from "@/lib/nasdaq-quota-summary";
 import { quotaImpactKey, type QuotaAssessment, type QuotaImpact, type QuotaRuleIndex } from "@/lib/quota-impact";
 import type { CatalogRow } from "@/server/funds/catalog";
 import { FUND_THEME_LABELS as THEME } from "@/lib/fund-theme";
 import { PersonalQuotaLine, PersonalQuotaUsage } from "@/components/quota/personal-quota";
 import type { PersonalQuota } from "@/lib/personal-quota";
+import { RadarRows } from "./radar-view";
+import { CompanySummary } from "./company-summary";
 import type { QuotaQuery } from "@/server/pages/quota";
 
 type Channel = "agency" | "direct" | "exchange";
@@ -76,6 +78,8 @@ export type FundListProps = {
   impacts: QuotaImpact[];
   assessments: QuotaAssessment[];
   marketClosed?: boolean;
+  signedIn?: boolean;
+  changedCodes?: ReadonlySet<string>;
 };
 
 export function fundSortLinks({ query }: FundListProps) {
@@ -196,7 +200,9 @@ export function FundTable(props: FundListProps) {
   const display = channel === "exchange" ? [] : props.channels ?? [channel];
   const showPersonal = rows.some(row => display.some(ch => personal[row.code + ":" + ch]));
   const { quota, tracking } = fundSortLinks(props);
-  const funds = fundGroups(props).flatMap(group => group.rows);
+  const groups = fundGroups(props);
+  const funds = groups.flatMap(group => group.rows);
+  const sorted = channel === "exchange" ? rows : sortOtcFunds(rows, channel, query.sort);
   const showNav = funds.some(fund => fund.row.nav != null || fund.navDisplayDate != null);
   const showTracking = funds.some(fund => fund.row.trackingErrorPct != null);
   const showFees = closed && funds.some(fund => fund.channelRows.some(item => item.purchaseFee !== "—"));
@@ -216,7 +222,12 @@ export function FundTable(props: FundListProps) {
       <span className="radar-end">{closed ? "详情" : "操作"}</span>
     </div>
     <div className="radar-sort">{!closed && quota}{showTracking && tracking}</div>
-    {funds.map(({row,channelRows,navDisplayDate,hasPlan,nav,change,changeClass,trackingError},index) => {
+    <RadarRows key={quotaHref(query)} flatOrder={sorted.map(row => row.code)} groups={groups.map((group, index) => ({
+      codes: group.rows.map(({ row }) => row.code),
+      summary: <CompanySummary manager={group.manager} index={index} rows={group.rows.map(({ row }) => row)}
+        closed={closed} changedCodes={props.changedCodes}
+        planned={props.signedIn ? group.rows.filter(fund => fund.hasPlan).length : null} />,
+    }))} rows={new Map(funds.map(({ row, channelRows, navDisplayDate, hasPlan, nav, change, changeClass, trackingError }, index) => {
       const channels = channelRows.map(item => ({
         channel:item.channel, label:item.label, quote:item.quote, rule:item.trial,
         fee:item.purchaseFee, action:item.action, evidence:item.evidence,
@@ -236,13 +247,14 @@ export function FundTable(props: FundListProps) {
         </details>}
         <a href={row.detailUrl} target="_blank" rel="noreferrer">{THEME[row.theme]} · 查看基金资料 ↗</a>
       </div>;
-      return <article key={row.code} className="radar-fund" data-code={row.code}>
+      return [row.code, <article key={row.code} className="radar-fund" data-code={row.code}>
         <QuotaTrial code={row.code} name={row.name} currency={row.currency} day={props.today}
           closed={closed} channels={channels} facts={facts} preferred={preferred?.channel ?? channels[0]?.channel}>
           <span className="radar-grid">
             <span className="radar-name">
-              <FundMark name={row.manager || row.name} index={index} />
-              <span><strong>{row.name}</strong><small>{row.code}　{row.manager ?? "待核验"}
+              <FundMark name={row.manager?.trim() || "?"} index={index} />
+              <span><strong>{row.name}</strong><small>{row.code}　<span className="radar-manager">{row.manager?.trim() || "待核验"}</span>
+                {row.productType === "active" && <span> 主动管理</span>}
                 {hasPlan && <em>定投中</em>}</small></span>
             </span>
             {showNav && <span className="nav-price">{nav} <span className={changeClass}>{change}</span>
@@ -262,7 +274,7 @@ export function FundTable(props: FundListProps) {
             <span className="radar-end">{!closed && <span>{channels.some(c => c.rule.kind === "reference") ? "试算" : "详情"}</span>}<Icon name="chev" /></span>
           </span>
         </QuotaTrial>
-      </article>;
-    })}
+      </article>] as const;
+    }))} />
   </div>;
 }

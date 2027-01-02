@@ -35,7 +35,7 @@
 .radar-filter kbd { display:none; }
 .radar-filter > div .group,html[data-site] .app-main .radar-filter select { background:#f5f5f6; border:none; border-radius:32px; min-width:0; width:auto; padding-inline:14px; font-size:13px; }
 .radar-filter input { border:none; }
-.radar-info { font-size:12px; margin-top:6px; flex-wrap:wrap; }
+.radar-info { font-size:12px; margin-top:10px; gap:6px 14px; flex-wrap:wrap; }
 .radar-info a { color:var(--foreground); }
 .radar-info nav { margin-bottom:0; }
 .radar-grid { display:flex; align-items:center; gap:16px; min-height:64px; padding:8px 0; text-align:right; font-size:14px; }
@@ -129,7 +129,7 @@
     .radar-overview[data-summary=true] .radar-notes { grid-template-columns:minmax(0,1fr); }
   }
 }
-.radar-info:not(:has(a)) { margin:0; }
+
 .radar .trade-state { background:none; font-size:inherit; color:inherit; padding:0; white-space:normal; }
 .radar .trade-state[data-state=unknown] { color:#866021; }
 .radar-grid .quota-remaining > span > span:first-child:not(:only-child) { width:1px; height:1px; overflow:hidden; }
@@ -169,3 +169,53 @@ html[data-site=mobile] .radar-filter :is(select,select[name=type]) { grid-column
 .radar-history { border:none; }
 .radar-history summary,.radar-history a { cursor:pointer; padding-block:10px; }
 .radar-history a { display:block; }
+
+.radar-view { flex:none; }
+.radar-view button,.radar-company > summary { cursor:pointer; }
+.radar-view button:focus-visible,.radar-company > summary:focus-visible { outline:2px solid #7062a9; outline-offset:2px; }
+.radar-company { border:0; }
+.radar-company + .radar-company { margin-top:6px; }
+.radar-company > summary {
+  display:flex; align-items:center; gap:14px; min-height:48px; padding:8px 14px 8px 10px;
+  border-radius:14px; background:linear-gradient(110deg,#f2effc,#f8f7fa 60%,#f4f5fd);
+  list-style:none; color:#514d60; font-size:13px; overflow-wrap:anywhere;
+}
+.radar-company > summary::-webkit-details-marker { display:none; }
+.radar-company > summary:hover { background:#efedf8; }
+.radar-company > summary .op-mark { width:32px; height:32px; }
+.radar-company > summary > svg { flex:none; }
+.radar-company:not([open]) > summary > svg { transform:rotate(-90deg); }
+.company-title,.company-count { display:flex; align-items:center; flex-wrap:wrap; gap:4px 12px; }
+.company-title strong,.company-limit strong { color:var(--foreground); font-size:15px; font-weight:620; }
+.company-title span { background:#fff1de; color:#8a451d; border-radius:14px; padding:2px 7px; font-size:12px; }
+.company-limit { margin-left:auto; }
+.company-limit strong { margin-left:6px; }
+.radar-funds[data-closed=true] .company-count { margin-right:auto; }
+.radar-company .radar-fund:first-of-type { border-top:none; }
+.radar-company .radar-name :is(.op-mark,.radar-manager) { display:none; }
+.radar-company .radar-name { padding-left:14px; }
+[data-site=mobile] {
+  .radar-info { gap:4px 10px; margin-top:8px; }
+  .radar-view { width:100%; }
+  .radar-view button { min-height:44px; flex:1; padding-inline:4px; }
+  .radar-company > summary { display:grid; grid-template-columns:auto minmax(0,1fr) minmax(0,auto) auto; gap:4px 7px; padding:9px 10px; font-size:12px; }
+  .radar-company > summary .op-mark { grid-area:1/1; width:26px; height:26px; font-size:13px; }
+  .company-title { grid-area:1/2/2/4; gap:3px 6px; }
+  .company-title strong,.company-limit strong { font-size:14px; }
+  .company-title span { font-size:11px; }
+  .radar-company > summary > svg { grid-area:1/4; }
+  .company-count { grid-area:2/1/3/3; gap:2px 8px; }
+  .company-limit { grid-area:2/3/3/5; text-align:right; }
+  .company-limit strong { margin-left:1px; }
+  .radar-funds[data-closed=true] .company-count { grid-area:1/3; }
+  .radar-funds[data-closed=true] .company-title { grid-area:1/2; }
+  .radar-sort:empty + .radar-company { margin-top:8px; }
+  @media(max-width:360px) {
+    .radar-grid .quota-limit .block { display:block; margin-left:0; }
+    .radar-funds[data-closed=true] .company-count { grid-area:2/1/3/5; }
+    .radar-funds[data-closed=true] .company-title { grid-area:1/2/2/4; }
+  }
+  .radar-company .radar-name { padding-left:0; }
+  .radar-company .radar-name strong { display:block; }
+  .radar-company .radar-open .radar-grid { padding-inline:4px; }
+}
