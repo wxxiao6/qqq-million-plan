@@ -5,7 +5,7 @@ import type { ReconcileD1 } from "@/server/ledger/reconcile-d1";
 import type { Account, CutoffPeriod, PositionStatus } from "@/server/ledger";
 import { dcaFrequencyLabel, type DcaFrequency } from "@/lib/dca";
 import { directPlatformKey, directPlatformOptions, parseDirectPlatformKey } from "@/lib/purchase-platform";
-import type { RecordFilters } from "@/lib/record-filters";
+import { parseRecordFilters, type RecordFilters } from "@/lib/record-filters";
 
 export const RECORDS_PAGE_SIZE = 40;
 
@@ -162,6 +162,12 @@ function assembleRecords(rows: InvestmentRecord[], totals: Totals, funds: Picker
 async function readRecordFundsD1(db: ReconcileD1, userId: string, query: string) {
   const [funds] = await db.batch([db.prepare(recordFundsSql(query)).bind(userId)]);
   return funds.results as RecordFund[];
+}
+
+export async function readRecentInvestmentRecords(userId: string, db: ReconcileD1) {
+  const { list, values } = recordQuery(userId, parseRecordFilters({}), []);
+  const [rows] = await db.batch([db.prepare(list + " LIMIT 4").bind(...values)]);
+  return rows.results as InvestmentRecord[];
 }
 
 export async function readInvestmentRecords(userId: string, filters: RecordFilters, d1?: ReconcileD1) {

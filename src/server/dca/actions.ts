@@ -8,11 +8,13 @@ import { validateDcaCreation, type DcaCreationMode } from "@/lib/dca-creation";
 import { beijingTodayISO } from "@/lib/format";
 import { correctDcaExecutionD1, recordPlanExecutionD1, removeDcaPlanD1, setDcaPlanStatusD1 } from "./write-d1";
 import { createDcaPlanD1 } from "./create-d1";
+import { readCandidatesD1 } from "./read-d1";
 import { closuresSql } from "./revision-storage";
 import { fundDatabase } from "../funds/database";
 import { cancelDcaRevision, saveDcaRevision } from "./revisions";
 import type { ReconcileD1 } from "../ledger/reconcile-d1";
 import {
+  getDcaBoard,
   correctDcaExecution,
   removeDcaPlan,
   recordPlanExecution,
@@ -42,6 +44,13 @@ function toAction(result: DcaWriteResult): ActionResult {
 async function cloudDatabase(): Promise<ReconcileD1> {
   const { getCloudflareContext } = await import("@opennextjs/cloudflare");
   return (getCloudflareContext().env as unknown as { DB: ReconcileD1 }).DB;
+}
+
+export async function loadDcaCandidates() {
+  const user = await requireUser();
+  return process.env.CLOUDFLARE_RUNTIME === "1"
+    ? readCandidatesD1(await cloudDatabase())
+    : getDcaBoard(user.id).candidates;
 }
 
 export async function saveDcaPlan(

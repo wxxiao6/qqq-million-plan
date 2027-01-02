@@ -21,16 +21,26 @@ export type StoredDcaSchedule = {
   first_cutoff_period?: "before_15" | "after_15" | null;
 };
 
+export const LATEST_PAUSE = `q.status='paused' AND NOT EXISTS (
+        SELECT 1 FROM dca_booking_quotes b WHERE b.code=q.code AND b.share_class=q.share_class
+          AND b.channel_kind=q.channel_kind AND b.applies_on=q.applies_on AND b.observed_at>q.observed_at)`;
+
 /** Per-channel suspensions and manually recorded market closures supplement the exchange calendar. */
 export function closuresSql(code = "p.symbol", share = "p.share_class", channel = "p.channel_kind") {
   return `(SELECT json_group_array(day) FROM (
     SELECT substr(key,18) AS day FROM app_kv WHERE key LIKE 'us-market-closed:%'
     UNION
     SELECT q.applies_on FROM dca_booking_quotes q WHERE q.code=${code} AND q.share_class=${share}
-      AND q.channel_kind=${channel} AND q.status='paused' AND NOT EXISTS (
-        SELECT 1 FROM dca_booking_quotes b WHERE b.code=q.code AND b.share_class=q.share_class
-          AND b.channel_kind=q.channel_kind AND b.applies_on=q.applies_on AND b.observed_at>q.observed_at)
+      AND q.channel_kind=${channel} AND ${LATEST_PAUSE}
   ))`;
+}
+
+// Per-request map from the dashboard batch. A plan added between reads or
+// a different exposure still falls back to the complete booking calendar.
+export function planClosures(calendar?: string) {
+  return calendar
+    ? `COALESCE(json_extract(?, '$."' || p.symbol || ':' || p.share_class || ':' || p.channel_kind || '"'), ${closuresSql()})`
+    : closuresSql();
 }
 
 export function dcaRevisionsSql(planAlias: string): string {

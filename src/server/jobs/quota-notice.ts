@@ -1,12 +1,12 @@
 import { currentQuotaRows, documentedQuotaPool } from "@/lib/nasdaq-quota-summary";
-import { CATALOG_ROWS_SQL, type CatalogRow } from "../funds/catalog";
+import { QUOTE_CATALOG_SQL, type CatalogRow } from "../funds/catalog";
 import { dcaInstallments } from "@/lib/dca-schedule";
 import { beijingTodayISO, shiftISO } from "@/lib/format";
 import { beijingClock } from "@/lib/job-schedule";
 import { assessQuotaImpacts, quotaImpactKey, quotaInstallment, type QuotaInstallment, type QuotaRuleIndex } from "@/lib/quota-impact";
 import { defaultQuotaScope, type ChannelKind } from "@/lib/quota-math";
 import { scheduledMarketClosure } from "@/lib/us-stock-session";
-import { closuresSql, dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
+import { planClosures, dcaRevisionsSql, readDcaSchedule, type StoredDcaSchedule } from "../dca/revision-storage";
 import type { ReconcileD1 } from "../ledger/reconcile-d1";
 
 type Plan = StoredDcaSchedule & {
@@ -26,7 +26,7 @@ export type QuotaNotice = {
 };
 
 /** Recompute from receipts and the user's ledger, so retries and corrections clear the notice. */
-export async function readQuotaNotice(db: ReconcileD1, userId: string | null, now = new Date()): Promise<QuotaNotice> {
+export async function readQuotaNotice(db: ReconcileD1, userId: string | null, now = new Date(), dashboard?: { calendar?: string; catalog?: CatalogRow[] }): Promise<QuotaNotice> {
   const today = beijingTodayISO(now);
   const from = shiftISO(today, -6);
   // A single valid receipt is enough here. Check each user's individual gaps below.
@@ -55,10 +55,10 @@ export async function readQuotaNotice(db: ReconcileD1, userId: string | null, no
   const [plans, orders, quotes] = await db.batch([
     db.prepare(`SELECT p.id,p.imported_through AS importedThrough,p.symbol,f.name,p.account,p.platform_key AS platformKey,p.channel_kind AS channelKind,
       p.start_date,p.frequency,p.weekday,p.month_day,p.amount,p.fee_kind,p.fee_value,p.cutoff_period,
-      p.first_t_date,p.first_t_source,p.first_application_on,p.first_execution_on,p.first_cutoff_period, ${dcaRevisionsSql("p")} AS revisions_json, ${closuresSql()} AS closures_json
+      p.first_t_date,p.first_t_source,p.first_application_on,p.first_execution_on,p.first_cutoff_period, ${dcaRevisionsSql("p")} AS revisions_json, ${planClosures(dashboard?.calendar)} AS closures_json
       FROM dca_plans p JOIN nasdaq_funds f ON f.code=p.symbol AND f.share_class=p.share_class
       WHERE p.user_id=? AND p.exposure='nasdaq' AND p.status='active' AND p.ended_at IS NULL
-        AND f.venue='otc' AND f.currency='CNY' AND p.start_date<=? ORDER BY p.id`).bind(userId, today),
+        AND f.venue='otc' AND f.currency='CNY' AND p.start_date<=? ORDER BY p.id`).bind(...(dashboard?.calendar ? [dashboard.calendar] : []), userId, today),
     db.prepare(`SELECT dca_plan_id AS planId,execution_on AS date,status,COALESCE(cash_debited,cost+fee_amount) AS cash,
       cutoff_period AS cutoff,t_date AS tDate FROM positions WHERE user_id=? AND dca_plan_id IS NOT NULL
       AND execution_on BETWEEN ? AND ? ${exclusions}`).bind(userId, from, today, userId, from, today),
@@ -114,8 +114,8 @@ export async function readQuotaNotice(db: ReconcileD1, userId: string | null, no
     if (!shared.length) return notice;
     // Receipts cover only the user's plans here. Before showing a numeric
     // warning, check the full public pool, including shares without a plan.
-    const [catalog] = await db.batch([db.prepare(CATALOG_ROWS_SQL).bind()]);
-    const current = currentQuotaRows(catalog.results as CatalogRow[], today);
+    const catalog = dashboard?.catalog ?? (await db.batch([db.prepare(QUOTE_CATALOG_SQL).bind()]))[0].results as CatalogRow[];
+    const current = currentQuotaRows(catalog, today);
     const byCode = new Map(current.map(row => [row.code, row]));
     for (const { plans: members, rule, total, excess } of shared) {
       const pools = new Set(members.map(({ symbol, channelKind }) => {

@@ -16,9 +16,10 @@ export async function readHoldingStart(db: ReconcileD1, userId: string, today: s
         AND NOT (execution_on IS NOT NULL AND t_nav IS NOT NULL)
         AND (COALESCE(auto_generated,0)=0 OR confirmed_on IS NOT NULL)
       UNION ALL SELECT symbol,'fund',as_of FROM holding_balance_baselines WHERE user_id=? AND shares>0
-    ) SELECT MIN(l.day) AS day, f.name, f.fund_type AS fundType, COALESCE(f.is_nasdaq,l.exposure='nasdaq') AS nasdaq
-    FROM lots l LEFT JOIN funds f ON f.code=l.symbol WHERE l.day<=? AND date(l.day,'+0 days')=l.day
-    GROUP BY l.symbol,l.exposure ORDER BY day`
+    ), first_lots AS (
+      SELECT symbol,exposure,MIN(day) AS day FROM lots WHERE day<=? AND date(day,'+0 days')=day GROUP BY symbol,exposure
+    ) SELECT l.day, f.name, f.fund_type AS fundType, COALESCE(f.is_nasdaq,l.exposure='nasdaq') AS nasdaq
+    FROM first_lots l LEFT JOIN funds f ON f.code=l.symbol ORDER BY l.day`
       )
       .bind(userId, userId, today),
   ]);

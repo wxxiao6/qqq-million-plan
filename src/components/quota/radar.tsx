@@ -1,3 +1,4 @@
+import { pageVersion } from "@/server/pages/version";
 import { PageForm as Form } from "@/components/site-navigation";
 import { FundSearch } from "@/components/fund-search";
 import { QuotaMovements } from "./quota-movements";
@@ -20,7 +21,8 @@ export default async function QuotaPage({ searchParams }: {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const params = await searchParams;
-  const data = await loadQuotaPage(params);
+  const version = await pageVersion();
+  const data = await loadQuotaPage(params, Boolean(version));
   if (!data) return <PublicQuotaSnapshot search={typeof params.q === "string" ? params.q : undefined} />;
   const {
     quotaStatus, changes, rules, today, allFunds, type, typeOptions,
@@ -42,7 +44,7 @@ export default async function QuotaPage({ searchParams }: {
   } : null;
   const summary = !closed && visible.length > 0;
   return <article className="radar" data-closed={!!closed}>
-    <QuotaRefresh />
+    <QuotaRefresh version={changes == null ? null : version} />
     <header className="op-title">
       <div><h1>额度雷达</h1><p><time dateTime={today}>{today}</time> · 北京时间 · 场外基金</p></div>
       {!closed && <RefreshMarketButton />}

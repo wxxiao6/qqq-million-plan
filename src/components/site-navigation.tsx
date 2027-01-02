@@ -14,10 +14,10 @@ export function useSiteHref() {
 
 export default function Link({ href, ...props }: Omit<ComponentProps<typeof NextLink>, "href"> & { href: string }) {
   const resolve = useSiteHref();
-  return <NextLink {...props} href={resolve(href)} />;
+  return <NextLink prefetch={false} {...props} href={resolve(href)} />;
 }
 
 export function PageForm({ action, ...props }: Omit<ComponentProps<typeof NextForm>, "action"> & { action: string }) {
   const resolve = useSiteHref();
-  return <NextForm {...props} action={resolve(action)} />;
+  return <NextForm prefetch={false} {...props} action={resolve(action)} />;
 }

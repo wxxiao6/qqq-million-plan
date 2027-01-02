@@ -80,12 +80,14 @@ function attachFundNavStatement(db: ReconcileD1, code: string, today: string) {
       nav_change_pct=excluded.nav_change_pct,source_url=excluded.source_url,received_at=excluded.received_at WHERE nav_snapshots.source<>'manual'`).bind(code, code, today);
 }
 
-export const HOLDING_FUNDS_SQL = `SELECT f.code,f.name,f.manager,f.fund_type AS fundType,f.is_nasdaq AS isNasdaq,s.error AS syncError,r.share_class AS shareClass FROM funds f
+export const holdingFundsSql = (scoped: boolean) => `SELECT f.code,f.name,f.manager,f.fund_type AS fundType,f.is_nasdaq AS isNasdaq,s.error AS syncError,r.share_class AS shareClass FROM funds f
   LEFT JOIN nasdaq_funds r ON r.code=f.code
   LEFT JOIN fund_nav_sync s ON s.code=f.code
-  WHERE f.currency='CNY' AND (f.venue='otc' OR EXISTS(SELECT 1 FROM positions p WHERE p.symbol=f.code)) AND (r.code IS NOT NULL
-    OR EXISTS(SELECT 1 FROM positions p WHERE p.symbol=f.code AND p.exposure IN ('nasdaq','fund'))
-    OR EXISTS(SELECT 1 FROM latest_holding_balances b WHERE b.symbol=f.code)) ORDER BY f.code`;
+  WHERE f.currency='CNY' AND (f.venue='otc' OR EXISTS(SELECT 1 FROM positions p WHERE p.symbol=f.code${scoped ? " AND p.user_id=?" : ""})) AND (r.code IS NOT NULL
+    OR EXISTS(SELECT 1 FROM positions p WHERE p.symbol=f.code${scoped ? " AND p.user_id=?" : ""} AND p.exposure IN ('nasdaq','fund'))
+    OR EXISTS(SELECT 1 FROM latest_holding_balances b WHERE b.symbol=f.code${scoped ? " AND b.user_id=?" : ""})) ORDER BY f.code`;
+
+export const HOLDING_FUNDS_SQL = holdingFundsSql(false);
 
 /** Backfill selects existing identities only; it never discovers a new fund. */
 export const PENDING_FUNDS_SQL = "SELECT code,name,manager FROM funds WHERE currency='CNY' AND venue='otc' ORDER BY code";

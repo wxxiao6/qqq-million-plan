@@ -43,9 +43,9 @@ function unverifiedShareCount(rows: CatalogRow[]) {
 
 export type QuotaCoverage = { scope: string; missingCny: number; missingUsd: number };
 
-export async function loadQuotaPage(params: QuotaParams) {
+export async function loadQuotaPage(params: QuotaParams, indexed = true) {
   try {
-    return await loadLiveQuota(params);
+    return await loadLiveQuota(params, indexed);
   } catch (error) {
     if (process.env.CLOUDFLARE_RUNTIME !== "1" || !(error instanceof Error) ||
         !/D1_ERROR:.*daily row read limit/i.test(error.message)) throw error;
@@ -53,9 +53,14 @@ export async function loadQuotaPage(params: QuotaParams) {
   }
 }
 
-async function loadLiveQuota(params: QuotaParams) {
+async function loadLiveQuota(params: QuotaParams, indexed: boolean) {
   const database = fundDatabase();
-  const [allFunds, quotaStatus, user] = await Promise.all([listNasdaqFundsForRuntime(), database.then((db) => readQuotaDailyStatus(db)), getCurrentUser()]);
+  const [user, quotaStatus] = await Promise.all([getCurrentUser(), database.then(db => readQuotaDailyStatus(db))]);
+  const mode = quotaStatus.marketClosed ? "historical" : "radar";
+  const dca = user ? await loadOverviewDca(user.id, mode) : null;
+  // Without a stable post-migration marker, a guest historical lookup can
+  // cost more than a single grouped pass over all sellers on the old schema.
+  const allFunds = dca?.catalog ?? await listNasdaqFundsForRuntime(!indexed && mode === "historical" ? "full" : mode);
   const today = quotaStatus.date;
   const typeOptions = availableTypes(allFunds);
   const defaultType: FundTypeFilterValue = typeOptions.includes("nasdaq_100") ? "nasdaq_100" : "all";
@@ -70,10 +75,9 @@ async function loadLiveQuota(params: QuotaParams) {
     q: typeof params.q === "string" ? params.q.trim().slice(0, 100) : "",
   };
   const db = await database;
-  const [personal, rules, dca, named, history] = await Promise.all([
-    user ? readPersonalQuota(db, user.id, allFunds, today) : {},
+  const [personal, rules, named, history] = await Promise.all([
+    user ? readPersonalQuota(db, user.id, allFunds, today, dca?.calendar) : {},
     readQuotaImpactRules(db, allFunds, today),
-    user ? loadOverviewDca(user.id) : null,
     user ? loadNamedPlatforms(user.id) : [],
     quotaStatus.marketClosed ? readQuotaHistory(db, allFunds, today) : null,
   ]);

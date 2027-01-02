@@ -197,10 +197,10 @@ export function listDcaShareCandidates(): DcaShareCandidate[] {
   return loadCandidates();
 }
 
-export const dcaPlansSql = (scoped: boolean) => `SELECT p.id, p.exposure, p.symbol, p.share_class, f.name, p.channel_kind, p.account, p.platform_key,
+export const dcaPlansSql = (scoped: boolean, includeClosures = true) => `SELECT p.id, p.exposure, p.symbol, p.share_class, f.name, p.channel_kind, p.account, p.platform_key,
               p.amount, p.invested_total, p.fee_kind, p.fee_value, p.frequency, p.weekday,
               p.month_day, p.start_date, p.next_debit_date, p.imported_through, p.cutoff_period, p.status, p.ended_at, p.note, p.schedule_revision,
-              p.first_t_date,p.first_t_source,p.first_application_on,p.first_execution_on,p.first_cutoff_period, ${dcaRevisionsSql("p")} AS revisions_json, ${closuresSql()} AS closures_json
+              p.first_t_date,p.first_t_source,p.first_application_on,p.first_execution_on,p.first_cutoff_period, ${dcaRevisionsSql("p")} AS revisions_json, ${includeClosures ? closuresSql() : "NULL"} AS closures_json
        FROM dca_plans p LEFT JOIN nasdaq_funds f ON f.code = p.symbol
        WHERE p.exposure = 'nasdaq' ${scoped ? 'AND p.user_id=?' : ''} ORDER BY p.id`;
 export const dcaRecordedDatesSql = (scoped: boolean) => `SELECT dca_plan_id, COALESCE(execution_on, recorded_on) AS date

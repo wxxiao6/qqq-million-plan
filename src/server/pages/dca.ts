@@ -1,3 +1,4 @@
+import { pageVersion } from "./version";
 import { listQuotaReviews } from "@/server/dca/quota-review";
 import { planQuotaWarnings } from "@/lib/plan-quota-warnings";
 import { redirect } from "next/navigation";
@@ -31,21 +32,22 @@ export async function loadDcaPage(site: Site, searchParams: Promise<Record<strin
     for (const [key, value] of Object.entries(params)) if (typeof value === "string") query.set(key, value);
     redirect(siteHref(site, loginHref(`/dca?${query}`)));
   }
+  const version = await pageVersion();
   const today = beijingTodayISO();
   const data = process.env.CLOUDFLARE_RUNTIME === "1" ? (async () => {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-    return readDcaDashboardD1((getCloudflareContext().env as unknown as { DB: ReadD1 }).DB, owner.id);
+    return readDcaDashboardD1((getCloudflareContext().env as unknown as { DB: ReadD1 }).DB, owner.id, params.add === "1" ? "add" : "view");
   })() : (() => {
     const board = getDcaBoard(owner.id);
     const planIds = new Set(board.plans.map((plan) => plan.id));
-    return { board, records: listDcaExecutionHistory(owner.id).filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
+    return { board, catalog: undefined, records: listDcaExecutionHistory(owner.id).filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
   })();
   const database = await fundDatabase();
-  const [{ board, records, managers }, named, quotaReviews] = await Promise.all([
+  const [{ board, records, managers, catalog }, named, quotaReviews] = await Promise.all([
     data, loadNamedPlatforms(owner.id), listQuotaReviews(database, owner.id, today),
   ]);
   const installments = nextQuotaInstallments(board.plans, records, today, managers, namedPlatformNames(named));
-  const funds = params.add === "1" || installments.length ? await listNasdaqFundsForRuntime() : [];
+  const funds = params.add === "1" || installments.length ? catalog ?? await listNasdaqFundsForRuntime() : [];
   const [rules, orders] = await Promise.all([
     installments.length ? readQuotaImpactRules(database, funds, today) : {},
     installments.length ? readUpcomingQuotaOrders(database, owner.id, today) : [],
@@ -64,5 +66,5 @@ export async function loadDcaPage(site: Site, searchParams: Promise<Record<strin
   const reviews = reviewPlans(assessQuotaImpacts(context).assessments, warnings, context);
   if (filters.channel !== "direct" && !isNamedPlatformKey(filters.detail) && filters.detail !== "all" && !salesDetails(board.plans, managers, filters.channel).includes(filters.detail)) filters.detail = "all";
 
-  return { params, board, managers, records, today, quotaReviews, requestedRecordId, filters, prefill, warnings, context, reviews };
+  return { version, params, board, managers, records, today, quotaReviews, requestedRecordId, filters, prefill, warnings, context, reviews };
 }

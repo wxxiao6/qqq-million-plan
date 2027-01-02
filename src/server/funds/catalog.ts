@@ -274,11 +274,12 @@ export type CatalogRow = CatalogFund & {
   agencyVerifiedOn?: string | null;
   directUnavailableOn?: string | null;
   agencyUnavailableOn?: string | null;
-  directEvidenceUrl: string | null;
+  directEvidenceUrl?: string | null;
+  agencyEvidence?: string | null;
   agencySellers: Array<{ name: string; sourceUrl: string | null }>;
-  exchangeEvidenceUrl: string | null;
-  directSellerCount: number;
-  agencySellerCount: number;
+  exchangeEvidenceUrl?: string | null;
+  directSellerCount?: number;
+  agencySellerCount?: number;
   nav: number | null;
   navDate: string | null;
   dailyChangePct: number | null;
@@ -310,7 +311,7 @@ export type CatalogRow = CatalogFund & {
 
 // The last observation can be a notice published before its effective date.
 // Preserve the operational quote for that observation day independently.
-export const CATALOG_ROWS_SQL = `
+const catalogSql = (channels: string, join: string) => `
     WITH announced AS (
       SELECT *, date(observed_at,'+8 hours') AS observed_day
       FROM quota_current WHERE effective_on > date(observed_at,'+8 hours')
@@ -335,23 +336,7 @@ export const CATALOG_ROWS_SQL = `
            f.share_class AS shareClass, f.market_type AS marketType, f.min_order AS minOrder,
            f.venue, f.currency, f.source_url AS sourceUrl,
            f.detail_url AS detailUrl, f.observed_on AS observedOn,
-           COALESCE(MAX(CASE WHEN c.channel_kind='direct' AND c.verification_status='verified' THEN 'verified' END),
-                    MAX(CASE WHEN c.channel_kind='direct' AND c.verification_status='unavailable' THEN 'unavailable' END),
-                    MAX(CASE WHEN c.channel_kind='direct' AND c.verification_status='unverified' THEN 'unverified' END)) AS directStatus,
-           COALESCE(MAX(CASE WHEN c.channel_kind='agency' AND c.verification_status='verified' THEN 'verified' END),
-                    MAX(CASE WHEN c.channel_kind='agency' AND c.verification_status='unavailable' THEN 'unavailable' END),
-                    MAX(CASE WHEN c.channel_kind='agency' AND c.verification_status='unverified' THEN 'unverified' END)) AS agencyStatus,
-           COALESCE(MAX(CASE WHEN c.channel_kind='exchange' AND c.verification_status='verified' THEN 'verified' END),
-                    MAX(CASE WHEN c.channel_kind='exchange' AND c.verification_status='unavailable' THEN 'unavailable' END),
-                    MAX(CASE WHEN c.channel_kind='exchange' AND c.verification_status='unverified' THEN 'unverified' END)) AS exchangeStatus,
-           MIN(CASE WHEN c.channel_kind='direct' AND c.verification_status='verified' THEN c.checked_at END) AS directVerifiedOn,
-           MIN(CASE WHEN c.channel_kind='agency' AND c.verification_status='verified' THEN c.checked_at END) AS agencyVerifiedOn,
-           MIN(CASE WHEN c.channel_kind='direct' AND c.verification_status='unavailable' THEN c.checked_at END) AS directUnavailableOn,
-           MIN(CASE WHEN c.channel_kind='agency' AND c.verification_status='unavailable' THEN c.checked_at END) AS agencyUnavailableOn,
-           MAX(CASE WHEN c.channel_kind='direct' THEN c.evidence_url END) AS directEvidenceUrl,
-           MAX(CASE WHEN c.channel_kind='exchange' THEN c.evidence_url END) AS exchangeEvidenceUrl,
-           COUNT(DISTINCT CASE WHEN c.channel_kind='direct' AND c.seller<>'基金管理人直销' THEN c.seller END) AS directSellerCount,
-           COUNT(DISTINCT CASE WHEN c.channel_kind='agency' AND c.seller<>'天天基金' THEN c.seller END) AS agencySellerCount,
+           ${channels},
            COALESCE(h.nav,o.nav) AS nav,
            COALESCE(h.nav_date,o.nav_date) AS navDate,
            CASE WHEN h.nav IS NOT NULL THEN h.daily_change_pct ELSE o.daily_change_pct END AS dailyChangePct,
@@ -389,12 +374,56 @@ export const CATALOG_ROWS_SQL = `
     )
     LEFT JOIN operational_quotes qc_agency ON qc_agency.code=f.code AND qc_agency.currency=f.currency AND qc_agency.share_class=f.share_class AND qc_agency.channel_kind='agency'
     LEFT JOIN operational_quotes qc_direct ON qc_direct.code=f.code AND qc_direct.currency=f.currency AND qc_direct.share_class=f.share_class AND qc_direct.channel_kind='direct'
-    -- Join the seller list after pricing the fund, so the NAV lookup runs once
-    -- per fund instead of once per listed seller.
-    LEFT JOIN nasdaq_fund_sales_channels c ON c.code=f.code
-    GROUP BY f.code
+    ${join}
     ORDER BY CASE WHEN f.currency='USD' THEN 1 ELSE 0 END, f.theme, f.venue, f.name, f.code
   `;
+
+export const CATALOG_ROWS_SQL = catalogSql(`COALESCE(MAX(CASE WHEN c.channel_kind='direct' AND c.verification_status='verified' THEN 'verified' END),
+                    MAX(CASE WHEN c.channel_kind='direct' AND c.verification_status='unavailable' THEN 'unavailable' END),
+                    MAX(CASE WHEN c.channel_kind='direct' AND c.verification_status='unverified' THEN 'unverified' END)) AS directStatus,
+           COALESCE(MAX(CASE WHEN c.channel_kind='agency' AND c.verification_status='verified' THEN 'verified' END),
+                    MAX(CASE WHEN c.channel_kind='agency' AND c.verification_status='unavailable' THEN 'unavailable' END),
+                    MAX(CASE WHEN c.channel_kind='agency' AND c.verification_status='unverified' THEN 'unverified' END)) AS agencyStatus,
+           COALESCE(MAX(CASE WHEN c.channel_kind='exchange' AND c.verification_status='verified' THEN 'verified' END),
+                    MAX(CASE WHEN c.channel_kind='exchange' AND c.verification_status='unavailable' THEN 'unavailable' END),
+                    MAX(CASE WHEN c.channel_kind='exchange' AND c.verification_status='unverified' THEN 'unverified' END)) AS exchangeStatus,
+           MIN(CASE WHEN c.channel_kind='direct' AND c.verification_status='verified' THEN c.checked_at END) AS directVerifiedOn,
+           MIN(CASE WHEN c.channel_kind='agency' AND c.verification_status='verified' THEN c.checked_at END) AS agencyVerifiedOn,
+           MIN(CASE WHEN c.channel_kind='direct' AND c.verification_status='unavailable' THEN c.checked_at END) AS directUnavailableOn,
+           MIN(CASE WHEN c.channel_kind='agency' AND c.verification_status='unavailable' THEN c.checked_at END) AS agencyUnavailableOn,
+           MAX(CASE WHEN c.channel_kind='direct' THEN c.evidence_url END) AS directEvidenceUrl,
+           MAX(CASE WHEN c.channel_kind='exchange' THEN c.evidence_url END) AS exchangeEvidenceUrl,
+           COUNT(DISTINCT CASE WHEN c.channel_kind='direct' AND c.seller<>'基金管理人直销' THEN c.seller END) AS directSellerCount,
+           COUNT(DISTINCT CASE WHEN c.channel_kind='agency' AND c.seller<>'天天基金' THEN c.seller END) AS agencySellerCount`,
+  "LEFT JOIN nasdaq_fund_sales_channels c ON c.code=f.code GROUP BY f.code");
+
+// A quota calculation needs status, not every seller. Preserve verified > unavailable > unverified,
+// including the distinction between an absent channel and an unverified one.
+function channelStatus(kind: "direct" | "agency" | "exchange") {
+  const cases = ["verified","unavailable","unverified"].map(status =>
+    `WHEN EXISTS (SELECT 1 FROM nasdaq_fund_sales_channels c WHERE c.code=f.code AND c.channel_kind='${kind}'
+      AND c.verification_status='${status}') THEN '${status}'`);
+  return `CASE ${cases.join(" ")} END AS ${kind}Status`;
+}
+
+const statuses = [channelStatus("direct"), channelStatus("agency"), channelStatus("exchange")];
+const checked = ["direct", "agency"].flatMap(kind => ["verified", "unavailable"].map(status =>
+  `(SELECT MIN(checked_at) FROM nasdaq_fund_sales_channels WHERE code=f.code AND channel_kind='${kind}'
+    AND verification_status='${status}') AS ${kind}${status === "verified" ? "Verified" : "Unavailable"}On`));
+
+// Use the same ordering and placeholder removal as assembleNasdaqFunds. The entire
+// verified list and all sources are read by code when the evidence dialog opens.
+const firstSource = `(SELECT c.evidence_url FROM nasdaq_fund_sales_channels c
+  WHERE c.code=f.code AND c.channel_kind='agency' AND c.verification_status='verified'
+    AND c.evidence_url IS NOT NULL AND c.evidence_url<>''
+    AND (c.seller<>'天天基金' OR NOT EXISTS (SELECT 1 FROM nasdaq_fund_sales_channels t
+      WHERE t.code=f.code AND t.channel_kind='agency' AND t.verification_status='verified'
+        AND t.seller<>'天天基金' AND instr(t.seller,'天天基金')>0))
+  ORDER BY (instr(c.seller,'蚂蚁')>0) DESC,c.seller LIMIT 1) AS agencyEvidence`;
+
+export const QUOTE_CATALOG_SQL = catalogSql(statuses.join(","), "");
+export const RADAR_CATALOG_SQL = catalogSql([...statuses, firstSource].join(","), "");
+export const HISTORY_CATALOG_SQL = catalogSql([...statuses, ...checked, firstSource].join(","), "");
 
 export const CATALOG_SELLERS_SQL = `
     SELECT code, seller, evidence_url AS sourceUrl
@@ -414,10 +443,14 @@ export function assembleNasdaqFunds(rows: CatalogRow[], sellers: CatalogSeller[]
   }
   return rows.map((row) => {
     const list = byCode.get(row.code) ?? [];
-    const hasFormalTiantian = list.some((seller) => seller.name.includes("天天基金") && seller.name !== "天天基金");
-    const deduplicated = hasFormalTiantian ? list.filter((seller) => seller.name !== "天天基金") : list;
-    return { ...row, agencySellers: deduplicated.sort((a, b) => Number(b.name.includes("蚂蚁")) - Number(a.name.includes("蚂蚁"))) };
+    return { ...row, agencySellers: normalizeSellers(list) };
   });
+}
+
+export function normalizeSellers(list: CatalogRow["agencySellers"]) {
+  const formal = list.some(seller => seller.name.includes("天天基金") && seller.name !== "天天基金");
+  const unique = formal ? list.filter(seller => seller.name !== "天天基金") : list;
+  return unique.sort((a, b) => Number(b.name.includes("蚂蚁")) - Number(a.name.includes("蚂蚁")));
 }
 
 export function listNasdaqFunds(database: Database.Database): CatalogRow[] {

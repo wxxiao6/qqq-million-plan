@@ -169,6 +169,20 @@ export const VALUATION_POSITIONS_SQL = `SELECT ${POSITION_FIELDS}, balance_as_of
   FROM portfolio_valuation_positions
   WHERE user_id IS COALESCE(?,user_id) ORDER BY id`;
 
+// With no balance calibration the view is exactly the owner's positions.
+// Guard both branches in the same statement: a concurrent calibration
+// cannot make the direct path duplicate or lose a position.
+export const OWNED_VALUATION_SQL = `WITH calibrated AS MATERIALIZED (
+  SELECT 1 FROM holding_balance_baselines WHERE user_id=? LIMIT 1
+)
+SELECT ${POSITION_FIELDS}, NULL AS balance_as_of, application_on
+  FROM positions WHERE user_id=? AND NOT EXISTS (SELECT 1 FROM calibrated)
+UNION ALL
+SELECT ${POSITION_FIELDS}, balance_as_of,
+  (SELECT p.application_on FROM positions p WHERE p.id=portfolio_valuation_positions.id) AS application_on
+  FROM portfolio_valuation_positions WHERE user_id=? AND EXISTS (SELECT 1 FROM calibrated)
+ORDER BY id`;
+
 export function listPositions(): Position[] {
   const rows = getDb().prepare(POSITIONS_SQL).all() as Array<Parameters<typeof mapPosition>[0]>;
   return rows.map(mapPosition);

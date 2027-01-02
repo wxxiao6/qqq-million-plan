@@ -124,7 +124,7 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
           (original[`${salesChannel}DailyLimit`] ?? 0) > 0;
         const checkedAt = rule.observedAt ? formatBeijingDateTime(rule.observedAt) : null;
         const agencyEvidence = salesChannel === "agency"
-          ? quotaEvidenceUrl(row.agencySellers.find((seller) => seller.sourceUrl)?.sourceUrl)
+          ? quotaEvidenceUrl(row.agencyEvidence ?? row.agencySellers.find((seller) => seller.sourceUrl)?.sourceUrl)
           : null;
         const agencySources = salesChannel === "agency"
           ? [...new Set(row.agencySellers.map((seller) => quotaEvidenceUrl(seller.sourceUrl)).filter((url): url is string => Boolean(url)))]
@@ -159,7 +159,7 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
           {CHANNEL_LABEL[salesChannel]} · 原始依据{checkedAt && "（" + checkedAt + " 核对）"} ↗
         </a> : null;
         const evidence = !marketClosed && <>
-          {agencyEvidence ? <EvidenceDialog kind="sales" channel={CHANNEL_LABEL[salesChannel]} fundName={row.name} code={row.code} sourceUrl={agencyEvidence}
+          {agencyEvidence ? <EvidenceDialog kind="sales" lazy={row.agencyEvidence != null} channel={CHANNEL_LABEL[salesChannel]} fundName={row.name} code={row.code} sourceUrl={agencyEvidence}
             sourceUrls={agencySources} sellerCount={row.agencySellers.length} sellers={agencySellerNames} /> : null}
           {rule.source || future.length || affected.length || unknown ? <EvidenceDialog kind="notice" channel={CHANNEL_LABEL[salesChannel]} fundName={row.name} code={row.code} sourceUrl={rule.source ?? null}
             quota={rule.source ? { effectiveOn: rule.effectiveOn, checkedAt, scope } : undefined}>

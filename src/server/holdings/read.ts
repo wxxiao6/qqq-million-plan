@@ -1,7 +1,7 @@
 import { getDb } from "../db";
 import { listDcaPlans } from "../dca";
 import type { ReadD1 } from "../dca/read-d1";
-import { HOLDING_FUNDS_SQL, PENDING_FUNDS_SQL } from "../funds/personal";
+import { holdingFundsSql, PENDING_FUNDS_SQL } from "../funds/personal";
 import { listNasdaqHoldingManagers, listPositionDetails } from "../ledger";
 import { assembleFundHoldings, readFundHoldingsD1, readHoldingsManagementD1 } from "./read-d1";
 
@@ -10,7 +10,7 @@ function readLocalFundHoldings(userId?: string) {
   return assembleFundHoldings(
     listPositionDetails(userId),
     db.prepare(PENDING_FUNDS_SQL).all() as Parameters<typeof assembleFundHoldings>[1],
-    db.prepare(HOLDING_FUNDS_SQL).all() as Parameters<typeof assembleFundHoldings>[2],
+    db.prepare(holdingFundsSql(userId !== undefined)).all(...(userId === undefined ? [] : [userId, userId, userId])) as Parameters<typeof assembleFundHoldings>[2],
     listNasdaqHoldingManagers(),
   );
 }
@@ -31,5 +31,5 @@ export async function loadFundHoldings(userId?: string) {
 export async function loadHoldingsManagement(userId?: string) {
   return process.env.CLOUDFLARE_RUNTIME === "1"
     ? readHoldingsManagementD1(await cloudDatabase(), userId)
-    : { ...readLocalFundHoldings(userId), plans: listDcaPlans() };
+    : { ...readLocalFundHoldings(userId), plans: listDcaPlans(userId) };
 }

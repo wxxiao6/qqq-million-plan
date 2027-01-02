@@ -55,10 +55,9 @@ export async function readQuotaDailyStatus(db: ReconcileD1, now = new Date()): P
       CROSS JOIN quota_exchange_observations o ON o.idempotency_key=r.idempotency_key
       JOIN nasdaq_funds f ON f.code=o.code AND f.share_class=o.share_class
       WHERE f.venue='exchange'
-    ) SELECT (SELECT COUNT(*) FROM accepted) AS count,
-      (SELECT COUNT(*) FROM accepted WHERE venue='otc') AS otcCount,
-      (SELECT COUNT(*) FROM (SELECT code,share_class FROM accepted WHERE venue='otc' GROUP BY code,share_class)) AS otcFundCovered,
-      (SELECT MAX(created_at) FROM quota_ingestion_runs WHERE status='accepted') AS receivedAt`).bind(date),
+    ) SELECT COUNT(*) AS count,COUNT(*) FILTER (WHERE venue='otc') AS otcCount,
+      COUNT(DISTINCT code) FILTER (WHERE venue='otc') AS otcFundCovered,
+      (SELECT MAX(created_at) FROM quota_ingestion_runs WHERE status='accepted') AS receivedAt FROM accepted`).bind(date),
     db.prepare("SELECT 1 FROM app_kv WHERE key=?").bind(`us-market-closed:${date}`),
   ]);
   const expectedRow = expectedRows.results[0] as { count: number; otcCount?: number; otcFundCount?: number };

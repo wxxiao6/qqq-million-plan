@@ -68,6 +68,7 @@ import {
   endDcaPlan,
   pauseDcaPlan,
   resumeDcaPlan,
+  loadDcaCandidates,
   saveDcaPlan,
 } from "@/server/dca/actions";
 
@@ -123,7 +124,7 @@ function isDcaFeeKind(value: unknown): value is DcaFeeKind | "none" {
 }
 
 export function DcaPlanForm({
-  candidates,
+  candidates: supplied,
   emptyUniverse,
   initial,
   triggerLabel,
@@ -147,6 +148,9 @@ export function DcaPlanForm({
 }) {
   const router = useRouter();
   const resolveHref = useSiteHref();
+  const generation = useRef(0);
+  const [loaded, setLoaded] = useState<DcaShareCandidate[] | "loading" | "failed" | null>(null);
+  const candidates = Array.isArray(loaded) ? loaded : supplied;
   const [open, setOpen] = useState(initiallyOpen || Boolean(prefill));
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -306,7 +310,19 @@ export function DcaPlanForm({
     setFundActiveIndex(0);
   }
 
+  function requestCandidates() {
+    const current = ++generation.current;
+    setLoaded("loading");
+    void loadDcaCandidates().then(rows => {
+      if (current === generation.current) setLoaded(rows);
+    }).catch(() => {
+      if (current === generation.current) setLoaded("failed");
+    });
+  }
+
   function dismiss() {
+    generation.current++;
+    setLoaded(null);
     setOpen(false);
     if (prefill || initiallyOpen) router.replace(resolveHref(dismissHref), { scroll: false });
   }
@@ -350,7 +366,6 @@ export function DcaPlanForm({
         return;
       }
       dismiss();
-      router.refresh();
       notifySaved(initial ? "调整已排期" : "定投计划已保存");
     } catch {
       setError("暂时无法保存，填写的内容已保留，请重试。");
@@ -367,7 +382,6 @@ export function DcaPlanForm({
       const result = await cancelDcaRevisionAction(initial.id, scheduled.effectiveOn, editVersion);
       if (!result.ok) { setError(result.error); return; }
       dismiss();
-      router.refresh();
       notifySaved("已撤销待生效调整");
     } catch {
       setError("暂时无法撤销调整，请重试。");
@@ -381,6 +395,7 @@ export function DcaPlanForm({
         if (pending) return;
         if (next) {
           resetFromInitial();
+          if (!initial) requestCandidates();
           setOpen(true);
         } else dismiss();
       }}
@@ -390,7 +405,11 @@ export function DcaPlanForm({
           <QuietButton>{triggerLabel ?? (initial ? "编辑定投计划" : "新增定投计划")}</QuietButton>}
       </DialogTrigger>
       <DialogContent className="max-h-[90dvh] gap-0 overflow-hidden p-0 pc:max-w-xl" showCloseButton={!pending}>
-        <form onSubmit={onSubmit} className="flex max-h-[90dvh] min-h-0 flex-col" aria-busy={pending}>
+        {typeof loaded === "string" ? <DialogHeader className="p-6">
+          <DialogTitle>新增定投</DialogTitle>
+          <DialogDescription>{loaded === "loading" ? "正在读取可选基金…" : "暂时无法读取可选基金。"}</DialogDescription>
+          {loaded === "failed" && <Button type="button" onClick={requestCandidates}>重试</Button>}
+        </DialogHeader> : <form onSubmit={onSubmit} className="flex max-h-[90dvh] min-h-0 flex-col" aria-busy={pending}>
           <DialogHeader className="shrink-0 border-b border-border px-5 py-5 pr-12 text-left max-[360px]:px-4 max-[360px]:py-3 max-[360px]:pr-10 pc:px-6">
             <DialogTitle>{initial ? "调整定投计划" : "新增定投"}</DialogTitle>
             <DialogDescription>{initial ? "仅调整本站记账，不会更改平台的真实定投。" : prefill
@@ -510,14 +529,13 @@ export function DcaPlanForm({
           </fieldset>
           </div>
           <div className="shrink-0 space-y-3 border-t border-border bg-card px-5 py-4 pc:px-6"><FormError error={error} /><DialogFooter className="grid grid-cols-[auto_minmax(0,1fr)] items-center gap-3 pc:flex"><p className="hidden flex-1 text-xs text-muted-foreground pc:block">{duplicate ? "请编辑已有计划" : !initial && creationMode === "history" ? "核对补录预览后保存" : "实际扣款以购买平台为准"}</p><Button type="button" variant="outline" className="h-11" disabled={pending} onClick={dismiss}>取消</Button><Button type="submit" className="h-11" disabled={pending || (!initial && emptyUniverse) || invalid}>{pending ? <><Loader2 className="size-4 animate-spin" />保存中…</> : initial ? scheduled ? "替换待生效调整" : "保存调整" : creationMode === "history" ? "保存并补记" : "保存计划"}</Button></DialogFooter></div>
-        </form>
+        </form>}
       </DialogContent>
     </Dialog>
   );
 }
 
 export function DcaStatusButton({ id, status, symbol, platform }: { id: number; status: "active" | "paused"; symbol: string; platform: string }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -536,14 +554,13 @@ export function DcaStatusButton({ id, status, symbol, platform }: { id: number; 
       <FormError error={error} />
       <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>取消</Button><Button disabled={pending} onClick={async () => {
         setPending(true); setError(null);
-        try { const result = pausing ? await pauseDcaPlan(id) : await resumeDcaPlan(id); if (!result.ok) { setError(result.error); return; } setOpen(false); router.refresh(); notifySaved(pausing ? "计划已暂停" : "计划已恢复"); } finally { setPending(false); }
+        try { const result = pausing ? await pauseDcaPlan(id) : await resumeDcaPlan(id); if (!result.ok) { setError(result.error); return; } setOpen(false); notifySaved(pausing ? "计划已暂停" : "计划已恢复"); } finally { setPending(false); }
       }}>{pausing ? "确认暂停" : "确认恢复"}</Button></DialogFooter>
     </DialogContent>
   </Dialog>;
 }
 
 export function EndDcaButton({ id }: { id: number }) {
-  const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -554,14 +571,13 @@ export function EndDcaButton({ id }: { id: number }) {
       <FormError error={error} />
       <DialogFooter><Button variant="outline" onClick={() => setOpen(false)}>取消</Button><Button disabled={pending} onClick={async () => {
         setPending(true); setError(null);
-        try { const result = await endDcaPlan(id); if (!result.ok) { setError(result.error); return; } setOpen(false); router.refresh(); notifySaved("计划已结束"); } finally { setPending(false); }
+        try { const result = await endDcaPlan(id); if (!result.ok) { setError(result.error); return; } setOpen(false); notifySaved("计划已结束"); } finally { setPending(false); }
       }}>确认结束</Button></DialogFooter>
     </DialogContent>
   </Dialog>;
 }
 
 export function DeleteDcaButton({ id }: { id: number }) {
-  const router = useRouter();
   return (
     <Button
       type="button"
@@ -570,7 +586,6 @@ export function DeleteDcaButton({ id }: { id: number }) {
       className="text-destructive"
       onClick={async () => {
         await deleteDcaPlan(id);
-        router.refresh();
       }}
     >
       删除计划
