@@ -101,6 +101,9 @@ function TrialPanel({ code, name, currency, day, closed, channels, facts, line, 
             onClick={() => select(item.channel)}><strong>{item.label}</strong>{item.quote}</button>)}
         </div>
         <div className="op-between"><span>{line.label}购买手续费</span><b>{line.fee}</b></div>
+        {line.channel === "agency" && <p className="text-xs leading-relaxed text-muted-foreground">
+          代销规则不能证明具体平台可买。请核对该份额在购买平台的受理条件和定投限额。
+        </p>}
         {line.usage}
       </>}
       {terms.kind === "reference" ?

@@ -4,6 +4,7 @@ import { QuotaMovements } from "./quota-movements";
 import { QuotaRefresh } from "./quota-refresh";
 import { CollectionStatus } from "./collection-status";
 import { RefreshMarketButton } from "./refresh-market";
+import { HistoricalQuota } from "./quota-history";
 import { QuotaTotals } from "./quota-totals";
 import { PublicQuotaSnapshot } from "./public-quota-snapshot";
 import { FundTypeFilter } from "./fund-type-filter";
@@ -52,6 +53,8 @@ export default async function QuotaPage({ searchParams }: {
       <div className="radar-notes" id="movements">
         <QuotaMovements changes={closed ? [] : changes} rules={rules} today={today} names={new Map(allFunds.map(row => [row.code,row.name]))} />
         <CollectionStatus status={quotaStatus} coverage={visibleCoverage} compact={!closed} />
+        {closed && data.historical && <HistoricalQuota history={data.historical} currency={currency}
+          scope={typeLabel + (query.q ? " · 当前搜索" : "")} />}
       </div>
     </div>
     <RadarResults filters={
@@ -61,7 +64,7 @@ export default async function QuotaPage({ searchParams }: {
         <input type="hidden" name="usdChannel" value={query.usdChannel} />
         <input type="hidden" name="sort" value={query.sort} />
         <input type="hidden" name="currency" value={currency} />
-        <FundSearch name="q" query={query.q} />
+        <FundSearch includeManager name="q" query={query.q} />
         <nav className="op-segments" aria-label="计价币种">
           {(["CNY", "USD"] as const).map(value => <Link key={value} scroll={false} href={quotaHref(query,{ currency:value })}
             aria-current={value === currency ? "page" : undefined}>{value === "CNY" ? "人民币" : "美元"}</Link>)}

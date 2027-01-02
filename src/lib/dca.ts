@@ -99,6 +99,7 @@ export type DcaPlanView = {
   monthDay: number | null;
   startDate: string;
   nextDebitDate: string | null;
+  importedThrough?: string;
   /** Already handled occurrences beyond a gap in the schedule. */
   handledDates?: string[];
   cutoffPeriod?: "before_15" | "after_15";

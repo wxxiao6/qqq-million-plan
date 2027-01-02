@@ -10,7 +10,7 @@ afterAll(() => rmSync(tmp, { recursive: true, force: true }));
 it("uses the same read-only, user-scoped SQL for SQLite and D1, excluding paused/ended plans and old holdings", async () => {
   const { getDb } = await import("../db");
   const { localFundDatabase } = await import("./database");
-  const { readPersonalQuota } = await import("./personal-quota");
+  const { readPersonalQuota, readUpcomingQuotaOrders } = await import("./personal-quota");
   const { listNasdaqFunds } = await import("./catalog");
   const db = getDb();
   for (const id of ["owner", "other-user"]) db.prepare("INSERT INTO users(id,email,password_hash,role,created_at) VALUES(?,?,?,'member','2026-11-04')").run(id, id, "test");
@@ -32,6 +32,8 @@ it("uses the same read-only, user-scoped SQL for SQLite and D1, excluding paused
     agencyQuoteSourceUrl: "https://example.test/current" } : fund);
   const changesBefore = db.prepare("SELECT total_changes() AS count").get();
   const local = await readPersonalQuota(localFundDatabase(db), "owner", funds, "2026-11-04");
+  expect(await readUpcomingQuotaOrders(localFundDatabase(db), "owner", "2026-11-04"))
+    .toMatchObject([{ cash: 10, executionOn: "2026-11-04", account: "alipay" }]);
   const queries: string[] = [];
   const binding = { prepare(sql: string) { queries.push(sql); return localFundDatabase(db).prepare(sql); }, batch: localFundDatabase(db).batch };
   expect(await readPersonalQuota(binding, "owner", funds, "2026-11-04")).toEqual(local);

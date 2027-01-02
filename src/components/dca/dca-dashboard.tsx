@@ -135,7 +135,7 @@ export function DcaDashboard({ reviews = [], quotaReviews = [], plans, candidate
     const warning = review?.warning;
     const later = warning && warning.quotaDate > review.plan.quotaDate;
     const shared = warning && warning.plans.length > 1 && warning.rule.state !== "paused";
-    const extraBadge = review && eligible && (later || shared || (review.state === "unknown" && review.reason !== "今日额度未核实")) &&
+    const extraBadge = review && eligible && (later || shared || (review.state === "unknown" && !review.referenceOnly)) &&
       <Link href={planLinks(review.plan).quota} title="查看渠道额度">
         {later && <time dateTime={warning.quotaDate}>{warning.quotaDate} </time>}<ReviewBadge row={review} />
       </Link>;

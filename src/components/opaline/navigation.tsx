@@ -113,10 +113,10 @@ export function AppNav({ user }: { user: { email: string } | null }) {
             {user && <AmountVisibilityButton />}<MarketAssistant /><InstallAppButton />
           </div>}
         </> : <>
-          <DialogDescription>按名称或代码查询全部类型的场外基金。</DialogDescription>
+          <DialogDescription>按名称、基金公司或代码查询全部类型的场外基金。</DialogDescription>
           <PageForm action="/quota" className="flex gap-2" onSubmit={() => setPanel(null)}>
             <input type="hidden" name="type" value="all" />
-            <input name="q" type="search" autoComplete="off" maxLength={100} aria-label="基金名称或代码" placeholder="基金名称或代码" className="min-w-0 flex-1 rounded-full bg-muted px-4" />
+            <input name="q" type="search" autoComplete="off" maxLength={100} aria-label="基金名称、公司或代码" placeholder="基金名称、公司或代码" className="min-w-0 flex-1 rounded-full bg-muted px-4" />
             <button className="op-pill op-dark" type="submit">查询</button>
           </PageForm>
         </>}

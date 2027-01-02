@@ -43,7 +43,8 @@ export function CollectionStatus({ status, coverage, compact = false }: {
   if (!notice) return null;
   const { title, icon: Icon, warning, scope, detail } = notice;
   const receivedAt = status.receivedAt && formatBeijingDateTime(status.receivedAt);
-  const timestamp = receivedAt && <p className="text-xs">全站最近接收 {receivedAt}（北京时间）</p>;
+  const timestamp = receivedAt ? <p className="text-xs">全站最近接收 {receivedAt}（北京时间）</p>
+    : status.marketClosed ? <p className="text-xs">全站最近接收时间未知</p> : null;
   if (compact) {
     const className = `quota-update ${warning ? "is-warning" : ""}`;
     const summary = <><Icon size={15} aria-hidden /><strong>{title}</strong>{scope && <span>{scope}</span>}</>;

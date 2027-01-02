@@ -5,12 +5,12 @@ import { useContext, useEffect, useId, useRef, useState } from "react";
 import { Search, X } from "lucide-react";
 
 type Props = {
-  query: string;
+  query: string; includeManager?: boolean;
   controls?: string;
 } & ({ onQueryChange: (value: string) => void; name?: never } | { name: "q" | "fund"; onQueryChange?: never });
 
 /** Local lists filter immediately. GET forms keep a draft until the user submits. */
-export function FundSearch({ query, controls, name, onQueryChange }: Props) {
+export function FundSearch({ query, controls, name, onQueryChange, includeManager }: Props) {
   const mobile = useContext(SiteContext) === "mobile";
   const input = useRef<HTMLInputElement>(null);
   const composing = useRef(false);
@@ -60,8 +60,8 @@ export function FundSearch({ query, controls, name, onQueryChange }: Props) {
     <div className="group flex h-10 min-w-0 items-center gap-2 rounded-[9px] border border-input bg-card px-3 transition-shadow focus-within:border-primary focus-within:ring-[3px] focus-within:ring-primary/10">
       <Search aria-hidden className="size-4 shrink-0 text-muted-foreground group-focus-within:text-primary" />
       <input ref={input} id={id} name={name} type="search" value={draft} maxLength={100}
-        aria-label="搜索基金名称或代码" aria-controls={controls} aria-describedby={`${id}-hint`} aria-keyshortcuts="Meta+k Control+k"
-        autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search" placeholder={mobile ? "基金名称或代码" : "基金名称或代码，如 南方 100 A"}
+        aria-label={includeManager ? "搜索基金名称、公司或代码" : "搜索基金名称或代码"} aria-controls={controls} aria-describedby={`${id}-hint`} aria-keyshortcuts="Meta+k Control+k"
+        autoComplete="off" autoCapitalize="off" spellCheck={false} enterKeyHint="search" placeholder={includeManager ? "基金名称、公司或代码" : mobile ? "基金名称或代码" : "基金名称或代码，如 南方 100 A"}
         className="h-full min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground/80 [&::-webkit-search-cancel-button]:appearance-none"
         onCompositionStart={() => { composing.current = true; }}
         onCompositionEnd={event => { composing.current = false; onQueryChange?.(event.currentTarget.value); }}

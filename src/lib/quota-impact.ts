@@ -16,7 +16,7 @@ export type QuotaObservation = {
 
 type QuotaImpactFund = QuotaSummaryRow & { name: string; venue: string; shareClass: string; currency: string };
 export type DatedQuotaRule = {
-  kind: "daily" | "announced"; state: "limited" | "open" | "paused"; limit: number | null;
+  shareClass?: string; kind: "daily" | "announced"; state: "limited" | "open" | "paused"; limit: number | null;
   effectiveOn: string; sourceUrl: string; locator: string | null; pool: string | null; currency: string;
 };
 export type QuotaRuleIndex = Record<string, DatedQuotaRule[]>;
@@ -38,7 +38,7 @@ function observedRule(observation: QuotaObservation, today: string): DatedQuotaR
   const scope = observation.scope?.trim();
   const pool = scope && scope !== defaultQuotaScope(code, shareClass, channel) ?
     JSON.stringify([currency, observation.sourceUrl, scope]) : null;
-  return { kind: "announced", state: status === "paused" ? "paused" : limit == null ? "open" : "limited",
+  return { shareClass, kind: "announced", state: status === "paused" ? "paused" : limit == null ? "open" : "limited",
     limit, effectiveOn, sourceUrl, locator, pool, currency };
 }
 
@@ -52,7 +52,7 @@ export function buildQuotaRuleIndex(funds: QuotaImpactFund[], observations: Quot
       const daily = quotaRule(fund, channel, today);
       if (daily.state === "unknown" || !daily.source) continue;
       index[quotaImpactKey(fund.code, channel)] = [{
-        kind: "daily", state: daily.state, limit: daily.state === "paused" ? 0 : daily.limit, effectiveOn: today,
+        shareClass: fund.shareClass, kind: "daily", state: daily.state, limit: daily.state === "paused" ? 0 : daily.limit, effectiveOn: today,
         sourceUrl: daily.source, locator: null, pool: documentedQuotaPool(fund, channel), currency: fund.currency,
       }];
     }
@@ -108,7 +108,7 @@ export function nextQuotaInstallments(
   });
 }
 
-function ruleOn(rules: DatedQuotaRule[], date: string, today: string) {
+export function ruleOn(rules: DatedQuotaRule[], date: string, today: string) {
   if (date === today) {
     const daily = rules.find((rule) => rule.kind === "daily");
     if (daily) return daily;
@@ -147,14 +147,4 @@ export function assessQuotaImpacts({ today, rules, installments }: QuotaImpactCo
     return excess > 0 ? [{ key, ...pool, total, excess }] : [];
   }).sort((a, b) => a.quotaDate.localeCompare(b.quotaDate) || b.excess - a.excess);
   return { assessments, impacts };
-}
-
-export function quotaEditAssessment(context: QuotaImpactContext, plan: DcaPlanView, adjusted: DcaInstallment | null, effectiveOn: string) {
-  const existing = context.installments.find((item) => item.id === plan.id);
-  if (!existing) return null;
-  const projected = adjusted && existing.date >= effectiveOn ? quotaInstallment(plan, adjusted, existing.platform) : existing;
-  const installments = context.installments.map((item) => item.id === plan.id ? projected : item);
-  const { assessments, impacts } = assessQuotaImpacts({ ...context, installments });
-  const assessment = assessments.find((item) => item.plan.id === plan.id);
-  return assessment ? { ...assessment, impact: impacts.find((item) => item.plans.some((member) => member.id === plan.id)) } : null;
 }

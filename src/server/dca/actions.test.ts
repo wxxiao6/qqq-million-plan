@@ -71,6 +71,15 @@ describe.each(["0", "1"])("定投写入认证（runtime %s）", (runtime) => {
   ] as const;
   beforeEach(() => { vi.clearAllMocks(); vi.stubEnv("CLOUDFLARE_RUNTIME", runtime); vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-11-03T04:00:00Z")); });
   afterEach(() => { vi.unstubAllEnvs(); vi.useRealTimers(); });
+  it("找不到本人计划时不得暂停或恢复记账", async () => {
+    vi.mocked(requireUser).mockResolvedValue({ id: "owner" } as Awaited<ReturnType<typeof requireUser>>);
+    for (const action of [actions.pauseDcaPlan, actions.resumeDcaPlan]) {
+      calendar.mockResolvedValueOnce([{ results: [] }]);
+      expect(await action(2)).toMatchObject({ ok: false });
+    }
+    expect(local.setDcaPlanStatus).not.toHaveBeenCalled();
+    expect(cloudWrites.setDcaPlanStatusD1).not.toHaveBeenCalled();
+  });
   it.each(calls)("%s 已登录时只调用对应后端", async (name, call) => {
     vi.mocked(requireUser).mockResolvedValue({ id: "owner" } as Awaited<ReturnType<typeof requireUser>>);
     const writes = [local.upsertDcaPlan, local.correctDcaExecution, local.removeDcaPlan, local.recordPlanExecution, local.setDcaPlanStatus, cloudWrites.correctDcaExecutionD1, cloudWrites.recordPlanExecutionD1, cloudWrites.removeDcaPlanD1, cloudWrites.setDcaPlanStatusD1, createDcaPlanD1, saveDcaRevision, cancelDcaRevision];

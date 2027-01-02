@@ -224,3 +224,11 @@ it("does not resurrect historical limits in the holiday read-only fallback", asy
   expect($("tbody td, .quota-action")).toHaveLength(0);
   expect($("tbody th").length).toBeGreaterThan(0);
 });
+
+it.each([["万家基金", ["019441", "019442"]], ["万家", ["019441", "019442"]], ["019442", ["019442"]]] as const)(
+  "按实际管理人或代码查询 %s，保留两个视图的同一组结果", async (q, expected) => {
+    const catalog = listNasdaqFunds(fixture.db).filter(row => ["019441", "019442"].includes(row.code));
+    vi.mocked(listNasdaqFundsForRuntime).mockResolvedValueOnce(catalog.map(row => ({ ...row, name: "指数样例" })));
+    const page = await loadQuotaPage({ q });
+    expect(page?.visibleCny.map(row => row.code).sort()).toEqual(expected);
+  });

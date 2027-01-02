@@ -16,6 +16,7 @@ import { getDcaBoard, listDcaExecutionHistory } from "@/server/dca";
 import { listNasdaqHoldingManagers } from "@/server/ledger";
 import { readDcaDashboardD1, type ReadD1 } from "@/server/dca/read-d1";
 import { fundDatabase } from "@/server/funds/database";
+import { readUpcomingQuotaOrders } from "@/server/funds/personal-quota";
 import { readQuotaImpactRules } from "@/server/funds/quota-impact";
 import { listNasdaqFundsForRuntime } from "@/server/funds/catalog-runtime";
 import { siteHref, type Site } from "@/lib/site-path";
@@ -45,7 +46,10 @@ export async function loadDcaPage(site: Site, searchParams: Promise<Record<strin
   ]);
   const installments = nextQuotaInstallments(board.plans, records, today, managers, namedPlatformNames(named));
   const funds = params.add === "1" || installments.length ? await listNasdaqFundsForRuntime() : [];
-  const rules = installments.length ? await readQuotaImpactRules(database, funds, today) : {};
+  const [rules, orders] = await Promise.all([
+    installments.length ? readQuotaImpactRules(database, funds, today) : {},
+    installments.length ? readUpcomingQuotaOrders(database, owner.id, today) : [],
+  ]);
   const prefill = resolveDcaAddPrefill(params, board.candidates, (candidate, channel) => {
     const fund = currentQuotaRows(funds, today).find((row) => row.code === candidate.symbol && row.shareClass === candidate.shareClass);
     if (!fund || fund.venue !== "otc" || fund.currency !== "CNY" || !isDcaShareSelectable(candidate, channel)) return false;
@@ -55,7 +59,7 @@ export async function loadDcaPage(site: Site, searchParams: Promise<Record<strin
   const filters = readDcaFilters(params);
   // Older desktop bookmarks must not silently narrow the list after the week tab is gone.
   if (site === "pc" && filters.scope === "week") filters.scope = "all";
-  const context = { today, rules, installments };
+  const context = { today, rules, installments, plans: board.plans, orders, reviews: quotaReviews };
   const warnings = planQuotaWarnings(context, board.plans, records);
   const reviews = reviewPlans(assessQuotaImpacts(context).assessments, warnings, context);
   if (filters.channel !== "direct" && !isNamedPlatformKey(filters.detail) && filters.detail !== "all" && !salesDetails(board.plans, managers, filters.channel).includes(filters.detail)) filters.detail = "all";

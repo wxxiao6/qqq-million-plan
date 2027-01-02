@@ -24,7 +24,7 @@ it('distinguishes known limits, missing evidence, open limits and other currenci
 
 it('shows a verified daily limit without applying it to a future installment', () => {
   expect(review([rule])[0]).toMatchObject({
-    state: 'within', reason: '今日限额 ¥800', rule: null, basis: rule, referenceOnly: true,
+    state: 'unknown', reason: '今日限额 ¥800', rule: null, basis: rule, referenceOnly: true,
   });
   expect(review([{ ...rule, limit: 800.5 }])[0].reason).toBe('今日限额 ¥800.50');
   const announced = { ...rule, kind: 'announced' as const, effectiveOn: tomorrow, limit: 850 };
@@ -39,7 +39,7 @@ it('shows a verified daily limit without applying it to a future installment', (
 it('rejects stale, missing, cross-channel and invalid-platform references and keeps unknown limits separate', () => {
   for (const item of [review([]), review([{ ...rule, effectiveOn: '2026-12-14' }]),
     review([rule], [{ ...next, channelKind: 'direct', account: 'gf_direct' }])]) {
-    expect(item[0]).toMatchObject({ state: 'unknown', reason: '今日额度未核实', referenceOnly: false });
+    expect(item[0]).toMatchObject({ state: 'unknown', reason: '该期额度待核实', referenceOnly: false });
     expect(item[0].basis).toBeUndefined();
   }
   expect(review([rule], [{ ...next, account: 'gf_direct' }])[0]).toMatchObject({ state: 'unknown', reason: '购买渠道需核对' });

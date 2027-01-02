@@ -74,14 +74,20 @@ export async function saveDcaExecution(planId: number, execution: DcaExecutionIn
   return toAction(process.env.CLOUDFLARE_RUNTIME === "1" ? await recordPlanExecutionD1(await cloudDatabase(), planId, execution, user.id) : recordPlanExecution(planId, execution, user.id));
 }
 
+async function changeRecordingStatus(id: number, status: "active" | "paused"): Promise<ActionResult> {
+  const user = await requireUser();
+  const db = await fundDatabase();
+  const [owned] = await db.batch([db.prepare("SELECT 1 FROM dca_plans WHERE id=? AND user_id=? AND exposure='nasdaq'").bind(id, user.id)]);
+  if (!owned.results.length) return { ok: false, error: "找不到该定投计划" };
+  return toAction(process.env.CLOUDFLARE_RUNTIME === "1" ? await setDcaPlanStatusD1(db, id, status) : setDcaPlanStatus(id, status));
+}
+
 export async function pauseDcaPlan(id: number): Promise<ActionResult> {
-  await requireUser();
-  return toAction(process.env.CLOUDFLARE_RUNTIME === "1" ? await setDcaPlanStatusD1(await cloudDatabase(), id, "paused") : setDcaPlanStatus(id, "paused"));
+  return changeRecordingStatus(id, "paused");
 }
 
 export async function resumeDcaPlan(id: number): Promise<ActionResult> {
-  await requireUser();
-  return toAction(process.env.CLOUDFLARE_RUNTIME === "1" ? await setDcaPlanStatusD1(await cloudDatabase(), id, "active") : setDcaPlanStatus(id, "active"));
+  return changeRecordingStatus(id, "active");
 }
 
 export async function endDcaPlan(id: number): Promise<ActionResult> {

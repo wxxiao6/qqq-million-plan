@@ -1,7 +1,8 @@
 import { expect, it } from "vitest";
 import type { DcaPlanView } from "./dca";
 import type { DcaSchedule, DcaTerms } from "./dca-schedule";
-import { assessQuotaImpacts, buildQuotaRuleIndex, nextQuotaInstallments, quotaEditAssessment, type QuotaObservation } from "./quota-impact";
+import { assessQuotaImpacts, buildQuotaRuleIndex, nextQuotaInstallments, type QuotaObservation } from "./quota-impact";
+import { planQuotaPreview } from "./plan-quota-preview";
 import { quotaRule } from "./nasdaq-quota-summary";
 
 const today = "2026-11-09";
@@ -40,8 +41,9 @@ it("keeps today's rule, calculates the next version's ¥90 difference, and clear
   expect(assessQuotaImpacts(context).impacts).toMatchObject([{
     quotaDate: tomorrow, excess: 90, total: 100, rule: { limit: 10, effectiveOn: tomorrow, locator: "第 2 页", sourceUrl: url },
   }]);
-  const changed = { ...terms, date: tomorrow, amount: 10 };
-  expect(quotaEditAssessment(context, current, changed, tomorrow)).toMatchObject({ rule: { limit: 10 }, impact: undefined });
+  const changed = { ...terms, effectiveOn: tomorrow, amount: 10 };
+  expect(planQuotaPreview({ ...context, plans: [current], orders: [], reviews: [] }, current, changed))
+    .toMatchObject([{ rule: { limit: 10 }, balance: 0 }]);
   const schedule: DcaSchedule = { base: terms, revisions: [{ ...terms, amount: 10, effectiveOn: tomorrow }] };
   const saved = nextQuotaInstallments([plan({ schedule })], [], today);
   expect(saved[0].amount).toBe(10);
@@ -72,10 +74,12 @@ it("does not extrapolate today's quote, guess invalid dates, or interpret a futu
 });
 
 it("keeps the earlier outstanding occurrence when an adjustment starts after it", () => {
-  const current = plan({ nextDebitDate: today, amount: 130 });
+  const current = plan({ startDate: today, nextDebitDate: today, amount: 130 });
   const rules = buildQuotaRuleIndex([fund()], [observation()], today);
   const context = { today, rules, installments: nextQuotaInstallments([current], [], today) };
-  expect(quotaEditAssessment(context, current, { ...terms, date: tomorrow, amount: 10 }, tomorrow)).toMatchObject({
-    plan: { date: today, amount: 130 }, impact: { excess: 30 },
-  });
+  expect(planQuotaPreview({ ...context, plans: [current], orders: [], reviews: [] }, current,
+    { ...terms, effectiveOn: tomorrow, amount: 10 })).toMatchObject([
+      { item: { date: today, amount: 130 }, balance: -30 },
+      { item: { date: tomorrow, amount: 10 }, balance: 0 },
+    ]);
 });

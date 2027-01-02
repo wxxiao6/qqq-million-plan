@@ -15,17 +15,17 @@ export function PlanQuotaAlert({ warnings }: { warnings: PlanQuotaWarning[] }) {
     <p className="mt-1.5 leading-relaxed">{first.plans[0].name || first.plans[0].symbol}{first.plans.length > 1 ? "等计划共用额度" : ""} · {first.referenceOnly ? "按今日规则，" : `${first.quotaDate} `}
       {paused ? "暂停申购" : <>计划超出限额 <OverviewMoney value={first.excess} /></>}{first.referenceOnly && "，执行日需再核实"}。</p>
     <details className="mt-2 border-0">
-      <summary className="w-fit font-medium underline underline-offset-4">核对计划与依据</summary>
+      <summary className="w-fit font-medium underline underline-offset-4">查看计划，核对或调整</summary>
       <div className="mt-3 max-h-80 space-y-3 overflow-y-auto text-foreground">
         {warnings.map(item => <div key={`${item.key}:${item.rule.effectiveOn}`} className="space-y-2 border-t border-[#eddbb6] pt-3">
-          <p className="text-xs">{item.referenceOnly ? "仅与今日额度比较，执行日规则待核实" : `额度适用日 ${item.quotaDate}`} · {item.rule.state === "paused" ? "暂停申购" : <>{item.plans.length > 1 ? "合计" : "计划"}超出 <OverviewMoney value={item.excess} /></>}</p>
+          <p className="text-xs">{item.referenceOnly ? "仅与今日额度比较，执行日规则待核实" : `额度适用日 ${item.quotaDate}`} · {item.rule.state === "paused" ? "暂停申购" : <>{item.plans.length > 1 ? "合计" : "计划"} <OverviewMoney value={item.total} />{item !== first && <>，超出 <OverviewMoney value={item.excess} /></>}</>}</p>
           {item.plans.map(plan => <Link key={plan.id} className="block text-sm hover:underline" href={`${dcaFilterHref({ status: "active", query: plan.symbol, channel: plan.channelKind, detail: plan.platform.detail })}#dca-plans`}>
             {plan.name}（{plan.symbol}）<ArrowUpRight className="inline size-3.5" aria-hidden />
-            <span className="mt-1 block text-xs">{plan.date} · {plan.platform.label} · {plan.channelKind === "direct" ? "直销" : "代销"} · <OverviewMoney value={plan.amount} /></span>
+            <span className="mt-1 block text-xs">执行日 {plan.date} · T {plan.quotaDate} · {plan.platform.label} · {plan.channelKind === "direct" ? "直销" : "代销"} · <OverviewMoney value={plan.amount} /></span>
           </Link>)}
           <QuotaRuleBasis rule={item.rule} />
         </div>)}
-        <p className="text-xs leading-relaxed">请到购买平台核对实际扣款，再决定是否调整计划。本站不会自动修改计划。</p>
+        <p className="text-xs leading-relaxed">请先到购买平台核对定投和扣款。点选计划可调整或暂停本站记账，不会更改平台的真实定投。</p>
       </div>
     </details>
   </section>;

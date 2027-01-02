@@ -22,10 +22,10 @@ export function reviewPlans(assessments: QuotaAssessment[], warnings: PlanQuotaW
     const basis = warning?.rule ?? rule ?? reference;
     const referenceOnly = warning?.referenceOnly ?? Boolean(reference);
     const state: ReviewState = warning || basis?.state === 'paused' ? 'attention'
-      : !basis || basis.currency !== 'CNY' || basis.limit == null ? 'unknown' : 'within';
+      : referenceOnly || !basis || basis.currency !== 'CNY' || basis.limit == null ? 'unknown' : 'within';
     let reason: string;
     if (!legal) reason = '购买渠道需核对';
-    else if (!basis) reason = '今日额度未核实';
+    else if (!basis) reason = '该期额度待核实';
     else if (basis.state === 'paused') reason = referenceOnly ? '今日暂停申购' : '暂停申购';
     else if (warning) {
       const shared = warning.plans.length > 1;

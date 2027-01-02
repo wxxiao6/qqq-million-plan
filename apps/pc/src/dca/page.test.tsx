@@ -25,6 +25,7 @@ vi.mock("@/server/auth/context", () => ({ getCurrentUser: vi.fn(async () => ({ i
 vi.mock("@/server/dca", () => ({ getDcaBoard: vi.fn(() => data.board), listDcaExecutionHistory: vi.fn(() => data.records) }));
 vi.mock("@/server/ledger", () => ({ listNasdaqHoldingManagers: vi.fn(() => data.managers) }));
 vi.mock("@/server/dca/quota-review", () => ({ listQuotaReviews: vi.fn(async () => []) }));
+vi.mock("@/server/funds/personal-quota", () => ({ readUpcomingQuotaOrders: vi.fn(async () => []) }));
 vi.mock("@/server/funds/database", () => ({ fundDatabase: vi.fn(async () => data.db) }));
 vi.mock("@/server/platforms/read", () => ({ loadNamedPlatforms: vi.fn(async () => []) }));
 vi.mock("@/server/funds/quota-impact", () => ({ readQuotaImpactRules: vi.fn(async () => ({})) }));
@@ -37,6 +38,7 @@ vi.mock("@/server/ledger/reconcile-d1", () => ({ reconcileDueDcaPlansD1: vi.fn((
 import DcaPage from "./page";
 import { loadDcaPage } from "@/server/pages/dca";
 import { DcaPlanForm } from "@/components/holdings/dca-forms";
+import { readUpcomingQuotaOrders } from "@/server/funds/personal-quota";
 import { fundDatabase } from "@/server/funds/database";
 import { listNasdaqFundsForRuntime } from "@/server/funds/catalog-runtime";
 import { DcaDashboard } from "@/components/dca/dca-dashboard";
@@ -64,6 +66,7 @@ it.each(["0", "1"])("opening and revisiting an overdue plan reads data without a
   }
   expect(runtime === "1" ? readDcaDashboardD1 : getDcaBoard).toHaveBeenCalledTimes(2);
   expect(runtime === "1" ? getDcaBoard : readDcaDashboardD1).not.toHaveBeenCalled();
+  expect(readUpcomingQuotaOrders).toHaveBeenCalledWith(data.db, "test-user", "2026-11-03");
   expect(reconcileDueDcaPlans).not.toHaveBeenCalled();
   expect(reconcileDueDcaPlansD1).not.toHaveBeenCalled();
 });
@@ -77,6 +80,7 @@ it.each(["0", "1"])("anonymous page requests redirect without reading the ledger
   expect(getDcaBoard).not.toHaveBeenCalled();
   expect(readDcaDashboardD1).not.toHaveBeenCalled();
   expect(fundDatabase).not.toHaveBeenCalled();
+  expect(readUpcomingQuotaOrders).not.toHaveBeenCalled();
 });
 
 it.each([

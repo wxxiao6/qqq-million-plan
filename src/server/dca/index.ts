@@ -179,6 +179,7 @@ function mapPlan(row: PlanRow, candidates: DcaShareCandidate[], recordedDates: s
     monthDay: terms.monthDay,
     startDate: row.start_date,
     nextDebitDate,
+    ...(row.imported_through && { importedThrough: row.imported_through }),
     ...(handledDates.length && { handledDates }),
     cutoffPeriod: terms.cutoffPeriod,
     dueToday: row.status === "active" && nextDebitDate === today,

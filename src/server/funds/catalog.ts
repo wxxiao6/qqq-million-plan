@@ -270,6 +270,10 @@ export type CatalogRow = CatalogFund & {
   directStatus: "verified" | "unverified" | "unavailable" | null;
   agencyStatus: "verified" | "unverified" | "unavailable" | null;
   exchangeStatus: "verified" | "unverified" | "unavailable" | null;
+  directVerifiedOn?: string | null;
+  agencyVerifiedOn?: string | null;
+  directUnavailableOn?: string | null;
+  agencyUnavailableOn?: string | null;
   directEvidenceUrl: string | null;
   agencySellers: Array<{ name: string; sourceUrl: string | null }>;
   exchangeEvidenceUrl: string | null;
@@ -340,6 +344,10 @@ export const CATALOG_ROWS_SQL = `
            COALESCE(MAX(CASE WHEN c.channel_kind='exchange' AND c.verification_status='verified' THEN 'verified' END),
                     MAX(CASE WHEN c.channel_kind='exchange' AND c.verification_status='unavailable' THEN 'unavailable' END),
                     MAX(CASE WHEN c.channel_kind='exchange' AND c.verification_status='unverified' THEN 'unverified' END)) AS exchangeStatus,
+           MIN(CASE WHEN c.channel_kind='direct' AND c.verification_status='verified' THEN c.checked_at END) AS directVerifiedOn,
+           MIN(CASE WHEN c.channel_kind='agency' AND c.verification_status='verified' THEN c.checked_at END) AS agencyVerifiedOn,
+           MIN(CASE WHEN c.channel_kind='direct' AND c.verification_status='unavailable' THEN c.checked_at END) AS directUnavailableOn,
+           MIN(CASE WHEN c.channel_kind='agency' AND c.verification_status='unavailable' THEN c.checked_at END) AS agencyUnavailableOn,
            MAX(CASE WHEN c.channel_kind='direct' THEN c.evidence_url END) AS directEvidenceUrl,
            MAX(CASE WHEN c.channel_kind='exchange' THEN c.evidence_url END) AS exchangeEvidenceUrl,
            COUNT(DISTINCT CASE WHEN c.channel_kind='direct' AND c.seller<>'基金管理人直销' THEN c.seller END) AS directSellerCount,

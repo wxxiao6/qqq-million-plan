@@ -1,4 +1,5 @@
 import { matchFundQuery } from "@/lib/fund-search";
+import { readQuotaHistory } from "@/server/funds/quota-history";
 import { readQuotaChanges } from "@/server/funds/quota-changes";
 import { fundDatabase } from "@/server/funds/database";
 import { readQuotaDailyStatus } from "@/server/jobs/quota-status";
@@ -69,16 +70,17 @@ async function loadLiveQuota(params: QuotaParams) {
     q: typeof params.q === "string" ? params.q.trim().slice(0, 100) : "",
   };
   const db = await database;
-  const [personal, rules, dca, named] = await Promise.all([
+  const [personal, rules, dca, named, history] = await Promise.all([
     user ? readPersonalQuota(db, user.id, allFunds, today) : {},
     readQuotaImpactRules(db, allFunds, today),
     user ? loadOverviewDca(user.id) : null,
     user ? loadNamedPlatforms(user.id) : [],
+    quotaStatus.marketClosed ? readQuotaHistory(db, allFunds, today) : null,
   ]);
   const installments = dca ? nextQuotaInstallments(dca.plans, dca.records, today, dca.managers, namedPlatformNames(named)) : [];
   const { impacts, assessments } = assessQuotaImpacts({ today, rules, installments });
   const funds = currentQuotaRows(allFunds, today);
-  const changes = funds.some(row => row.venue === "otc" && (row.directTradeStatus || row.agencyTradeStatus))
+  const changes = !quotaStatus.marketClosed && funds.some(row => row.venue === "otc" && (row.directTradeStatus || row.agencyTradeStatus))
     ? await readQuotaChanges(db, funds.filter(fund => fund.venue === "otc"), today).catch(() => null) : [];
   const sourceRows = new Map(allFunds.map((fund) => [fund.code, fund]));
   const scopes = quotaScopes(funds);
@@ -86,7 +88,7 @@ async function loadLiveQuota(params: QuotaParams) {
   const byType = funds.filter((fund) => type === "all" || fund.theme === type);
   const cnyOtc = byType.filter((fund) => fund.venue === "otc" && fund.currency === "CNY");
   const matches = matchFundQuery(query.q);
-  const matchesSearch = ({ code, name, shareClass }: CatalogRow) => matches({ symbol: code, name, shareClass });
+  const matchesSearch = ({ code, name, manager, shareClass }: Pick<CatalogRow, "code" | "name" | "manager" | "shareClass">) => matches({ symbol: code, name, manager, shareClass });
   const visibleOn = (channel: SalesChannel) => (fund: CatalogRow) => {
     if (fund[`${channel}Status`] === "unavailable") return false;
     const status = fund[`${channel}TradeStatus`];
@@ -114,10 +116,15 @@ async function loadLiveQuota(params: QuotaParams) {
       ? visibleOnEitherCnyChannel(fund)
       : visibleOn(query.usdChannel)(fund);
   });
+  // Resolve the full historical pool before applying search/type filters.
+  const historical = history && { ...history, rows: history.rows.filter(row =>
+    (type === "all" || row.theme === type) && matchesSearch(row) &&
+    (row.currency === "USD" ? row[`${query.usdChannel}Status`] !== "unavailable" :
+      row.agencyStatus !== "unavailable" || row.directStatus !== "unavailable")) };
   const table = { query, today, sourceRows, scopes, personal, rules, impacts, assessments, marketClosed: quotaStatus.marketClosed };
 
   return {
-    user, quotaStatus, coverage, funds, changes, rules, today, allFunds, type, query, typeOptions,
+    user, quotaStatus, historical, coverage, funds, changes, rules, today, allFunds, type, query, typeOptions,
     defaultType, count, showCny, showUsd, otherTypes, cnyOtc, visibleCny, cnyIndex, cnyActive,
     table, visibleUsd, usd,
   };

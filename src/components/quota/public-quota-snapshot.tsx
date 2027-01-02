@@ -23,7 +23,7 @@ export function PublicQuotaSnapshot({ search }: { search?: string }) {
   const closed = scheduledMarketClosure(beijingTodayISO());
   const query = search?.trim().slice(0, 100) ?? "";
   const matches = matchFundQuery(query);
-  const visible = catalog.funds.filter(({ code, name, shareClass, venue }) => venue === "otc" && matches({ symbol: code, name, shareClass }));
+  const visible = catalog.funds.filter(({ code, name, manager, shareClass, venue }) => venue === "otc" && matches({ symbol: code, name, manager, shareClass }));
   const currencies = [...new Set(visible.map((f) => f.currency))];
   return <>
     <PageHeader title="额度雷达" lead="最近一次成功接收的公开额度快照" />
@@ -39,7 +39,7 @@ export function PublicQuotaSnapshot({ search }: { search?: string }) {
         </>}
       </div>
       <Form action="/quota" scroll={false} role="search" aria-label="快照基金查询" className="workspace-panel flex items-end gap-3">
-        <div className="min-w-0 flex-1 max-w-[32rem]"><FundSearch name="q" query={query} /></div>
+        <div className="min-w-0 flex-1 max-w-[32rem]"><FundSearch includeManager name="q" query={query} /></div>
         <Button type="submit" className="h-10 px-5">查询</Button>
         <span role="status" className="ml-auto inline-flex h-10 items-center text-sm text-muted-foreground">共 {visible.length} 只基金</span>
       </Form>

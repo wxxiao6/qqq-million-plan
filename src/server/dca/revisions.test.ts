@@ -32,6 +32,15 @@ describe("定投调整按期次的北京日期生效", () => {
   });
   afterEach(() => vi.useRealTimers());
 
+  it("调整和撤销只接受当前账号的计划", async () => {
+    const id = seed();
+    const db = localFundDatabase(ledger.db);
+    const edit = { ...input, id, expectedRevision: 0, amount: 60, effectiveOn: "2026-11-11" };
+    expect(await saveDcaRevision(db, edit, undefined, "other")).toMatchObject({ ok: false });
+    expect(await cancelDcaRevision(db, id, edit.effectiveOn, 0, undefined, "other")).toMatchObject({ ok: false });
+    expect(ledger.db.prepare("SELECT COUNT(*) AS n FROM dca_plan_revisions").get()).toEqual({ n: 0 });
+  });
+
   it("日历、预算和延迟补记使用同一版本，历史流水可独立修正", async () => {
     const id = seed();
     const db = ledger.db;

@@ -28,6 +28,11 @@
 .radar[data-closed=true] .radar-notes section { padding:0; border:0; background:none; }
 .radar[data-closed=true] .radar-movements summary { background:#fff; border-radius:30px; min-height:40px; padding-inline:16px; }
 .radar[data-closed=true] .radar-movements summary span { display:none; }
+.radar[data-closed=true] .radar-past { order:2; flex-basis:100%; display:flex; flex-wrap:wrap; justify-content:space-between;
+  gap:8px 20px; margin-top:10px; padding-top:12px; border-top:1px solid #46325320; font-size:.8125rem; line-height:1.6; overflow-wrap:anywhere; }
+.radar-past h2 { font-size:.9375rem; }
+.radar-past dd { font-size:1.12rem; font-weight:600; font-variant-numeric:tabular-nums; }
+.radar-past > p { color:#605464; }
 .radar-results { padding:17px 20px; }
 .radar-filter,.radar-info { display:flex; align-items:center; gap:10px; }
 .radar-filter > div { flex:1; }

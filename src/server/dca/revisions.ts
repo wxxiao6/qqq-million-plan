@@ -34,7 +34,7 @@ async function changeRevision(db: ReconcileD1, change: RevisionChange, today: st
   const [plans] = await db.batch([bind(`SELECT p.*, p.share_class AS shareClass, p.channel_kind AS channelKind, p.platform_key AS platformKey,
     ${dcaRevisionsSql("p")} AS revisions_json, ${closuresSql()} AS closures_json,
     EXISTS (SELECT 1 FROM nasdaq_funds f WHERE f.code=p.symbol AND f.share_class=p.share_class AND f.currency='CNY' AND f.market_type='otc') AS eligible
-    FROM dca_plans p WHERE p.id=? AND p.exposure='nasdaq'`, id)]);
+    FROM dca_plans p WHERE p.id=? AND p.exposure='nasdaq' AND (? IS NULL OR p.user_id=?)`, id, userId ?? null, userId ?? null)]);
   const plan = plans.results[0] as RevisionPlan | undefined;
   if (!plan) return { ok: false, error: "找不到该定投计划" };
   if (plan.ended_at) return { ok: false, error: "已结束的计划不可修改" };
