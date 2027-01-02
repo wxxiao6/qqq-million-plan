@@ -22,7 +22,7 @@ function AssetChart({ history }: { history: HoldingReturnHistory | null }) {
   if (!peak) return <small className="op-bars">录入有日期的持仓后可查看趋势</small>;
   return <div className="op-bars">
     <div className="op-barplot">{points.map(p => <div key={p.date} title={p.date + " · 市值 " + (p.marketValue == null ? "待估值" : formatMoney(p.marketValue)) + " · 在途 " + formatMoney(p.pendingCash)}>
-      <div>{[p.marketValue, p.pendingCash].map((v, i) => v != null && <i key={i} style={{ height: v / peak * 100 + "%" }} />)}</div>
+      <div>{[p.marketValue, p.pendingCash].map((v, i) => <i key={i} style={{ height: (v ?? 0) / peak * 100 + "%" }} />)}</div>
       <small>{p.date.slice(5).replace("-", "/")}</small>
     </div>)}</div>
     <small><i />持仓市值<i />在途现金{undatedCount > 0 && " · 不含无日期记录"}</small>
@@ -32,7 +32,7 @@ function AssetChart({ history }: { history: HoldingReturnHistory | null }) {
 export function AssetCard({ portfolio, history }: { portfolio: PortfolioSummary; history: HoldingReturnHistory | null }) {
   const [mode, setMode] = useState(0);
   const values = [portfolio.marketValue, portfolio.settledCount ? portfolio.cost : null, portfolio.holdingPnl];
-  const label = (i: number) => "持仓" + modes[i] + (portfolio.unvaluedCount && i !== 1 ? "（已估值）" : "");
+  const label = (i: number) => "持仓" + modes[i] + (portfolio.unvaluedCount ? i === 1 ? "（全部）" : "（已估值）" : "");
   return <section className="op-card op-asset">
     <div className="op-between"><h2>我的资产</h2><Link href="/holdings" className="op-round" aria-label="查看收益与持仓"><Icon name="expand" /></Link></div>
     <div className="op-pearl" aria-hidden><div key={mode} style={{ backgroundImage: "url(/opaline/" + pearls[mode] + ".png)" }} /></div>
@@ -41,13 +41,14 @@ export function AssetCard({ portfolio, history }: { portfolio: PortfolioSummary;
     </div>
     <div className="op-value">
       <div className="op-between"><small>{label(mode)} · 人民币</small>
-        {portfolio.gainRate != null && <span className="op-tag"><OverviewGainRate value={portfolio.gainRate} /></span>}
+        <span className="op-tag">持仓收益率 <OverviewGainRate value={portfolio.gainRate} /></span>
       </div>
       <div className="op-amount"><OverviewMoney value={values[mode]} signed={mode === 2} /></div>
     </div>
     <div className="op-under">{values.map((value, i) => i !== mode && <div key={i}>
       <small>{label(i)}</small><b><OverviewMoney value={value} signed={i === 2} /></b>
     </div>)}</div>
+    {portfolio.unvaluedCount > 0 && <small className="op-scope">本金含全部持仓，市值和收益只计已估值部分，暂缺收益率。</small>}
     <AssetChart history={history} />
   </section>;
 }

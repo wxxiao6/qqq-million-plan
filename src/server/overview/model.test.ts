@@ -82,3 +82,18 @@ it("按持仓页收益日拆分单日贡献，剔除旧日和无收益的基金�
   expect(result.pendingChannels).toEqual([{ channel: "direct", count: 1, amount: 12.34 }, { channel: "agency", count: 1, amount: 56.78 }]);
   expect(buildInvestmentOverview(holdings(), [], [], {}, date).contributions).toEqual([]);
 });
+
+it("周五 QDII 收益展示日与计入净值日分列，缺估值只限制持仓收益率", () => {
+  const lots = [
+    row(1, { symbol: "019547", tNav: 2, executionOn: "2026-09-28", navAsOf: "2026-10-09", today: 10 }),
+    row(2, { symbol: "016452", tNav: 2, executionOn: "2026-09-28", cost: 300, marketValue: 360, navAsOf: "2026-10-08", today: 60 }),
+  ];
+  const full = buildInvestmentOverview(holdings(...lots), [], [], {}, date);
+  expect(full.portfolio).toMatchObject({ cost: 400, incomeDate: "2026-10-12", today: 10, incomeFundCount: 1, gainRate: 0.2, navAsOf: "2026-10-08" });
+  expect(full.settledFunds).toBe(2);
+  expect(full.contributions).toMatchObject([{ amount: 10, funds: [{ symbol: "019547", navDate: "2026-10-09", isQdii: true }] }]);
+  const missing = row(3, { symbol: "019441", nav: null, navAsOf: null, today: null, marketValue: null });
+  expect(buildInvestmentOverview(holdings(...lots, missing), [], [], {}, date).portfolio).toMatchObject({
+    cost: 500, marketValue: 480, holdingPnl: 80, unvaluedCount: 1, estimatedCount: 2, gainRate: null,
+  });
+});

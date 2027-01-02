@@ -76,9 +76,11 @@ async function read<T>(item: Command, d1?: ReconcileD1): Promise<T[]> {
   return getDb().prepare(item.sql).all(...item.params) as T[];
 }
 
-function findBatch(userId: string, stamp: string, d1?: ReconcileD1) {
+function findBatch(userId: string, stamp: string, d1?: ReconcileD1, positionId?: number) {
   return read<ReconciliationBatch>(command(
-    `SELECT ${BATCH_COLUMNS} FROM platform_reconciliation_batches WHERE user_id=? AND id=?`, userId, stamp,
+    `SELECT ${BATCH_COLUMNS} FROM platform_reconciliation_batches WHERE user_id=? AND id=?
+      AND (? IS NULL OR (updated_rows=1 AND EXISTS (SELECT 1 FROM platform_reconciliation_rows
+        WHERE batch_id=? AND user_id=? AND position_id=?)))`, userId, stamp, positionId ?? null, stamp, userId, positionId ?? null,
   ), d1).then((rows) => rows[0] ?? null);
 }
 
@@ -182,11 +184,14 @@ async function digest(payload: unknown) {
   return Array.from(new Uint8Array(hash), (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function prepare(userId: string, drafts: DraftStatementRow[], d1?: ReconcileD1, today = beijingTodayISO()): Promise<Prepared | Failure> {
+async function prepare(userId: string, drafts: DraftStatementRow[], d1?: ReconcileD1, today = beijingTodayISO(), positionId?: number): Promise<Prepared | Failure> {
   if (!Array.isArray(drafts) || !drafts.length || drafts.length > MAX_RECONCILIATION_ROWS
     || drafts.some((row) => !row || !Number.isInteger(row.file) || row.file < 1 || row.file > MAX_RECONCILIATION_FILES
       || !Number.isInteger(row.line) || row.line < 2 || row.line > MAX_RECONCILIATION_ROWS + 1)) {
     return fail(`每批最多选择 ${MAX_RECONCILIATION_FILES} 个文件，共 ${MAX_RECONCILIATION_ROWS} 行`);
+  }
+  if (positionId !== undefined && (drafts.length !== 1 || !Number.isSafeInteger(positionId) || positionId <= 0)) {
+    return fail("请在原记录逐笔核对回单");
   }
   const platforms = await read<NamedPlatform>(command("SELECT key,name FROM purchase_platforms WHERE user_id=?", userId), d1);
   const owned = new Set(platforms.map(({ key }) => key));
@@ -229,11 +234,17 @@ async function prepare(userId: string, drafts: DraftStatementRow[], d1?: Reconci
     ] as const)();
   }
   const preview = classify(drafts, normalized, candidates, receipts, today);
-  return { ...preview, stamp: await digest([userId, preview.rows]) };
+  // A row action may never retarget a different acquisition, even if it is the only match.
+  // Keep all candidates during classification so an ambiguous match stays a conflict.
+  if (positionId !== undefined) {
+    const target = preview.rows[0].candidate;
+    if (target && (target.id !== positionId || target.status !== "settled")) return fail("回单与所选估算记录不符，请刷新后核对原笔");
+  }
+  return { ...preview, stamp: await digest(positionId === undefined ? [userId, preview.rows] : [userId, preview.rows, positionId]) };
 }
 
-export async function previewReconciliation(userId: string, drafts: DraftStatementRow[], d1?: ReconcileD1, today?: string) {
-  const result = await prepare(userId, drafts, d1, today);
+export async function previewReconciliation(userId: string, drafts: DraftStatementRow[], d1?: ReconcileD1, today?: string, positionId?: number) {
+  const result = await prepare(userId, drafts, d1, today, positionId);
   if ("ok" in result) return result;
   return {
     ok: true as const,
@@ -302,14 +313,15 @@ function commandsFor(userId: string, preview: Prepared, now: string) {
   ];
 }
 
-export async function applyReconciliation(userId: string, drafts: DraftStatementRow[], stamp: string, d1?: ReconcileD1, today = beijingTodayISO()) {
+export async function applyReconciliation(userId: string, drafts: DraftStatementRow[], stamp: string, d1?: ReconcileD1, today = beijingTodayISO(), positionId?: number) {
   if (typeof stamp !== "string" || !/^[0-9a-f]{64}$/.test(stamp)) return fail("请先预览本批流水");
-  const previous = await findBatch(userId, stamp, d1);
+  if (positionId !== undefined && (!Number.isSafeInteger(positionId) || positionId <= 0)) return fail("请在原记录逐笔核对回单");
+  const previous = await findBatch(userId, stamp, d1, positionId);
   if (previous) return { ok: true as const, batch: previous };
-  const preview = await prepare(userId, drafts, d1, today);
+  const preview = await prepare(userId, drafts, d1, today, positionId);
   if ("ok" in preview) return preview;
   if (preview.stamp !== stamp) {
-    const concurrent = await findBatch(userId, stamp, d1);
+    const concurrent = await findBatch(userId, stamp, d1, positionId);
     return concurrent ? { ok: true as const, batch: concurrent } : fail("流水或账本已变化，请重新预览");
   }
   if (!preview.counts.matched) return fail("没有可安全更新的记录");
@@ -328,7 +340,7 @@ export async function applyReconciliation(userId: string, drafts: DraftStatement
     }
     return { ok: true as const, batch: { id: stamp, createdAt, ...preview.counts } };
   } catch {
-    const concurrent = await findBatch(userId, stamp, d1);
+    const concurrent = await findBatch(userId, stamp, d1, positionId);
     return concurrent ? { ok: true as const, batch: concurrent } : fail("核对未保存，记录可能已变化，请重新预览");
   }
 }

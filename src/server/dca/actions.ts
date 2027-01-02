@@ -95,8 +95,10 @@ export async function deleteDcaPlan(id: number): Promise<ActionResult> {
 }
 
 export async function correctDcaExecutionAction(input: Parameters<typeof correctDcaExecution>[0]): Promise<ActionResult> {
-  await requireUser();
-  return toAction(process.env.CLOUDFLARE_RUNTIME === "1" ? await correctDcaExecutionD1(await cloudDatabase(), input) : correctDcaExecution(input));
+  const user = await requireUser();
+  return toAction(process.env.CLOUDFLARE_RUNTIME === "1"
+    ? await correctDcaExecutionD1(await cloudDatabase(), input, [], user.id)
+    : correctDcaExecution(input, user.id));
 }
 
 export async function resolveQuotaReviewAction(input: ReviewInput): Promise<ActionResult> {

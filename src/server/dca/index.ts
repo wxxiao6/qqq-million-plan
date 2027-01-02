@@ -1,3 +1,4 @@
+import { editableExecution } from "./editable-execution";
 import { previewDcaCreation } from "@/lib/dca-creation";
 import { investedTotalDeltaSql } from "@/lib/sql-money";
 import { decimal, estimateFundShares, isMoneyAmount, roundMoney, sumMoney } from "@/lib/decimal";
@@ -619,7 +620,7 @@ export function removeDcaPlan(id: number): DcaWriteResult {
 }
 
 /** 修正已自动记账的金额，或将该笔标为失败／撤单。 */
-export function correctDcaExecution(input: { id: number; cashDebited: number; feeAmount: number; outcome: "keep" | "failed" | "cancelled" }): DcaWriteResult {
+export function correctDcaExecution(input: { id: number; cashDebited: number; feeAmount: number; outcome: "keep" | "failed" | "cancelled" }, userId?: string): DcaWriteResult {
   if (!Number.isFinite(input.cashDebited) || input.cashDebited <= 0) return { ok: false, error: "记账金额必须大于 0" };
   if (!Number.isFinite(input.feeAmount) || input.feeAmount < 0 || input.feeAmount >= input.cashDebited) return { ok: false, error: "手续费须小于记账金额" };
   if (!isMoneyAmount(input.cashDebited) || !isMoneyAmount(input.feeAmount)) return { ok: false, error: "扣款金额和手续费最多保留两位小数" };
@@ -628,7 +629,7 @@ export function correctDcaExecution(input: { id: number; cashDebited: number; fe
   try {
     return db.transaction(() => {
       const row = db.prepare(`SELECT symbol, dca_plan_id, status, cost, t_nav, shares, t_date < COALESCE(application_on,execution_on) AS reversed
-        FROM positions WHERE id=? AND dca_plan_id IS NOT NULL`).get(input.id) as {
+        FROM positions WHERE id=? AND ${editableExecution}`).get(input.id, userId ?? null) as {
           symbol: string; dca_plan_id: number; status: string; cost: number; reversed: number | null; t_nav: number | null; shares: number | null;
         } | undefined;
       if (!row || (row.status !== "pending" && row.status !== "settled")) return { ok: false as const, error: "找不到可修正的定投记录" };

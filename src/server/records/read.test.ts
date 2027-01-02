@@ -111,7 +111,8 @@ describe("investment record reads", () => {
     addRecord();
     addRecord({ status: "settled", auto: 1, nav: 2 });
     addRecord({ status: "settled", nav: 2 });
-    addRecord({ status: "settled" });
+    const confirmed = addRecord({ status: "settled" });
+    ledger.db.prepare("UPDATE positions SET confirmed_on='2026-11-07' WHERE id=?").run(confirmed);
     addRecord({ status: "failed", auto: 1 });
     addRecord({ status: "cancelled", auto: 1 });
     const all = await readInvestmentRecordsForExport("owner", parseRecordFilters({}), db);
@@ -134,6 +135,40 @@ describe("investment record reads", () => {
       }
     }
     expect(ids.toSorted()).toEqual(all.map(row => row.id).toSorted());
+  });
+
+  it.each(["sqlite", "d1"])("combines debit evidence and shares with owner, account, month, page and export on %s", async runtime => {
+    addUsers();
+    const db = runtime === "d1" ? binding(ledger.db) : undefined;
+    const input = { status: "settled", auto: 1, nav: 2, cash: 100 };
+    const ids = Array.from({ length: RECORDS_PAGE_SIZE + 1 }, () => addRecord(input));
+    addRecord({ ...input, owner: "member" });
+    addRecord({ ...input, date: "2026-10-31" });
+    addRecord({ ...input, account: "jd" });
+    addRecord({ ...input, symbol: "019547" });
+    const pending = addRecord({ auto: 1 });
+    addRecord({ status: "cancelled", auto: 1 });
+    addRecord({ status: "failed" });
+    const corrected = addRecord({ ...input, auto: 0, cash: 90 });
+    const unknown = addRecord({ status: "settled" });
+    const confirmed = addRecord({ status: "settled" });
+    ledger.db.prepare("UPDATE positions SET confirmed_on='2026-11-06' WHERE id IN (?,?)").run(corrected, confirmed);
+    const base = { month: "2026-11", fund: "016452", account: "alipay" };
+    const filters = parseRecordFilters({ ...base, status: "settled", debit: "unverified", shares: "estimated", page: "2" });
+    const result = await readInvestmentRecords("owner", filters, db);
+    expect(result.rows.map(row => row.id)).toEqual([ids[0]]);
+    expect(result.totals).toMatchObject({ count: ids.length, verifiedDebitCents: 0, settledCents: ids.length * 10000 });
+    expect((await readInvestmentRecordsForExport("owner", filters, db)).map(row => row.id)).toEqual(ids.toReversed());
+    const query = (extra: Record<string, string>) => readInvestmentRecordsForExport("owner", parseRecordFilters({ ...base, ...extra }), db);
+    expect(await query({ debit: "verified", shares: "estimated" })).toMatchObject([{ id: corrected }]);
+    expect(await query({ shares: "confirmed" })).toMatchObject([{ id: confirmed }]);
+    expect(await query({ status: "pending", shares: "estimated" })).toEqual([]);
+    expect(await query({ status: "pending", debit: "unverified" })).toMatchObject([{ id: pending }]);
+    const verified = await query({ debit: "verified" });
+    expect(verified.map(row => row.id)).toEqual([confirmed, unknown, corrected]);
+    expect(investmentRecordsCsv(verified)).toContain("记录份额");
+    expect(resolveLoginDestination(recordsHref(filters)).href).toBe(recordsHref(filters));
+    expect(parseRecordQuery(new URLSearchParams("debit=verified&debit=unverified&shares=toString"))).toEqual(parseRecordFilters({}));
   });
 
   it("pages the displayed records and exports the entire same filter without borrowing other accounts", async () => {

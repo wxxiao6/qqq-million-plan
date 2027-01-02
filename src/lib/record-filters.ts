@@ -15,7 +15,18 @@ export function recordAmountLabel(row: { status: RecordState; automatic: number;
   return row.debitVerified === 0 ? "未核实金额" : "实际扣款";
 }
 
+export const debitLabels = { unverified: "实扣未核实", verified: "实扣已核实" };
+export const shareLabels = { estimated: "估算份额", confirmed: "平台确认份额" };
+
+export function shareStatus(row: { status: RecordState; shares: number | null; sharesEstimated: number; executionOn: string | null; confirmedOn: string | null }) {
+  if (row.status !== "settled") return "";
+  if (row.sharesEstimated) return "estimated";
+  return row.shares != null && row.executionOn && row.confirmedOn ? "confirmed" : "";
+}
+
 export type RecordFilters = {
+  debit: keyof typeof debitLabels | "";
+  shares: keyof typeof shareLabels | "";
   account: PurchaseAccountFilter | "";
   month: string;
   fund: string;
@@ -31,6 +42,8 @@ export const recordQueryRules = {
   month: (value: string) => /^[1-9]\d{3}-(0[1-9]|1[0-2])$/.test(value),
   fund: (value: string) => value.length <= 100 && !/[\r\n]/.test(value) && value.trim().length > 0,
   status: (value: string) => RECORD_STATES.includes(value as RecordState),
+  debit: (value: string) => Object.hasOwn(debitLabels, value),
+  shares: (value: string) => Object.hasOwn(shareLabels, value),
   batch: (value: string) => /^[0-9a-f]{64}$/.test(value),
   page: (value: string) => /^[1-9]\d{0,4}$/.test(value),
 };
@@ -45,6 +58,8 @@ export function parseRecordFilters(search: RecordSearch): RecordFilters {
     month: valueFor("month"),
     fund: valueFor("fund"),
     status: valueFor("status") as RecordFilters["status"],
+    debit: valueFor("debit") as RecordFilters["debit"],
+    shares: valueFor("shares") as RecordFilters["shares"],
     page: Number(valueFor("page")) || 1,
     ...(valueFor("batch") && { batch: valueFor("batch") }),
   };
@@ -59,7 +74,7 @@ export function parseRecordQuery(query: URLSearchParams): RecordFilters {
 
 export function recordsHref(filters: RecordFilters, path = "/records") {
   const params = new URLSearchParams();
-  for (const key of ["account", "month", "fund", "status", "batch"] as const) {
+  for (const key of ["account", "month", "fund", "status", "debit", "shares", "batch"] as const) {
     const value = filters[key];
     if (value) params.set(key, value);
   }

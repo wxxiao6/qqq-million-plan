@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "@/components/site-navigation";
+import { useAmountVisibility } from "@/components/amount-visibility";
 import { useRouter } from "next/navigation";
 import { useRef, useState } from "react";
 import { FileUp, Trash2 } from "lucide-react";
@@ -41,6 +42,7 @@ const selectClass = "h-9 min-w-0 rounded-lg border border-input bg-background px
 
 export function ReconciliationDialog() {
   const router = useRouter();
+  const visible = useAmountVisibility();
   const id = useRef(0);
   const [open, setOpen] = useState(false);
   const [files, setFiles] = useState<FileDraft[]>([]);
@@ -143,6 +145,7 @@ export function ReconciliationDialog() {
     }
   }
 
+  if (!visible) return <span className="text-xs text-muted-foreground">显示金额后可批量核对</span>;
   return <Dialog open={open} onOpenChange={(next) => {
     if (busy) return;
     setOpen(next);

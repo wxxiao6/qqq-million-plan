@@ -12,7 +12,7 @@ import { correctDcaExecutionAction } from "@/server/dca/actions";
 
 type CorrectionInput = Pick<Parameters<typeof correctDcaExecutionAction>[0], "cashDebited" | "feeAmount"> & { positionId: number };
 
-export function CorrectRecord({ record }: { record: CorrectionInput }) {
+export function CorrectRecord({ record, estimated }: { record: CorrectionInput; estimated?: boolean }) {
   const router = useRouter();
   const id = useId();
   const [open, setOpen] = useState(false);
@@ -25,9 +25,9 @@ export function CorrectRecord({ record }: { record: CorrectionInput }) {
     setOpen(next);
     if (next) { setError(null); setOutcome("keep"); }
   }}>
-    <DialogTrigger asChild><Button type="button" size="sm" variant="outline">修正记录</Button></DialogTrigger>
-    <DialogContent className="pc:max-w-md">
-      <form className="grid gap-4" aria-busy={busy} onSubmit={async (event) => {
+    <DialogTrigger asChild><Button type="button" size="sm" variant="outline" className="min-h-11 pc:min-h-8">修正记录</Button></DialogTrigger>
+    <DialogContent className="max-h-[90dvh] overflow-y-auto pc:max-w-md">
+      <form className="grid min-w-0 gap-4" aria-busy={busy} onSubmit={async (event) => {
         event.preventDefault();
         if (busy) return;
         setBusy(true);
@@ -52,10 +52,10 @@ export function CorrectRecord({ record }: { record: CorrectionInput }) {
       }}>
         <DialogHeader className="text-left">
           <DialogTitle>修正记账记录</DialogTitle>
-          <DialogDescription>按购买渠道的实际情况调整金额，或标记本次未成功。</DialogDescription>
+          <DialogDescription>{estimated ? "按实扣修正后，本站会按原净值重新估算份额。请另用「核对回单」确认平台份额。" : "按购买渠道的实际情况调整金额，或标记本次未成功。"}</DialogDescription>
         </DialogHeader>
         <FormError error={error} />
-        <fieldset disabled={busy} className="grid grid-cols-2 gap-3">
+        <fieldset disabled={busy} className="grid min-w-0 gap-3 pc:grid-cols-2">
           <div className="grid gap-2">
             <Label htmlFor={`${id}-cash`}>实际扣款金额</Label>
             <Input id={`${id}-cash`} name="cashDebited" type="number" min="0.01" step="0.01" defaultValue={record.cashDebited} required />
@@ -64,9 +64,9 @@ export function CorrectRecord({ record }: { record: CorrectionInput }) {
             <Label htmlFor={`${id}-fee`}>手续费</Label>
             <Input id={`${id}-fee`} name="feeAmount" type="number" min="0" step="0.01" defaultValue={record.feeAmount} required />
           </div>
-          <div className="col-span-2 grid gap-2">
+          <div className="col-span-full grid min-w-0 gap-2">
             <Label htmlFor={`${id}-outcome`}>记录状态</Label>
-            <select id={`${id}-outcome`} className="h-10 rounded-lg border border-border bg-card px-3 text-sm" value={outcome} onChange={(event) => setOutcome(event.target.value as typeof outcome)}>
+            <select id={`${id}-outcome`} className="h-10 min-w-0 rounded-lg border border-border bg-card px-3 text-sm" value={outcome} onChange={(event) => setOutcome(event.target.value as typeof outcome)}>
               <option value="keep">按平台实扣修正原记录</option>
               <option value="failed">申购失败</option>
               <option value="cancelled">已撤单</option>

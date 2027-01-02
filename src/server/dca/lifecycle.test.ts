@@ -396,8 +396,16 @@ describe.each(["sqlite", "d1"])("%s 定投全流程", runtime => {
     await create({ appliedAt: monday + "T14:59" });
     await publish(monday, 2);
     const [{ id }] = rows();
+    const db = cloud ? database() : undefined;
+    const filter = (debit: string, shares: string) =>
+      readInvestmentRecords("owner", parseRecordFilters({ debit, shares, status: "settled" }), db);
+    expect(await filter("unverified", "estimated")).toMatchObject({
+      totals: { verifiedDebitCents: 0, settledCents: 10000 }, rows: [{ id, shares: 50, debitVerified: 0 }],
+    });
     const input = { id, cashDebited: 90, feeAmount: 0, outcome: "keep" as const };
-    expect((cloud ? await correctDcaExecutionD1(database(), input) : correctDcaExecution(input)).ok).toBe(true);
+    const correct = (owner: string) => cloud ? correctDcaExecutionD1(database(), input, [], owner) : correctDcaExecution(input, owner);
+    expect((await correct("other")).ok).toBe(false);
+    expect((await correct("owner")).ok).toBe(true);
     await publish(monday, 2);
     expect(rows()).toMatchObject([{ id, shares: 45, cost: 90 }]);
     expect(listDcaPlans()[0].investedTotal).toBe(90);
@@ -406,6 +414,25 @@ describe.each(["sqlite", "d1"])("%s 定投全流程", runtime => {
       .toMatchObject({ monthRecorded: 90, monthSettled: 90, monthVerifiedDebit: 90 });
     const records = await readInvestmentRecords("owner", parseRecordFilters({}), cloud ? database() : undefined);
     expect(records.totals).toEqual({ count: 1, pendingCents: 0, settledCents: 9000, verifiedDebitCents: 9000 });
+    expect(await filter("verified", "estimated")).toMatchObject({ rows: [{ id, shares: 45, debitVerified: 1 }] });
+    expect((await filter("verified", "confirmed")).rows).toEqual([]);
+    const statement = [{ ...receipt, cells: { ...receipt.cells, cutoff: "before_15", tDate: monday, cash: "90", shares: "45" } }];
+    const staged = await previewReconciliation("owner", statement, db, "2026-12-23", id);
+    if (!staged.ok) throw Error(staged.error);
+    expect(staged.counts.matched).toBe(1);
+    expect((await filter("verified", "estimated")).rows).toHaveLength(1);
+    const confirm = () => applyReconciliation("owner", statement, staged.stamp, db, "2026-12-23", id);
+    const applied = await confirm();
+    expect(applied).toMatchObject({ ok: true, batch: { matched: 1 } });
+    expect(await confirm()).toEqual(applied);
+    expect(await previewReconciliation("owner", statement, db, "2026-12-23")).toMatchObject({ counts: { duplicate: 1 } });
+    expect((await correct("owner")).ok).toBe(false);
+    expect((await filter("verified", "estimated")).rows).toEqual([]);
+    expect(await filter("verified", "confirmed")).toMatchObject({
+      rows: [{ id, shares: 45, hasReceipt: 1 }], totals: { count: 1, verifiedDebitCents: 9000, settledCents: 9000 },
+    });
+    expect(rows()).toMatchObject([{ id, shares: 45, cost: 90 }]);
+    expect(listDcaPlans()[0].investedTotal).toBe(90);
   });
 
   it("实扣改 90 元得 45 份，人工 49.7 份、失败及撤单不被同步覆盖", async () => {

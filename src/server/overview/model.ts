@@ -24,7 +24,7 @@ export function buildInvestmentOverview(
   const income = groups.filter(group => group.today != null && group.incomeDate === portfolio.incomeDate);
   const contributions = (Object.keys(HOLDING_FUND_LABELS) as HoldingFundCategory[]).flatMap(category => {
     const funds = income.filter(group => group.category === category)
-      .map(group => ({ symbol: group.symbol, name: group.name, amount: group.today! }))
+      .map(group => ({ symbol: group.symbol, name: group.name, amount: group.today!, navDate: group.navAsOf, isQdii: group.isQdii }))
       .sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
     return funds.length ? [{ category, funds, amount: sumMoney(funds.map(fund => fund.amount)) }] : [];
   }).sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));

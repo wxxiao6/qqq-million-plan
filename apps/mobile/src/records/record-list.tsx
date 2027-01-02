@@ -3,10 +3,11 @@
 import { FundMark } from "@/components/opaline/fund-mark";
 
 import { useAmountVisibility } from "@/components/amount-visibility";
+import { VerificationNote } from "@/components/records/verification-filters";
 import { recordAmountLabel } from "@/lib/record-filters";
 import { Qty } from "@/components/money";
 import { OverviewMoney } from "@/components/overview/overview-values";
-import { RecordActions, RowStatus, type Totals } from "@/components/records/records-table";
+import { RecordActions, RowStatus, VerificationStatus, type Totals } from "@/components/records/records-table";
 import Link from "@/components/site-navigation";
 import { purchasePlatform } from "@/lib/purchase-platform";
 import type { InvestmentRecord } from "@/server/records/read";
@@ -21,7 +22,7 @@ export function MobileRecordSummary({ totals }: { totals: Totals }) {
       <div><dt>在途金额</dt><dd><OverviewMoney value={totals.pendingCents / 100} /></dd></div>
       <div><dt>已入账金额</dt><dd><OverviewMoney value={totals.settledCents / 100} /></dd></div>
     </dl>
-    <p className="ledger-note">已入账含自动记账。实扣按回单或手动记录统计，与在途、已入账可能重叠，请勿相加。</p>
+    <VerificationNote />
   </section>;
 }
 
@@ -38,6 +39,7 @@ export function MobileRecordList({ rows }: { rows: InvestmentRecord[] }) {
           <FundMark name={record.name} index={Number(record.symbol)} />
           <span className="ledger-fund">{record.name}
             <span className="ledger-meta">{record.symbol} · {platform.label}</span>
+            <VerificationStatus record={record} />
           </span>
           <span className="ledger-amount">
             <strong><OverviewMoney value={record.cashDebited} /></strong>

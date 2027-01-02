@@ -518,3 +518,33 @@ alipay,019547,2026-12-21,100,0,25,2026-12-21,2026-12-23,after_15,synthetic-2`);
       ...["alipay", "jd"].map(account => ({ account, execution_on: tuesday, t_date: wednesday, cutoff_period: "after_15", shares: null }))]);
   }), 20000);
 });
+
+it("workerd D1 在原笔核对实扣及份额，重复回单只计一次", () =>
+  isolatedD1(async db => {
+    const day = "2026-12-21", confirmed = "2026-12-23";
+    const { readInvestmentRecords } = await import("../records/read");
+    const { parseRecordFilters } = await import("@/lib/record-filters");
+    const records = (debit: string, shares: string) =>
+      readInvestmentRecords("owner", parseRecordFilters({ debit, shares, status: "settled" }), db);
+    const plan = { symbol: "019547", shareClass: "A", channelKind: "agency", account: "alipay", amount: 100, frequency: "daily", startDate: day };
+    expect(await createDcaPlanD1(db, plan, day)).toMatchObject({ ok: true });
+    await reconcileDueDcaPlansD1(db, day);
+    await saveNavChunkD1(db, [{ code: plan.symbol, navDate: day, nav: 2, dailyChangePct: null, sourceUrl: "test" }], "test", confirmed + "T00:00:00Z");
+    const original = await records("unverified", "estimated");
+    expect(original).toMatchObject({ rows: [{ shares: 50 }], totals: { verifiedDebitCents: 0 } });
+    const id = original.rows[0].id;
+    const edit = { id, outcome: "keep" as const, cashDebited: 90, feeAmount: 0 };
+    expect(await correctDcaExecutionD1(db, edit, [], "other")).toMatchObject({ ok: false });
+    expect(await correctDcaExecutionD1(db, edit, [], "owner")).toMatchObject({ ok: true });
+    expect((await records("verified", "estimated")).rows).toMatchObject([{ id, shares: 45 }]);
+    const drafts = [{ file: 1, line: 2, cells: { account: plan.account, symbol: plan.symbol, executionOn: day,
+      cutoff: "before_15", tDate: day, confirmedOn: confirmed, cash: "90", fee: "0", shares: "45", reference: "DEMO" } }];
+    const preview = await previewReconciliation("owner", drafts, db, confirmed, id);
+    if (!preview.ok) throw Error(preview.error);
+    const apply = () => applyReconciliation("owner", drafts, preview.stamp, db, confirmed, id);
+    const saved = await apply();
+    expect(saved).toMatchObject({ ok: true, batch: { matched: 1 } });
+    expect(await apply()).toEqual(saved);
+    expect(await records("verified", "confirmed")).toMatchObject({ rows: [{ id, shares: 45 }], totals: { count: 1, verifiedDebitCents: 9000 } });
+    expect((await db.batch([db.prepare("SELECT invested_total FROM dca_plans").bind()]))[0].results).toEqual([{ invested_total: 90 }]);
+  }), 20000);

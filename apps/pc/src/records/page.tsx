@@ -6,6 +6,7 @@ import { ACCOUNT_LABELS, PLATFORM_ORDER } from "@/components/labels";
 import { PageHeader } from "@/components/region";
 import { PendingSubscriptionForm } from "@/components/holdings/pending-forms";
 import { RecordsSummary, RecordsTable } from "@/components/records/records-table";
+import { VerificationFilters, VerificationNote } from "@/components/records/verification-filters";
 import { ReconciliationDialog } from "@/components/records/reconciliation-dialog";
 import { rawAccountForPlatform } from "@/lib/purchase-platform";
 import { formatBeijingDateTime } from "@/lib/format";
@@ -42,14 +43,14 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
             href={recordsHref({ ...filters, month:value, page:1 })}>{label}</Link>)}
         </nav>
       </div>
-      <details className="op-record-options" open={!!(filters.fund || filters.account || filters.month)}>
-        <summary>筛选与汇总 · {totals.count} 笔</summary>
+      <details className="op-record-options" open={!!(filters.fund || filters.account || filters.month || filters.debit || filters.shares)}>
+        <summary>筛选与汇总 · 实扣与份额 · {totals.count} 笔</summary>
     <RecordsSummary totals={totals} />
-    <p className="text-xs leading-relaxed text-muted-foreground">已入账含自动记账。实扣按回单或手动记录统计，与在途、已入账可能重叠，请勿相加。</p>
+    <VerificationNote />
       <Form action="/records" scroll={false} role="search" key={recordsHref({ ...filters, fund: "", page: 1 })}
         className="flex flex-wrap items-end gap-3 border-t border-border pt-4" aria-label="投资记录筛选">
         {filters.batch && <input type="hidden" name="batch" value={filters.batch} />}
-        <div className="min-w-0 flex-1 max-w-[32rem]"><FundSearch name="fund" query={filters.fund} /></div>
+        <div className="min-w-52 flex-1 max-w-[32rem]"><FundSearch name="fund" query={filters.fund} /></div>
         <label className="grid w-48 gap-1.5 text-xs text-muted-foreground">购买平台
           <select name="account" defaultValue={filters.account} className={selectClass}>
             <option value="">全部平台</option>
@@ -66,9 +67,10 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
         <label className="grid w-44 gap-1.5 text-xs text-muted-foreground">申购月份
           <Input type="month" name="month" defaultValue={filters.month} className="h-10 bg-card text-foreground" />
         </label>
+        <VerificationFilters filters={filters} />
         <input type="hidden" name="status" value={filters.status} />
         <Button type="submit" className="h-10 px-5">查询</Button>
-        {(filters.account || filters.month || filters.fund || filters.status || filters.batch) &&
+        {(filters.account || filters.month || filters.fund || filters.status || filters.batch || filters.debit || filters.shares) &&
           <Link href="/records" scroll={false} className="inline-flex h-10 items-center text-sm text-primary hover:underline">重置筛选</Link>}
         <span role="status" className="ml-auto inline-flex h-10 items-center text-sm text-muted-foreground">共 {totals.count} 笔</span>
       </Form>

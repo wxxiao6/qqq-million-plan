@@ -23,12 +23,15 @@
 }
 .op-asset .op-segments { margin:-6px auto 13px; position:relative; box-shadow:0 8px 16px #46464a0b; }
 .op-asset .op-segments button { min-width:68px; }
-.op-tag { display:inline-flex; gap:4px; align-items:center; border-radius:20px; font-size:11px; font-weight:500; padding:3px 9px; background:#e8f5ef; color:#247057; }
+.op-value .op-between { flex-wrap:wrap; gap:5px; }
+.op-tag { display:inline-flex; gap:4px; align-items:center; border-radius:20px; font-size:11px; font-weight:500; padding:3px 9px; background:#f3f3f4; color:#55555e; }
+.op-tag:has(.text-loss) { background:#e8f5ef; }
 .op-tag:has(.text-gain) { background:#fdefed; }
 .op-amount { font-size:clamp(26px,2.6vw,33px); font-weight:580; letter-spacing:-1.15px; line-height:1.18; margin:6px 0 14px; }
 .op-under { margin-bottom:9px; display:grid; grid-template-columns:1fr 1fr; gap:12px; }
 .op-under b { display:block; margin-top:3px; font-size:16px; font-weight:550; }
 .op-asset,.op-goal,.op-wallet { overflow-wrap:anywhere; }
+.op-asset .op-scope { color:#855800; margin:3px 0; }
 .op-bars { margin:9px 0 0; text-align:center; }
 .op-barplot { display:flex; justify-content:space-evenly; gap:5px; height:136px; background:repeating-linear-gradient(#f3f3f4 0px 1px, transparent 1px 37px); }
 .op-barplot > div { display:grid; grid-template-rows:1fr auto; gap:5px; }
@@ -81,9 +84,11 @@
 .op-recent a div:last-child { text-align:right; max-width:45%; overflow-wrap:anywhere; }
 .op-recent b,.op-recent small { display:block; font-size:13px; }
 .op-more { margin-top:28px; align-items:start; }
-.op-more .asset-hero { background:white; border-radius:23px; color:inherit; --foreground:#131314; --muted-foreground:#737379; --primary:#151515; --gain:#c63150; --loss:#14705e; --limit:#855800; }
+.op-more .asset-hero { background:white; border-radius:23px; color:inherit; --foreground:#131314; --muted-foreground:#62626a; --primary:#151515; --gain:#c63150; --loss:#14705e; --limit:#855800; }
 .op-more .asset-hero:before { content:none; }
-.op-more .asset-hero section { border-color:var(--border); }
+.op-more .asset-hero .holding-clock strong { color:var(--foreground); }
+.op-more .asset-hero .holding-clock { color:#62626a; }
+.op-more .asset-hero .overview-amount { font-size:clamp(30px,2.5vw,38px); }
 .op-guest > section { width:min(100%,520px); align-self:center; justify-self:center; text-align:center; padding:34px 20px; }
 .op-guest .pearlLogo { margin:auto; }
 .op-guest h2 { font-size:23px; margin:10px auto; }
@@ -99,11 +104,19 @@
   .op-asset > .op-between { max-width:168px; }
   .op-pearl { grid-column:2; grid-row:1/3; min-height:116px; align-self:stretch; margin:-6px -10px 0; }
   .op-value { grid-column:1; grid-row:2; align-self:start; }
-  .op-asset .op-tag,.op-bars,.op-under > div:first-child { display:none; }
-  .op-asset .op-segments { margin:0; align-self:end; padding:2px; }
-  .op-asset .op-segments button { min-width:0; flex:1; padding:0 12px; min-height:40px; }
-  .op-amount { font-size:clamp(21px,6.8vw,27px); }
-  .op-under { margin:0; display:block; align-self:end; text-align:right; }
+  .op-asset .op-round { width:44px; min-height:44px; }
+  .op-asset .op-segments,.op-under,.op-bars,.op-asset .op-scope { grid-column:1/-1; }
+  .op-asset .op-value { display:flex; flex-direction:column; gap:6px; }
+  .op-value .op-between { display:contents; }
+  .op-asset .op-tag { order:1; align-self:start; flex-wrap:wrap; margin-bottom:7px; }
+  .op-bars .op-barplot { height:78px; gap:2px; }
+  .op-bars .op-barplot small { font-size:10px; }
+  .op-bars > small { margin-top:5px; }
+  .op-asset .op-segments { width:100%; margin:0; align-self:end; padding:2px; }
+  .op-asset .op-segments button { min-width:0; flex:1; padding:0 12px; min-height:44px; }
+  .op-amount { margin:0; font-size:clamp(21px,6.8vw,27px); }
+  .op-under { margin:8px 0 0; }
+  .op-under > div:last-child { text-align:right; }
   .op-under b { font-size:14px; }
   .op-goal { order:2; }
   .op-metrics { margin:10px 0; }
@@ -122,6 +135,9 @@
   .op-recent { order:7; }
   .op-legend a { min-height:41px; }
   .op-more .asset-hero { padding:16px; }
+  .op-more .asset-balance { flex-direction:column; align-items:stretch; }
+  .op-more .holding-clock { display:flex; align-items:center; flex-wrap:wrap; gap:4px 10px; padding:0; min-height:44px; white-space:normal; }
+  .op-more .holding-clock strong { font-size:16px; }
   .op-more .asset-hero .overview-amount { font-size:27px; overflow-wrap:anywhere; }
   .op-guest > section { padding:26px 14px; }
   @media(max-width:365px) {

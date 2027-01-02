@@ -1,5 +1,5 @@
 import { purchasePlatform } from "@/lib/purchase-platform";
-import { RECORD_STATE_LABELS, recordAmountLabel } from "@/lib/record-filters";
+import { RECORD_STATE_LABELS, recordAmountLabel, shareStatus } from "@/lib/record-filters";
 import type { InvestmentRecord } from "./read";
 
 const HEADERS = ["执行日", "基金代码", "基金名称", "购买平台", "记录类型", "状态", "金额口径", "记账金额", "手续费", "份额", "申购归属日", "入账或确认日期", "份额口径", "实际申购日"];
@@ -29,7 +29,7 @@ export function investmentRecordsCsv(rows: InvestmentRecord[]) {
       row.status === "settled" ? row.shares : null,
       row.tDate,
       row.confirmedOn,
-      row.status === "settled" && row.shares != null ? (row.sharesEstimated ? "估算份额" : "确认份额") : null,
+      row.status === "settled" && row.shares != null ? (row.sharesEstimated ? "估算份额" : shareStatus(row) === "confirmed" ? "确认份额" : "记录份额") : null,
       row.applicationOn ?? row.executionOn,
     ];
   });

@@ -9,6 +9,7 @@ import { MobileRecordList, MobileRecordSummary } from "./record-list";
 const privacy = vi.hoisted(() => ({ visible: true }));
 vi.mock("@/components/amount-visibility", () => ({ useAmountVisibility: () => privacy.visible }));
 vi.mock("@/components/holdings/pending-forms", () => ({ ResolvePendingForm: () => <button>确认份额</button> }));
+vi.mock("@/server/records/reconciliation-actions", () => ({}));
 vi.mock("@/components/records/correct-record", () => ({ CorrectRecord: () => <button>核对扣款</button> }));
 
 function render(visible: boolean) {

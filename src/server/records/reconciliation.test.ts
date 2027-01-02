@@ -62,6 +62,29 @@ async function preview(rows: DraftStatementRow[], d1?: ReconcileD1) {
 }
 
 describe.each(["sqlite", "d1"] as const)("atomic statement reconciliation on %s", (runtime) => {
+  it("binds a single receipt to the original estimate and rejects wrong owners, ambiguous orders and stale previews", async () => {
+    users();
+    const original = addRecord("jd", { settled: true });
+    const other = addRecord("alipay", { settled: true });
+    const foreign = addRecord("jd", { settled: true, owner: "member" });
+    const db = runtime === "d1" ? binding(ledger.db) : undefined;
+    const row = draft("jd", { reference: "single" });
+    const check = (id: number) => previewReconciliation("owner", [row], db, today, id);
+    for (const id of [other, foreign, 0]) expect(await check(id)).toMatchObject({ ok: false });
+    expect(await previewReconciliation("owner", [row, row], db, today, original)).toMatchObject({ ok: false });
+    const staged = await check(original);
+    if (!staged.ok) throw Error(staged.error);
+    expect(staged.counts.matched).toBe(1);
+    const apply = (id: number) => applyReconciliation("owner", [row], staged.stamp, db, today, id);
+    for (const id of [other, foreign]) expect(await apply(id)).toMatchObject({ ok: false });
+    expect(await applyReconciliation("member", [row], staged.stamp, db, today, foreign)).toMatchObject({ ok: false });
+    addRecord("jd", { settled: true });
+    expect(await check(original)).toMatchObject({ counts: { conflict: 1, matched: 0 } });
+    expect(await apply(original)).toMatchObject({ ok: false });
+    expect(ledger.db.prepare("SELECT COUNT(*) AS n FROM positions WHERE cost=100 AND shares=50").get()).toEqual({ n: 4 });
+    expect(await readRecentReconciliations("owner", db)).toEqual([]);
+  });
+
   it("reconciles two platforms, skips other rows, records batch evidence and replays without duplication", async () => {
     users();
     const jdPlan = plan("jd");

@@ -33,6 +33,7 @@ export type InvestmentRecord = {
   automatic: number;
   debitVerified?: number;
   sharesEstimated: number;
+  hasReceipt?: number;
 };
 
 type Totals = { count: number; settledCents: number; pendingCents: number; verifiedDebitCents: number };
@@ -114,6 +115,14 @@ function recordQuery(userId: string, filters: RecordFilters, recordFunds: Record
     values.push(filters.status);
   }
 
+  if (filters.debit) {
+    terms.push("p.status IN ('pending','settled')", filters.debit === "verified" ? VERIFIED_DEBIT : `NOT ${VERIFIED_DEBIT}`);
+  }
+  if (filters.shares) {
+    terms.push("p.status='settled'", filters.shares === "estimated" ? ESTIMATED_SETTLEMENT
+      : `NOT ${ESTIMATED_SETTLEMENT} AND p.shares IS NOT NULL AND p.execution_on IS NOT NULL AND p.confirmed_on IS NOT NULL`);
+  }
+
   const from = `FROM positions p LEFT JOIN funds f ON f.code=p.symbol
     LEFT JOIN purchase_platforms n ON n.key=p.platform_key AND n.user_id=p.user_id WHERE ${terms.join(" AND ")}`;
   return {
@@ -122,7 +131,8 @@ function recordQuery(userId: string, filters: RecordFilters, recordFunds: Record
       p.dca_plan_id AS planId,p.execution_on AS executionOn,COALESCE(p.application_on,p.execution_on) AS applicationOn,p.recorded_on AS recordedOn,p.recorded_at AS recordedAt,p.nav_received_at AS navReceivedAt,
       p.cutoff_period AS cutoffPeriod,p.t_date AS tDate,p.confirmed_on AS confirmedOn,
       ${DEBIT} AS cashDebited,COALESCE(p.fee_amount,0) AS feeAmount,p.shares,p.status,
-      p.auto_generated AS automatic,${VERIFIED_DEBIT} AS debitVerified,(p.status='settled' AND ${ESTIMATED_SETTLEMENT}) AS sharesEstimated
+      p.auto_generated AS automatic,${VERIFIED_DEBIT} AS debitVerified,(p.status='settled' AND ${ESTIMATED_SETTLEMENT}) AS sharesEstimated,
+      EXISTS (SELECT 1 FROM platform_reconciliation_rows r WHERE r.position_id=p.id AND r.user_id=p.user_id) AS hasReceipt
       ${from} ORDER BY ${EXECUTION_DATE} DESC,p.id DESC`,
     totals: `SELECT COUNT(*) AS count,
       COALESCE(SUM(CASE WHEN p.status='settled' THEN ${DEBIT_CENTS} END),0) AS settledCents,

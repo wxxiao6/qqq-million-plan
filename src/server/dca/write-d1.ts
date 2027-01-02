@@ -1,3 +1,4 @@
+import { editableExecution } from "./editable-execution";
 import { createPendingSubscriptionD1 } from "../ledger/pending-d1";
 import type { Account } from "../ledger";
 import { investedTotalDeltaSql } from "@/lib/sql-money";
@@ -59,7 +60,7 @@ export async function recordPlanExecutionD1(db: ReconcileD1, planId: number, exe
 
 /** Read, validate and update the execution and its plan as an atomic batch.
  * Optimistic guards reject stale input instead of overwriting another update. */
-export async function correctDcaExecutionD1(db: ReconcileD1, input: Correction, prefix: D1Statement[] = []): Promise<DcaWriteResult> {
+export async function correctDcaExecutionD1(db: ReconcileD1, input: Correction, prefix: D1Statement[] = [], userId?: string): Promise<DcaWriteResult> {
   if (!Number.isFinite(input.cashDebited) || input.cashDebited <= 0) return { ok: false, error: "记账金额必须大于 0" };
   if (!Number.isFinite(input.feeAmount) || input.feeAmount < 0 || input.feeAmount >= input.cashDebited) return { ok: false, error: "手续费须小于记账金额" };
   if (!isMoneyAmount(input.cashDebited) || !isMoneyAmount(input.feeAmount)) return { ok: false, error: "扣款金额和手续费最多保留两位小数" };
@@ -67,7 +68,7 @@ export async function correctDcaExecutionD1(db: ReconcileD1, input: Correction, 
   if (!Number.isInteger(input.id) || input.id <= 0) return { ok: false, error: "找不到可修正的定投记录" };
   const bind = (sql: string, ...values: (number | string | null)[]) => db.prepare(sql).bind(...values);
   const result = await db.batch([bind(`SELECT symbol,dca_plan_id,status,cost,auto_generated,t_nav,shares,updated_at,cash_debited,fee_amount,closed_on,
-    t_date < COALESCE(application_on,execution_on) AS reversed FROM positions WHERE id=? AND dca_plan_id IS NOT NULL`, input.id)]);
+    t_date < COALESCE(application_on,execution_on) AS reversed FROM positions WHERE id=? AND ${editableExecution}`, input.id, userId ?? null)]);
   const row = result[0].results[0] as Position | undefined;
   if (!row || (row.status !== "pending" && row.status !== "settled")) return { ok: false, error: "找不到可修正的定投记录" };
   const cost = roundDcaMoney(decimal(input.cashDebited).minus(input.feeAmount).toNumber());
@@ -82,8 +83,8 @@ export async function correctDcaExecutionD1(db: ReconcileD1, input: Correction, 
       // A NOT NULL violation aborts the batch if a concurrent update changed the record.
       bind(`INSERT INTO app_kv(key,value) SELECT '__dca_execution_guard__', NULL WHERE NOT EXISTS
         (SELECT 1 FROM positions WHERE id=? AND dca_plan_id IS ? AND status IS ? AND cost IS ?
-        AND (t_date < COALESCE(application_on,execution_on)) IS ? AND auto_generated IS ? AND t_nav IS ? AND shares IS ? AND updated_at IS ? AND cash_debited IS ? AND fee_amount IS ? AND closed_on IS ?)`,
-        input.id, row.dca_plan_id, row.status, row.cost, row.reversed, row.auto_generated, row.t_nav, row.shares, row.updated_at, row.cash_debited, row.fee_amount, row.closed_on),
+        AND (t_date < COALESCE(application_on,execution_on)) IS ? AND auto_generated IS ? AND t_nav IS ? AND shares IS ? AND updated_at IS ? AND cash_debited IS ? AND fee_amount IS ? AND closed_on IS ? AND ${editableExecution})`,
+        input.id, row.dca_plan_id, row.status, row.cost, row.reversed, row.auto_generated, row.t_nav, row.shares, row.updated_at, row.cash_debited, row.fee_amount, row.closed_on, userId ?? null),
       bind(`UPDATE positions SET auto_generated=0, cash_debited=?, fee_amount=?, cost=?, shares=?, status=?, closed_on=?, updated_at=? WHERE id=?`,
         input.cashDebited, input.feeAmount, cost, shares, removed ? input.outcome : row.status, removed ? beijingTodayISO() : null, now, input.id),
       bind(`UPDATE dca_plans SET invested_total=MAX(0,${investedTotalDeltaSql()}), updated_at=? WHERE id=?`,

@@ -7,6 +7,7 @@ import { ACCOUNT_LABELS, PLATFORM_ORDER } from "@/components/labels";
 import { PageHeader } from "@/components/region";
 import { PendingSubscriptionForm } from "@/components/holdings/pending-forms";
 import { MobileRecordList, MobileRecordSummary } from "./record-list";
+import { VerificationFilters } from "@/components/records/verification-filters";
 import { ReconciliationDialog } from "@/components/records/reconciliation-dialog";
 import { rawAccountForPlatform } from "@/lib/purchase-platform";
 import { formatBeijingDateTime } from "@/lib/format";
@@ -34,8 +35,8 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
       {filters.status && !PC_RECORD_TABS.includes(filters.status) && <p className="text-sm text-muted-foreground">
         当前筛选 · {RECORD_STATE_LABELS[filters.status]}
       </p>}
-      <details className="op-record-options" open={!!(filters.fund || filters.account || filters.month)}>
-        <summary>筛选与汇总 · {totals.count} 笔</summary>
+      <details className="op-record-options" open={!!(filters.fund || filters.account || filters.month || filters.debit || filters.shares)}>
+        <summary>筛选与汇总 · 实扣与份额 · {totals.count} 笔</summary>
     <MobileRecordSummary totals={totals} />
       <Form action="/records" scroll={false} role="search" key={recordsHref({ ...filters, fund: "", page: 1 })}
         className="mobile-filters" aria-label="投资记录筛选">
@@ -65,9 +66,10 @@ export default async function RecordsPage({ searchParams }: { searchParams: Prom
             <Input type="month" name="month" defaultValue={filters.month} className="h-10 bg-card text-foreground" />
           </label>
         </FilterPanel>
+        <VerificationFilters filters={filters} />
         <input type="hidden" name="status" value={filters.status} />
         <Button type="submit" className="h-10 px-5">查询</Button>
-        {(filters.account || filters.month || filters.fund || filters.status || filters.batch) &&
+        {(filters.account || filters.month || filters.fund || filters.status || filters.batch || filters.debit || filters.shares) &&
           <Link href="/records" scroll={false} className="inline-flex h-10 items-center text-sm text-primary hover:underline">重置筛选</Link>}
         <span role="status" className="ml-auto inline-flex h-10 items-center text-sm text-muted-foreground">共 {totals.count} 笔</span>
       </Form>

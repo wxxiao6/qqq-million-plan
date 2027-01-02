@@ -10,8 +10,9 @@ import { Money, Qty } from "@/components/money";
 import { Badge } from "@/components/ui/badge";
 import { Card } from "@/components/ui/card";
 import { purchasePlatform } from "@/lib/purchase-platform";
-import { RECORD_STATE_LABELS, recordAmountLabel } from "@/lib/record-filters";
+import { RECORD_STATE_LABELS, debitLabels, recordAmountLabel, shareLabels, shareStatus } from "@/lib/record-filters";
 import type { InvestmentRecord, readInvestmentRecords } from "@/server/records/read";
+import { ReceiptCheck } from "./receipt-check";
 import { CorrectRecord } from "./correct-record";
 
 export type Totals = Awaited<ReturnType<typeof readInvestmentRecords>>["totals"];
@@ -41,6 +42,15 @@ export function RowStatus({ record }: { record: InvestmentRecord }) {
   return <Badge variant="outline" className={record.status === "settled" ? "text-gain" : record.status === "pending" ? "text-copper" : "text-muted-foreground"}>
     {RECORD_STATE_LABELS[record.status]}
   </Badge>;
+}
+
+export function VerificationStatus({ record }: { record: InvestmentRecord }) {
+  if (record.status === "failed" || record.status === "cancelled") return null;
+  const shares = shareStatus(record);
+  return <span className="ledger-meta mt-1 block text-xs text-muted-foreground">
+    {record.debitVerified ? debitLabels.verified : debitLabels.unverified}
+    {shares && <> · {shareLabels[shares]}</>}
+  </span>;
 }
 
 export function RecordsTable({ rows }: { rows: InvestmentRecord[] }) {
@@ -94,9 +104,8 @@ export function RecordsTable({ rows }: { rows: InvestmentRecord[] }) {
               {record.status === "settled" && record.shares != null
                 ? visible ? <Qty value={record.shares} /> : <span aria-label="份额已隐藏">••••</span>
                 : "—"}
-              {record.sharesEstimated === 1 && <p className="mt-1 text-xs text-muted-foreground">估算份额</p>}
             </td>
-            <td className="whitespace-nowrap px-4 py-3"><RowStatus record={record} /></td>
+            <td className="whitespace-nowrap px-4 py-3"><RowStatus record={record} /><VerificationStatus record={record} /></td>
             <td className="px-4 py-3">
               <RecordActions record={record} platform={platform} visible={visible} />
             </td>
@@ -117,9 +126,13 @@ export function RecordActions({ record, platform, visible }: {
       {record.status === "pending" && <ResolvePendingForm id={record.id} executionOn={record.applicationOn ?? record.executionOn}
         cutoffPeriod={record.cutoffPeriod}
         description={<>{record.name} · {platform.label} · <PrivateMoney visible={visible} value={record.cashDebited} /></>} />}
-      {!closed && record.planId != null && <CorrectRecord record={{
+      {visible && record.status === "settled" && record.sharesEstimated === 1 &&
+        <ReceiptCheck record={record} platform={platform.label} />}
+      {visible && !closed && !record.hasReceipt && record.planId != null && <CorrectRecord estimated={!!record.sharesEstimated} record={{
         positionId: record.id, cashDebited: record.cashDebited, feeAmount: record.feeAmount,
       }} />}
+      {!visible && !closed && (record.planId != null || !!record.sharesEstimated) && !record.hasReceipt &&
+        <span className="text-xs text-muted-foreground">显示金额后可核对</span>}
       {record.status === "settled" && <Link href={`/holdings?${holding.toString()}`} prefetch={false}
         className="inline-flex items-center gap-0.5 whitespace-nowrap text-xs text-copper hover:underline">
         查看持仓 <ArrowUpRight className="size-3" aria-hidden="true" />

@@ -82,3 +82,17 @@ it.each(["", "pending", "settled", "failed", "cancelled"])("mobile renders three
   const href = new URL($("a[download]").attr("href")!, "https://example.test");
   expect(Object.fromEntries(href.searchParams)).toEqual({ ...otherFilters, ...(status && { status }) });
 });
+
+it.each(["pc", "mobile"] as const)("%s 的两个核验条件可与标签、月份、批次及导出组合", async site => {
+  const Page = site === "pc" ? RecordsPage : MobileRecordsPage;
+  const filters = { ...otherFilters, status: "settled", debit: "verified", shares: "confirmed" };
+  const page = await Page({ searchParams: Promise.resolve(filters) });
+  const $ = load(renderToStaticMarkup(<SiteContext value={site}>{page}</SiteContext>));
+  expect($('select[name=debit]').val()).toBe("verified");
+  expect($('select[name=shares]').val()).toBe("confirmed");
+  expect($('nav[aria-label="按记录状态快速筛选"] a')).toHaveLength(3);
+  for (const el of $('nav a, a[download]').toArray()) {
+    const params = new URL($(el).attr("href")!, "https://example.test").searchParams;
+    expect(Object.fromEntries(params)).toMatchObject({ debit: "verified", shares: "confirmed", batch: otherFilters.batch });
+  }
+});
