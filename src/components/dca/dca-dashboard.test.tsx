@@ -4,6 +4,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { DcaPlanView } from "@/lib/dca";
 import type { ReviewRow } from "@/lib/plan-review";
 import type { DcaFeeDetail } from "@/server/dca";
+import type { QuotaReview } from "@/server/dca/quota-review";
 
 const state = vi.hoisted(() => ({ showAmounts: true }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }), useSearchParams: () => new URLSearchParams() }));
@@ -12,10 +13,12 @@ vi.mock("@/components/holdings/dca-forms", () => ({
   DcaPlanForm: () => null, DcaStatusButton: () => null, EndDcaButton: () => null,
 }));
 vi.mock("@/components/holdings/pending-forms", () => ({ ResolvePendingForm: () => null }));
-vi.mock("@/components/records/correct-record", () => ({ CorrectRecord: () => null }));
+vi.mock("@/components/records/correct-record", () => ({ CorrectRecord: ({ record }: { record: DcaFeeDetail }) => <button>修正记录 {record.positionId}</button> }));
+vi.mock("@/server/dca/actions", () => ({ resolveQuotaReviewAction: vi.fn() }));
 
 import { SiteContext } from "@/components/site-navigation";
 import { DcaDashboard } from "./dca-dashboard";
+import { QuotaReviews } from "./quota-reviews";
 
 const plans: DcaPlanView[] = [1, 2, 3].map((id) => ({
   id, exposure: "nasdaq", symbol: "000834", shareClass: "A", name: `测试计划${id}`,
@@ -41,6 +44,40 @@ function render(scope: "all" | "today" = "all", today = "2026-12-09", ledger = r
     filters={{ status, channel: "all", detail: "all", scope, query: "" }} />));
 }
 afterEach(() => { state.showAmounts = true; });
+
+const pending: QuotaReview = {
+  planId: 1, date: "2026-12-09", tDate: "2026-12-10", symbol: "000834", name: "测试计划1",
+  planned: 123, cap: 42, channel: "agency", outcome: "pending", cash: 123, recordId: 91, version: "v1",
+};
+
+it.each(["pc", "mobile"] as const)("%s 只在对应计划标记未核对期次，默认列表外仍有入口", site => {
+  const view = (quotaReviews: QuotaReview[]) => load(renderToStaticMarkup(<SiteContext value={site}>
+    <DcaDashboard plans={plans} records={[]} candidates={[]} emptyUniverse={false} managers={{}} today="2026-12-09"
+      filters={{ status: "active", channel: "all", detail: "all", scope: "all", query: "" }} quotaReviews={quotaReviews} />
+  </SiteContext>));
+  const earlier = { ...pending, date: "2026-11-12", recordId: null, cash: null };
+  const paused = { ...pending, planId: 3 };
+  const done = { ...pending, outcome: "debited" as const };
+  const $ = view([pending, earlier, paused, { ...pending, planId: 2, outcome: "not_debited" }]);
+  expect($(".plan-list button[aria-label*=待核对]").text()).toContain("待核对 2 期");
+  expect($(".plan-list button[aria-label*=待核对]").parents("details")).toHaveLength(0);
+  expect($("#dca-plans").text()).toContain("查看全部待核对（3 期）");
+  expect($("body").text()).not.toMatch(/原计划|核对本期扣款|测试计划3/);
+  expect(view([done, earlier])(".plan-list").text()).toContain("待核对 1 期");
+  expect(view([done])("body").text()).not.toContain("待核对");
+});
+
+it("逐期匹配原账本行，无行仍能核对且不把上限当实扣，隐藏金额时同步遮蔽", () => {
+  const first = { ...pending, date: "2026-11-11", tDate: null, recordId: null, cash: null };
+  const ledger = [...records, { ...record(1, "pending", 123, pending.date, true), positionId: 91 }];
+  const list = () => load(renderToStaticMarkup(<QuotaReviews rows={[pending, first]} records={ledger} />));
+  const $ = list();
+  expect($("li").first().text()).toMatch(/执行日 2026-12-09.*在途.*123.00.*当期限额.*42.00.*申购归属日 2026-12-10.*修正记录 91.*标记未扣款/);
+  expect($("li").last().text()).toMatch(/执行日 2026-11-11.*尚未记账.*核对本期扣款/);
+  expect($("li").last().text()).not.toContain("修正记录");
+  state.showAmounts = false;
+  expect(list()("body").text()).not.toMatch(/123.00|42.00/);
+});
 
 it("定投列表移除状态和额度筛选，日期安排仍可在日历查看", () => {
   const $ = render();

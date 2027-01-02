@@ -1,39 +1,95 @@
 "use client";
 
-import { useState, useTransition } from 'react';
-import { useRouter } from 'next/navigation';
-import { resolveQuotaReviewAction } from '@/server/dca/actions';
-import type { QuotaReview } from '@/server/dca/quota-review';
-import { OverviewMoney } from '../overview/overview-values';
-import { Button } from '../ui/button';
+import { useState, useTransition } from "react";
+import { useRouter } from "next/navigation";
+import { CorrectRecord } from "@/components/records/correct-record";
+import { ResolvePendingForm } from "@/components/holdings/pending-forms";
+import { Button } from "@/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { Input } from "@/components/ui/input";
+import { notifySaved } from "@/lib/notify";
+import type { DcaFeeDetail } from "@/server/dca";
+import { resolveQuotaReviewAction } from "@/server/dca/actions";
+import type { QuotaReview } from "@/server/dca/quota-review";
+import { DcaAmount } from "./dca-amount";
 
-function Review({ row }: { row: QuotaReview }) {
+// A limit can arrive before booking. In that case there is no position to correct.
+function ReviewAction({ row }: { row: QuotaReview }) {
   const router = useRouter();
+  const [open, setOpen] = useState(false);
   const [busy, start] = useTransition();
-  const [error, setError] = useState('');
+  const [error, setError] = useState("");
   function submit(cash: number | null) {
-    setError('');
+    if (busy) return;
+    setError("");
     start(async () => {
       try {
         const { planId, date, recordId, version } = row;
         const result = await resolveQuotaReviewAction({ planId, date, recordId, version, cash });
-        if (!result.ok) setError(result.error);
-        else router.refresh();
-      } catch { setError('暂时无法保存，请刷新后重试。'); }
+        if (!result.ok) return setError(result.error);
+        setOpen(false);
+        router.refresh();
+        notifySaved(cash === null ? "已标记未扣款" : "已确认实际扣款");
+      } catch { setError("暂时无法保存，请刷新后重试。"); }
     });
   }
-  return <article className="rounded-2xl border border-copper/25 bg-card px-5 py-4">
-    <h3 className="font-semibold">{row.name} · {row.channel === 'direct' ? '直销' : '代销'} · {row.outcome === 'pending' ? '待核对' : row.outcome === 'debited' ? '已核对扣款' : '已标记未扣款'}</h3>
-    <p className="mt-1 text-sm">执行日 {row.date} · 申购归属日 {row.tDate ?? "待补充"} · {row.symbol} · 原计划 <OverviewMoney value={row.planned} />，申购限额 <OverviewMoney value={row.cap} />。</p>
-    <p className="mt-1 text-sm text-muted-foreground">{row.cash !== null ? <>本期已记账 <OverviewMoney value={row.cash} />。</> : row.outcome === 'not_debited' ? '未扣款，不计入在途或持仓。' : '等待核对，尚未计入在途或持仓。'}</p>
-    {row.outcome === 'pending' && <details className="mt-3"><summary className="cursor-pointer text-sm font-medium text-copper">核对本期扣款</summary>
-      <form className="mt-3 flex flex-wrap items-end gap-3" onSubmit={e => { e.preventDefault(); submit(Number(new FormData(e.currentTarget).get('cash'))); }}>
-        <label className="grid gap-1 text-sm">实际扣款（元）<input className="rounded border border-border bg-card px-2 py-1" name="cash" type="number" min="0.01" step="0.01" required defaultValue={row.cash ?? ''} /></label>
-        <Button type="submit" size="sm" disabled={busy}>确认实际扣款</Button>
-        <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => submit(null)}>标记未扣款</Button>
-      </form>{error && <p role="alert" className="mt-2 text-sm text-loss">{error}</p>}</details>}
-  </article>;
+  const hasRecord = row.recordId !== null;
+  const label = hasRecord ? "标记未扣款" : "核对本期扣款";
+  return <Dialog open={open} onOpenChange={next => { if (!busy) { setOpen(next); setError(""); } }}>
+    <DialogTrigger asChild><Button type="button" variant="outline" size="sm">{label}</Button></DialogTrigger>
+    <DialogContent className="max-h-[90dvh] overflow-y-auto pc:max-w-md">
+      <DialogHeader>
+        <DialogTitle>{label}</DialogTitle>
+        <DialogDescription>{row.symbol} · 执行日 {row.date}。{hasRecord
+          ? "请确认平台本期没有扣款。标记后将从累计记账和持仓中移除本笔金额，后续计划不变。"
+          : "请以平台回单为准。没有扣款时直接选择「标记未扣款」。"}</DialogDescription>
+      </DialogHeader>
+      <form className="grid gap-4" onSubmit={event => {
+        event.preventDefault();
+        submit(hasRecord ? null : Number(new FormData(event.currentTarget).get("cash")));
+      }}>
+        {!hasRecord && <label className="grid gap-2 text-sm">实际扣款（元）
+          <Input name="cash" type="number" inputMode="decimal" min="0.01" step="0.01" required disabled={busy} />
+        </label>}
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <DialogFooter>
+          {hasRecord ? <Button type="button" variant="outline" disabled={busy} onClick={() => setOpen(false)}>取消</Button>
+            : <Button type="button" variant="outline" disabled={busy} onClick={() => submit(null)}>标记未扣款</Button>}
+          <Button type="submit" disabled={busy}>{hasRecord ? "确认未扣款" : "确认实际扣款"}</Button>
+        </DialogFooter>
+      </form>
+    </DialogContent>
+  </Dialog>;
 }
-export function QuotaReviews({ rows }: { rows: QuotaReview[] }) {
-  return rows.map(row => <Review key={`${row.planId}:${row.date}:${row.outcome}:${row.version}`} row={row} />);
+
+export function QuotaReviews({ rows, records }: { rows: QuotaReview[]; records: DcaFeeDetail[] }) {
+  const byId = new Map(records.map(record => [record.positionId, record]));
+  return <section aria-label="扣款待核对">
+    <h3 className="text-sm font-semibold">扣款待核对 · {rows.length} 期</h3>
+    <p className="mt-1 text-xs leading-5 text-muted-foreground">实扣以平台回单为准。{rows.some(row => row.recordId !== null) && "金额有误请先修正记录，再确认份额。"}</p>
+    <ul className="divide-y divide-border">
+      {rows.map(row => {
+        const record = row.recordId === null ? undefined : byId.get(row.recordId);
+        if (row.recordId !== null && (!record || record.planId !== row.planId || record.executionOn !== row.date ||
+            record.status === "failed" || record.status === "cancelled")) {
+          return <li key={row.date} className="py-3 text-sm">执行日 {row.date} · 记录已变化，请刷新后核对。</li>;
+        }
+        return <li key={`${row.date}:${row.recordId}:${row.version}`} className="flex flex-wrap items-center justify-between gap-2 py-3">
+          <div className="grid gap-1 text-xs leading-5 text-muted-foreground">
+            <p className="text-sm font-medium text-foreground">执行日 {row.date} · {record
+              ? <>{record.status === "pending" ? "在途" : "已入账"} <DcaAmount value={record.cashDebited} /></>
+              : "尚未记账"}</p>
+            <p>原计划 <DcaAmount value={row.planned} /> · 当期限额 <DcaAmount value={row.cap} /></p>
+            <p>申购归属日 {row.tDate ?? "待补充"}{record && <> · 手续费 <DcaAmount value={record.feeAmount} /></>}</p>
+          </div>
+          <div className="flex flex-wrap gap-2 [&>button]:min-h-10 pc:[&>button]:min-h-8">
+            {record && <CorrectRecord record={record} />}
+            <ReviewAction row={row} />
+            {record?.status === "pending" && <ResolvePendingForm id={record.positionId}
+              executionOn={record.applicationOn ?? record.executionOn} cutoffPeriod={record.cutoffPeriod} />}
+          </div>
+        </li>;
+      })}
+    </ul>
+  </section>;
 }

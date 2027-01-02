@@ -1,4 +1,3 @@
-import { QuotaReviews } from "@/components/dca/quota-reviews";
 import { QuotaRefresh } from "@/components/quota/quota-refresh";
 import { PlanQuotaAlert } from "@/components/quota/plan-quota-alert";
 import { DcaDashboard } from "@/components/dca/dca-dashboard";
@@ -21,10 +20,9 @@ export default async function DcaPage({ searchParams }: { searchParams: Promise<
       这条雷达链接的基金、渠道或今日额度暂无法核实。请重新从额度雷达选择，或打开新增定投查看可用份额。
     </p> : null}
     <QuotaRefresh />
-    <QuotaReviews rows={quotaReviews} />
     <div className="empty:hidden mb-4"><PlanQuotaAlert warnings={warnings} /></div>
     <DcaQuotaProvider context={context}>
-      <DcaDashboard reviews={reviews} key={`${requestedRecordId ?? "overview"}:${dcaFilterHref(filters)}`} requestedRecordId={requestedRecordId} plans={board.plans} candidates={board.candidates}
+      <DcaDashboard quotaReviews={quotaReviews} reviews={reviews} key={`${requestedRecordId ?? "overview"}:${dcaFilterHref(filters)}`} requestedRecordId={requestedRecordId} plans={board.plans} candidates={board.candidates}
       emptyUniverse={board.emptyUniverse} records={records} managers={managers} today={today} filters={filters} />
     </DcaQuotaProvider>
   </>;

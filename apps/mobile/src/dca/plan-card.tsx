@@ -9,9 +9,10 @@ import { dcaChannelWarningLabel, type DcaPlanView } from "@/lib/dca";
 import type { DcaScheduleRevision } from "@/lib/dca-schedule";
 import { planLinks, type ReviewRow } from "@/lib/plan-review";
 
-export function MobilePlanCard({ plan, platform, today, nextDate, amount, frequency, adjustment, review, quotaState, totals, actions }: {
+export function MobilePlanCard({ plan, platform, today, nextDate, amount, frequency, adjustment, review, quotaState, totals, actions, pendingDetail }: {
   plan: DcaPlanView; platform: string; today: string; nextDate?: string; amount: number; frequency: string;
   adjustment?: DcaScheduleRevision; review?: ReviewRow; quotaState?: ReviewRow["state"]; actions: ReactNode;
+  pendingDetail?: ReactNode;
   totals?: { monthProjected: number; monthRecorded: number; monthPending: number; monthVerifiedDebit: number; monthSettled: number };
 }) {
   const links = review && planLinks(review.plan);
@@ -20,6 +21,7 @@ export function MobilePlanCard({ plan, platform, today, nextDate, amount, freque
     <p>{plan.symbol} · {platform} · {frequency}</p>
     <div data-label="下次安排" className="next-plan">
       <span>{plan.status === "active" ? `下次 ${nextDate ?? "待定"}` : dcaStatusLabel(plan.status)}</span>
+      {pendingDetail}
       {links && review && <Link href={links.quota}><ReviewBadge row={review} /></Link>}
     </div>
     {adjustment && <p>{adjustment.effectiveOn} 起 <DcaAmount value={adjustment.amount} /></p>}
