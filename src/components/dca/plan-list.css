@@ -1,0 +1,10 @@
+#dca-plans .dca-manager { background:linear-gradient(110deg,#f2effc,#f8f7fa 60%,#f4f5fd); white-space:normal; }
+#dca-plans .dca-manager:hover { background:var(--accent); }
+#dca-plans :is(.dca-manager,.op-segments button):focus-visible { outline:2px solid #7062a9; outline-offset:2px; }
+#dca-plans .plan-list[data-view=company] :is(td,.plan-item) .op-mark { display:none; }
+#dca-plans .dca-manager .op-mark { width:28px; height:28px; margin:0; font-size:13px; }
+#dca-plans [data-plan-quota] { overflow-wrap:anywhere; text-wrap:balance; }
+[data-site=mobile] #dca-plans .op-segments { width:100%; }
+[data-site=mobile] #dca-plans .op-segments button { min-height:44px; flex:1; padding-inline:4px; }
+[data-site=mobile] #dca-plans .plan-actions button { min-height:44px; padding-inline:4px; }
+[data-site=mobile] #dca-plans [data-plan-quota] { min-height:24px; }

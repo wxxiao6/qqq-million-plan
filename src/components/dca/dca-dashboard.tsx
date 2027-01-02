@@ -20,6 +20,8 @@ import { ResolvePendingForm } from "@/components/holdings/pending-forms";
 import { channelLabel, dcaStatusLabel } from "@/components/labels";
 import { CorrectRecord } from "@/components/records/correct-record";
 import { FundSearch } from "@/components/fund-search";
+import { PlanList, usePlanView } from "./plan-list";
+import { PlanQuota, planChannelNote } from "./plan-quota";
 import { DcaAmount } from "@/components/dca/dca-amount";
 import { QuotaReviews } from "@/components/dca/quota-reviews";
 import type { QuotaReview } from "@/server/dca/quota-review";
@@ -32,7 +34,7 @@ import { SalesChannelFilters } from "@/components/sales-channel-filter";
 import { useNamedPlatforms } from "@/components/platforms/platform-provider";
 import { purchasePlatform, salesPlatform } from "@/lib/purchase-platform";
 import { nextDcaInstallment, pendingDcaRevision } from "@/lib/dca-schedule";
-import { dcaChannelWarningLabel, dcaFrequencyLabel, type DcaPlanView, type DcaShareCandidate } from "@/lib/dca";
+import { dcaFrequencyLabel, type DcaPlanView, type DcaShareCandidate } from "@/lib/dca";
 import { scheduledMarketClosure } from "@/lib/us-stock-session";
 import type { DcaFeeDetail } from "@/server/dca";
 
@@ -119,26 +121,38 @@ export function DcaDashboard({ reviews = [], quotaReviews = [], plans, candidate
 
   const planTools = <><CalendarDialog plans={accountPlans} records={accountRecords} today={today} /><RecordsDialog managers={managers} records={accountRecords} plans={accountPlans} /></>;
 
-  const planRows = filtered.map((plan) => {
+  const { view, switcher } = usePlanView();
+  const renderPlan = (plan: DcaPlanView) => {
     const review = reviewById.get(plan.id);
     const { next, amount, frequency } = displayedInstallment(plan, review?.plan.date);
     const adjustment = pendingDcaRevision(plan.schedule, next?.date ?? today);
     const totals = (pendingView ? allPlatforms : summary).perPlan.get(plan.id);
     const platform = purchasePlatform(plan, managers, platformNames).label;
     const installments = pendingByPlan.get(plan.id) ?? [];
+    // The DCA universe is CNY OTC only. Do not use a quote for another share class.
+    const eligible = plan.status === "active" && candidates.some(c => c.symbol === plan.symbol && c.shareClass === plan.shareClass);
+    const quota = eligible && review && <PlanQuota review={review} today={today} />;
+    const warning = review?.warning;
+    const later = warning && warning.quotaDate > review.plan.quotaDate;
+    const shared = warning && warning.plans.length > 1 && warning.rule.state !== "paused";
+    const extraBadge = review && eligible && (later || shared || (review.state === "unknown" && review.reason !== "今日额度未核实")) &&
+      <Link href={planLinks(review.plan).quota} title="查看渠道额度">
+        {later && <time dateTime={warning.quotaDate}>{warning.quotaDate} </time>}<ReviewBadge row={review} />
+      </Link>;
+    const channelNote = planChannelNote(plan, review);
     const detail = <PlanDetail review={review} pending={installments} plan={plan} candidates={candidates}
       emptyUniverse={emptyUniverse} records={rowRecords(plan)} today={today} managers={managers} />;
     const actions = <>
       {(!mobile || !installments.length) && detail}
       {plan.status !== "ended" ? <><DcaPlanForm candidates={candidates} emptyUniverse={emptyUniverse} initial={plan} managers={managers} existingPlans={plans} triggerLabel="调整计划" />
-        <DcaStatusButton id={plan.id} status={plan.status} /></> : null}
+        <DcaStatusButton id={plan.id} status={plan.status} symbol={plan.symbol} platform={platform} /></> : null}
     </>;
     if (mobile) return <MobilePlanCard key={plan.id} plan={plan} platform={platform} today={today} nextDate={next?.date} pendingDetail={installments.length ? detail : null}
-      amount={amount} frequency={frequency} adjustment={adjustment} review={review} quotaState={review?.state} totals={totals} actions={actions} />;
+      quota={quota} extraBadge={extraBadge} channelNote={channelNote} amount={amount} frequency={frequency} adjustment={adjustment} review={review} totals={totals} actions={actions} />;
 
     const links = review && planLinks(review.plan);
     const related = links && review && <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-primary">
-        <Link href={links.quota} title="查看渠道额度"><ReviewBadge row={review} /></Link>
+        {extraBadge}
         <Link href={links.holdings} className="hover:underline">持仓收益 ↗</Link>
         <Link href={links.records} className="hover:underline">申购记录 ↗</Link>
       </div>;
@@ -147,7 +161,7 @@ export function DcaDashboard({ reviews = [], quotaReviews = [], plans, candidate
       <td className="max-w-64 px-2 py-4"><FundMark name={plan.name ?? plan.symbol} index={Number(plan.symbol)} /><p className="font-medium leading-relaxed">{plan.name ?? plan.symbol}</p>
         <p className="mt-1 text-xs text-muted-foreground"><span className="font-mono">{plan.symbol}</span> · {platform}</p>
         {related}</td>
-      <td data-label="每期投入" className="px-2 py-4"><DcaAmount value={amount} />
+      <td data-label="每期投入" className="px-2 py-4"><DcaAmount value={amount} />{quota}
         <p className="mt-1 text-xs text-muted-foreground">{frequency}</p>
         {adjustment ? <p className="mt-1 text-xs text-copper">{adjustment.effectiveOn} 起 <DcaAmount value={adjustment.amount} /></p> : null}</td>
       <td data-label="本月预计" className="px-2 py-4"><DcaAmount value={totals?.monthProjected} />
@@ -162,10 +176,10 @@ export function DcaDashboard({ reviews = [], quotaReviews = [], plans, candidate
       </td>
       <td data-label="下次安排" className="px-2 py-4"><p className="font-mono text-xs">{plan.status === "active" ? next?.date ?? "—" : dcaStatusLabel(plan.status)}</p>
         {plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate <= today ? <p className="mt-1 text-xs text-limit">{plan.nextDebitDate < today ? `${plan.nextDebitDate.slice(5)} 起有待记账期次` : "待自动记账"}</p> : null}
-        {plan.status === "active" && dcaChannelWarningLabel(plan.channelWarning) ? <p className="mt-1 text-xs text-limit">{dcaChannelWarningLabel(plan.channelWarning)}</p> : null}</td>
+        {channelNote && <p className="mt-1 text-xs text-limit">{channelNote}</p>}</td>
       <td className="max-w-60 px-2 py-4"><div className="flex flex-wrap items-center justify-end gap-1">{actions}</div></td>
     </tr>;
-  });
+  };
 
   return <div className="page-stack dca-desk">
     {requestedRecordId ? <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border bg-card px-4 py-3 text-sm">
@@ -209,13 +223,14 @@ export function DcaDashboard({ reviews = [], quotaReviews = [], plans, candidate
         <div><h2 className="text-lg font-semibold tracking-tight">我的定投计划</h2>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs">
             <p aria-live="polite" className="text-muted-foreground">
-              {pendingView ? "全部平台待核对" : todayView ? "今日待记账" : "按下次计划日排序"} · 当前显示 {filtered.length} 项
+              {pendingView ? "全部平台待核对" : todayView ? "今日待记账" : view === "company" ? "按组内最早计划日排序" : "按下次计划日排序"} · 当前显示 {filtered.length} 项
             </p>
             {(hasHiddenPending || pendingView) && <button type="button" className="min-h-10 font-medium text-primary hover:underline pc:min-h-6"
               onClick={() => setShowPending(!pendingView)}>{pendingView ? "返回原列表" : `查看全部待核对（${pending.length} 期）→`}</button>}
             {!pendingView && (todayView ? <Link href="/dca#dca-plans" scroll={false} className="font-medium text-primary hover:underline">查看全部计划</Link> : !mobile && resetFilters)}
           </div>
         </div>
+        {switcher}
       </div>
       {!pendingView && <FilterPanel foldDesktop label="搜索、日期与渠道" active={!!query || scope !== "all" || channel !== "all"}>
         <div className="mt-4 space-y-3 border-b border-border pb-4">
@@ -238,11 +253,8 @@ export function DcaDashboard({ reviews = [], quotaReviews = [], plans, candidate
           </div>
         </div>
       </FilterPanel>}
-      {filtered.length ? mobile ? <div className="plan-list">{planRows}</div> : <div className="overflow-x-auto"><table className="stacked-list plan-list w-full pc:min-w-[760px] border-collapse text-sm">
-        <thead className="text-left text-xs text-muted-foreground"><tr>{["基金与购买平台", "每期投入", "本月预计", "本月已记账", "已核实实扣", "下次安排", "操作"].map((title) =>
-          <th key={title} scope="col" className="border-b border-border px-2 py-3 font-medium last:text-right">{title}</th>)}</tr></thead>
-        <tbody>{planRows}</tbody>
-      </table></div> : <div className="py-12 text-center">
+      {filtered.length ? <PlanList key={pendingView ? "pending" : dcaFilterHref(filters)} view={view} mobile={mobile}
+        plans={filtered} managers={managers} renderPlan={renderPlan} /> : <div className="py-12 text-center">
         {todayView && !allPlatforms.todayPeriods ? <p className="text-sm font-medium">今天没有待记账的计划</p> : <>
           <p className="text-sm font-medium">{plans.length ? "没有符合条件的计划" : "还没有定投计划"}</p>
           <p className="mt-2 text-xs text-muted-foreground">{plans.length ? "试试调整平台或搜索关键词。" : "点击右上方新增定投，安排第一笔投入。"}</p>
@@ -267,6 +279,8 @@ function PlanDetail({ plan, candidates, emptyUniverse, records, today, managers,
   const { names: platformNames } = useNamedPlatforms();
   const { next, amount, frequency } = displayedInstallment(plan, review?.plan.date);
   const adjustment = pendingDcaRevision(plan.schedule, today);
+  const platform = purchasePlatform(plan, managers, platformNames).label;
+  const channelNote = planChannelNote(plan, review);
   const historicalAdjustments = plan.schedule?.revisions.filter((revision) => revision.effectiveOn <= today) ?? [];
   const reviewIds = new Set(pending.map(row => row.recordId));
   const preview = records.filter(record => !reviewIds.has(record.positionId)).slice(0, 5);
@@ -278,7 +292,7 @@ function PlanDetail({ plan, candidates, emptyUniverse, records, today, managers,
   </DialogTrigger>
     <DialogContent className="flex max-h-[90vh] flex-col overflow-hidden p-0 pc:max-w-2xl"><DialogHeader className="border-b border-border px-6 py-5 text-left"><p className="text-xs font-semibold tracking-[.16em] text-copper">定投计划</p><DialogTitle className="pr-6 text-xl">{plan.name ?? plan.symbol}</DialogTitle><p className="font-mono text-xs text-muted-foreground">{plan.symbol} · {plan.shareClass} 类 · {dcaStatusLabel(plan.status)}</p></DialogHeader>
       <div className="space-y-6 overflow-y-auto px-6 py-5"><div className="grid grid-cols-2 gap-5 pc:grid-cols-4"><DetailMetric label="每期投入" value={<DcaAmount value={amount} />} /><DetailMetric label="投入频率" value={frequency} /><DetailMetric label="下次计划日" value={next?.date ?? "—"} /><DetailMetric label="累计记账金额" value={<DcaAmount value={records.filter((record) => record.status === "pending" || record.status === "settled").reduce((sum, record) => sum + record.cashDebited, 0)} />} /></div>
-        <div className="rounded-xl bg-muted/50 px-4 py-3 text-xs leading-6 text-muted-foreground"><p>渠道 / 基金公司或平台：{channelLabel(plan.channelKind)} / {purchasePlatform(plan, managers, platformNames).label}　 ·　起始日：{plan.startDate}</p><p>手续费：{plan.feeKind === "rate" ? `${plan.feeValue}%` : plan.feeKind === "fixed" ? <>每次 <DcaAmount value={plan.feeValue} /></> : "未设置"}{plan.note ? `　 ·　备注：${plan.note}` : ""}</p>{plan.status === "active" && dcaChannelWarningLabel(plan.channelWarning) ? <p className="text-loss">{dcaChannelWarningLabel(plan.channelWarning)}</p> : null}{plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate < today ? <p className="text-limit">{plan.nextDebitDate} 起有待记账期次，请核对平台记录。</p> : null}</div>
+        <div className="rounded-xl bg-muted/50 px-4 py-3 text-xs leading-6 text-muted-foreground"><p>渠道 / 基金公司或平台：{channelLabel(plan.channelKind)} / {platform}　 ·　起始日：{plan.startDate}</p><p>手续费：{plan.feeKind === "rate" ? `${plan.feeValue}%` : plan.feeKind === "fixed" ? <>每次 <DcaAmount value={plan.feeValue} /></> : "未设置"}{plan.note ? `　 ·　备注：${plan.note}` : ""}</p>{channelNote && <p className="text-loss">{channelNote}</p>}{plan.status === "active" && plan.nextDebitDate && plan.nextDebitDate < today ? <p className="text-limit">{plan.nextDebitDate} 起有待记账期次，请核对平台记录。</p> : null}</div>
         {pending.length > 0 && <QuotaReviews rows={pending} records={records} />}
         {review && <div className="space-y-2 rounded-xl border border-border p-4 text-sm">
           <div className="flex items-center gap-3"><strong>{pending.length ? "计划额度参考" : "申购限额"}</strong><ReviewBadge row={review} /></div>
@@ -304,7 +318,7 @@ function PlanDetail({ plan, candidates, emptyUniverse, records, today, managers,
           </div>
           {(!pending.length || preview.length > 0) && <RecordList managers={managers} records={preview} plans={[plan]} compact />}
         </div>}
-        {plan.status !== "ended" ? <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-4"><DcaPlanForm candidates={candidates} emptyUniverse={emptyUniverse} initial={plan} managers={managers} triggerLabel="调整计划" /><DcaStatusButton id={plan.id} status={plan.status} /><EndDcaButton id={plan.id} /></div> : <p className="border-t border-border pt-4 text-xs text-muted-foreground">计划已结束，历史记录仍保留。</p>}
+        {plan.status !== "ended" ? <div className="flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border pt-4"><DcaPlanForm candidates={candidates} emptyUniverse={emptyUniverse} initial={plan} managers={managers} triggerLabel="调整计划" /><DcaStatusButton id={plan.id} status={plan.status} symbol={plan.symbol} platform={platform} /><EndDcaButton id={plan.id} /></div> : <p className="border-t border-border pt-4 text-xs text-muted-foreground">计划已结束，历史记录仍保留。</p>}
       </div>
     </DialogContent>
   </Dialog>;

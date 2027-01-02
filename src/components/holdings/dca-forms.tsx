@@ -498,7 +498,7 @@ export function DcaPlanForm({
   );
 }
 
-export function DcaStatusButton({ id, status }: { id: number; status: "active" | "paused" }) {
+export function DcaStatusButton({ id, status, symbol, platform }: { id: number; status: "active" | "paused"; symbol: string; platform: string }) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
@@ -508,6 +508,7 @@ export function DcaStatusButton({ id, status }: { id: number; status: "active" |
     <DialogTrigger asChild><QuietButton>{pausing ? "暂停计划" : "恢复计划"}</QuietButton></DialogTrigger>
     <DialogContent className="pc:max-w-md">
       <DialogHeader className="text-left"><DialogTitle>{pausing ? "暂停这项计划？" : "恢复这项计划？"}</DialogTitle>
+        <DialogDescription className="break-all">{symbol} · {platform}</DialogDescription>
         <p className="text-sm text-muted-foreground">{pausing ? "暂停后停止自动记账，已记录的申购和持仓会保留。此操作不会更改购买渠道的真实定投设置。" : "恢复后从今天起按计划自动记账，不补记暂停期间的期次。此操作不会更改购买渠道的真实定投设置。"}</p>
       </DialogHeader>
       <FormError error={error} />

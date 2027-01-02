@@ -2,7 +2,9 @@ import { load } from "cheerio";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, expect, it, vi } from "vitest";
 import type { DcaPlanView } from "@/lib/dca";
-import type { ReviewRow } from "@/lib/plan-review";
+import { reviewPlans, type ReviewRow } from "@/lib/plan-review";
+import { assessQuotaImpacts, nextQuotaInstallments, type DatedQuotaRule, type QuotaRuleIndex } from "@/lib/quota-impact";
+import { planQuotaWarnings } from "@/lib/plan-quota-warnings";
 import type { DcaFeeDetail } from "@/server/dca";
 import type { QuotaReview } from "@/server/dca/quota-review";
 
@@ -94,7 +96,7 @@ it("定投列表移除状态和额度筛选，日期安排仍可在日历查看"
 
 it("进行中是默认列表范围", () => {
   const $ = render("all", "2026-12-09", records, "active");
-  expect($("#dca-plans tbody tr")).toHaveLength(2);
+  expect($("#dca-plans tbody tr:has(td)")).toHaveLength(2);
   expect($("#dca-plans").text()).not.toContain("测试计划3");
 });
 
@@ -120,7 +122,7 @@ it("仅有待记账时显示金额卡入口，进入后只列未记账计划并�
   expect(all('[aria-label="定投总览"] a[href="/dca?scope=today#dca-plans"]')).toHaveLength(1);
   const $ = render("today", today, ledger);
   expect($("#dca-plans [aria-live]").text()).toContain("今日待记账 · 当前显示 1 项");
-  expect($("#dca-plans tbody tr")).toHaveLength(1);
+  expect($("#dca-plans tbody tr:has(td)")).toHaveLength(1);
   expect($("#dca-plans tbody").text()).toContain("测试计划2");
   expect($('#dca-plans a[href="/dca#dca-plans"]').text()).toBe("查看全部计划");
 });
@@ -143,7 +145,7 @@ it("本月已记账包含在途并单列说明，排除失败、撤单及上月�
   const $ = render();
   expect($("#dca-plans thead th").map((_, el) => $(el).text()).get())
     .toEqual(["基金与购买平台", "每期投入", "本月预计", "本月已记账", "已核实实扣", "下次安排", "操作"]);
-  const rows = $("#dca-plans tbody tr");
+  const rows = $("#dca-plans tbody tr:has(td)");
   expect(rows).toHaveLength(3);
   expect(rows.map((_, row) => $(row).find("td").eq(3).text()).get()).toEqual([
     "¥250.74含在途 ¥99.99已入账 ¥150.75", "¥250.50含在途 ¥0.00已入账 ¥250.50", "¥0.00含在途 ¥0.00已入账 ¥0.00",
@@ -156,7 +158,7 @@ it("本月已记账包含在途并单列说明，排除失败、撤单及上月�
 it("隐藏金额时，本月已记账列也不泄露金额", () => {
   state.showAmounts = false;
   const $ = render();
-  const cells = $("#dca-plans tbody tr").map((_, row) => $(row).find("td").eq(3).text()).get();
+  const cells = $("#dca-plans tbody tr:has(td)").map((_, row) => $(row).find("td").eq(3).text()).get();
   expect(cells).toEqual(Array(3).fill("••••含在途 ••••已入账 ••••"));
   expect($("#dca-plans").text()).not.toMatch(/250\.74|99\.99|250\.50|200\.54|150\.75/);
 });
@@ -191,7 +193,7 @@ it("keeps plan filters, dates and private amounts on mobile cards", () => {
   expect($('.plan-list [data-label="下次安排"]').first().text()).toContain("2026-12-10");
   expect($(".plan-item")).toHaveLength(3);
   expect($(".plan-item details").first().text()).toContain("含在途");
-  expect($(".plan-item details .plan-actions")).toHaveLength(3);
+  expect($(".plan-item > .plan-actions")).toHaveLength(3);
   expect($(".plan-list table")).toHaveLength(0);
   expect($(".plan-list").text()).not.toMatch(/250\.74|99\.99|250\.50|200\.54|150\.75/);
 });
@@ -236,4 +238,94 @@ it.each(["pc", "mobile"] as const)("%s 同一期跨日确认仅转移在途和�
     expect(text).toContain(status === "pending" ? "本月已入账¥0.00" : "本月已入账¥100.00");
     expect(text).not.toContain("¥200.00");
   }
+});
+
+const day = "2026-12-10";
+const limit: DatedQuotaRule = { kind: "daily", effectiveOn: day, currency: "CNY", state: "limited", limit: 10,
+  sourceUrl: "https://example.test/notice", locator: null, pool: null };
+const candidate = { symbol: "000834", shareClass: "A" as const, name: "样例", key: "000834:A",
+  directStatus: "limited", agencyStatus: "limited", directDailyLimit: 123, agencyDailyLimit: 321 };
+
+function planList(site: "pc" | "mobile", rows: DcaPlanView[], rules: QuotaRuleIndex, today = day) {
+  const managers = { "000834": "甲基金管理有限公司", "008971": "甲基金", "016452": "乙基金" };
+  const context = { today, installments: nextQuotaInstallments(rows, [], today, managers), rules };
+  const reviews = reviewPlans(assessQuotaImpacts(context).assessments, planQuotaWarnings(context, rows, []), context);
+  return load(renderToStaticMarkup(<SiteContext value={site}>
+    <DcaDashboard plans={rows} reviews={reviews} quotaReviews={[pending]} records={[]} candidates={[candidate]}
+      emptyUniverse={false} managers={managers} today={today}
+      filters={{ status: "all", channel: "all", detail: "all", scope: "all", query: "" }} />
+  </SiteContext>));
+}
+
+it.each(["pc", "mobile"] as const)("%s 按管理人分组，组间及组内沿用下次日期，不合并同基金的不同计划", site => {
+  const rows = [
+    { ...plans[0], nextDebitDate: "2026-12-14" },
+    { ...plans[0], id: 4, symbol: "016452", nextDebitDate: "2026-12-11" },
+    { ...plans[0], id: 5, symbol: "008971", nextDebitDate: "2026-12-15" },
+    { ...plans[0], id: 6, symbol: "999999", nextDebitDate: "2026-12-16" },
+    { ...plans[0], id: 7, symbol: "999998", nextDebitDate: "2026-12-17" },
+    plans[1],
+  ];
+  const $ = planList(site, rows, {});
+  expect($('[aria-label="定投计划视图"] [aria-pressed=true]').text()).toBe("按基金公司");
+  expect($(".plan-list .dca-manager[aria-expanded=true]").map((_, node) => $(node).find("span:not([aria-hidden])").text()).get())
+    .toEqual(["甲基金3 项计划", "乙基金1 项计划", "管理人待核实 · 9999991 项计划", "管理人待核实 · 9999981 项计划"]);
+  const entries = $(".plan-list tr:has(td), .plan-item");
+  expect(entries).toHaveLength(6);
+  expect(entries.map((_, node) => $(node).text().match(/\d{6}(?= ·)/)?.[0]).get())
+    .toEqual(["000834", "000834", "008971", "016452", "999999", "999998"]);
+  expect(entries.eq(0).text()).toContain("支付宝");
+  expect(entries.eq(1).text()).toMatch(/京东.*待核对 1 期/);
+  expect(entries.eq(3).text()).toContain("京东");
+});
+
+it.each(["pc", "mobile"] as const)("%s 每期金额按渠道和下期调整对比，同一计划可另有历史待核对", site => {
+  const base = { ...plans[0], amount: 1 };
+  const revised = { ...base, schedule: { base, revisions: [{ ...base, effectiveOn: day, amount: 10.01 }] } };
+  const direct = { ...plans[1], channelKind: "direct" as const, account: "gf_direct", amount: 5 };
+  const rules = { "000834:agency": [limit], "000834:direct": [{ ...limit, limit: 8.5 }] };
+  const $ = planList(site, [direct, revised], rules);
+  const amounts = $('.plan-list [data-label="每期投入"], .plan-item header strong');
+  expect(amounts.eq(0).text()).toContain("¥10.01超限 · 限额 ¥10");
+  expect(amounts.eq(0).find('[data-plan-quota="over"]').attr("href")).toContain("channel=agency");
+  expect(amounts.eq(1).text()).toContain("¥5.00低于限额 ¥8.50");
+  expect(amounts.eq(1).find('[data-plan-quota="below"]').attr("href")).toContain("channel=direct");
+  expect($(".plan-list button[aria-label*=待核对]")).toHaveLength(1);
+  state.showAmounts = false;
+  expect(planList(site, [direct, revised], rules)(".plan-list").text()).not.toMatch(/¥|10\.01|8\.50/);
+});
+
+it.each(["pc", "mobile"] as const)("%s 等额、未披露、未知、过期、错币种或份额、非法平台及暂停计划均不误标", site => {
+  const list = (items: DatedQuotaRule[], change: Partial<DcaPlanView> = {}) =>
+    planList(site, [{ ...plans[0], channelWarning: "paused", ...change }], { "000834:agency": items })(".plan-list");
+  for (const item of [list([]), list([{ ...limit, limit: 5 }]), list([{ ...limit, state: "open", limit: null }]),
+    list([{ ...limit, currency: "USD" }]), list([{ ...limit, effectiveOn: "2026-12-09" }]),
+    list([limit], { account: "gf_direct" }), list([limit], { shareClass: "C" }), list([limit], { status: "paused" })]) {
+    expect(item.find("[data-plan-quota]")).toHaveLength(0);
+    expect(item.text()).not.toMatch(/该渠道当前暂停|今日限额|本期限额内/);
+  }
+  expect(list([{ ...limit, state: "paused", limit: 0 }]).find("[data-plan-quota]").text()).toBe("暂停申购");
+});
+
+it("休市不沿用当日值，周五 15 点后按周一归属日和已生效公告核对，更晚的调整单列日期", () => {
+  const friday = "2026-12-11", saturday = "2026-12-12", monday = "2026-12-14", tuesday = "2026-12-15";
+  const plan = { ...plans[0], nextDebitDate: friday, cutoffPeriod: "after_15" as const };
+  const render = (today: string, ...items: DatedQuotaRule[]) =>
+    planList("pc", [plan], { "000834:agency": items }, today)(".plan-list");
+  const daily = { ...limit, effectiveOn: friday, limit: 1 };
+  const notice = { ...limit, kind: "announced" as const, effectiveOn: monday, limit: 8 };
+  const later = { ...notice, effectiveOn: tuesday, limit: 2 };
+  expect(render(saturday, { ...daily, effectiveOn: saturday }).find("[data-plan-quota]")).toHaveLength(0);
+  expect(render(friday, daily).find("[data-plan-quota]").text()).toBe("今日限额 ¥1下次待核实");
+  const list = render(friday, daily, notice, later);
+  expect(list.find("[data-plan-quota]").text()).toBe("12-14 低于限额 ¥8");
+  expect(list.text()).toContain("2026-12-15 计划超限");
+  expect(render(friday, later).find("[data-plan-quota]")).toHaveLength(0);
+  expect(render(friday, { ...notice, state: "paused", limit: 0 }).find("[data-plan-quota]").text()).toBe("12-14 暂停申购");
+});
+
+it("同日共用额度超限保留单独说明，不把个人剩余额度当成单项限额", () => {
+  const $ = planList("mobile", plans.slice(0, 2), { "000834:agency": [{ ...limit, limit: 9 }] });
+  expect($(".plan-item .review-badge").map((_, el) => $(el).text()).get()).toEqual(["共用额度超限", "共用额度超限"]);
+  expect($('[data-plan-quota="below"]').map((_, el) => $(el).text()).get()).toEqual(["低于限额 ¥9", "低于限额 ¥9"]);
 });
