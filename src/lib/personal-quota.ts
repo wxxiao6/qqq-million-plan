@@ -1,5 +1,5 @@
 import type { DcaFrequency } from "./dca";
-import { dcaInstallments, type DcaSchedule } from "./dca-schedule";
+import { dcaInstallments, dcaTermsOn, type DcaSchedule } from "./dca-schedule";
 import { shiftISO } from "./format";
 import { subscriptionDate } from "./subscription-date";
 import { decimal, roundMoney, sumMoney } from "./decimal";
@@ -12,6 +12,7 @@ export type QuotaPlan = {
   monthDay: number | null; startDate: string; importedThrough: string | null;
   cutoff: "before_15" | "after_15";
   schedule?: DcaSchedule;
+  reviews?: { executionOn: string; tDate: string | null; planned: number; outcome: "pending" | "debited" | "not_debited" }[];
 };
 export type QuotaOrder = {
   id: number; symbol: string; currency: string; account: string; platformKey?: string | null; planId: number | null;
@@ -21,7 +22,7 @@ export type QuotaOrder = {
 export type PersonalQuota = {
   ownPlanCount: number; shared: boolean; currency: string;
   state: "ready" | "paused" | "unknown";
-  remaining: number | null; excess: number; recorded: number; scheduled: number;
+  remaining: number | null; excess: number; recorded: number; scheduled: number; pendingReview: number;
   details: { symbol: string; name: string; account: string | null; platformKey?: string; recorded: number; scheduled: number }[];
 };
 
@@ -31,6 +32,7 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     fund, channel, key: `${fund.code}:${channel}`,
     pool: documentedQuotaPool(funds[index], channel),
   })));
+  const planById = new Map(plans.map(plan => [plan.id, plan]));
   const parent = nodes.map((_, i) => i);
   const root = (i: number): number => parent[i] === i ? i : (parent[i] = root(parent[i]));
   const scopes = new Map<string, number>();
@@ -58,9 +60,11 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
     // A stale member still identifies a potential overlap, but cannot support
     // a numeric remaining amount for the rest of its documented pool.
     let uncertain = members.some(({ fund, channel }) => fund[`${channel}TradeStatus`] == null);
+    let pendingReview = 0;
     for (const order of orders) {
       if (order.currency !== node.fund.currency || !["pending", "settled"].includes(order.status)) continue;
-      const day = order.tDate ?? (order.cutoff ? subscriptionDate(order.executionOn, order.cutoff) : null);
+      const plan = order.planId == null ? undefined : planById.get(order.planId);
+      const day = order.tDate ?? (order.cutoff ? subscriptionDate(order.executionOn, order.cutoff, plan?.schedule?.closedDays) : null);
       const channel = orderChannel(order.account, order.platformKey);
       const relevant = channel ? memberKeys.has(`${order.symbol}:${channel}`) : members.some((member) => member.fund.code === order.symbol);
       if (!relevant || (day && day !== today)) continue;
@@ -74,31 +78,40 @@ export function buildPersonalQuota(funds: PersonalQuotaFund[], plans: QuotaPlan[
       while (subscriptionDate(earliest, "before_15", plan.schedule?.closedDays) === today) earliest = shiftISO(earliest, -1);
       const from = plan.importedThrough && plan.importedThrough >= earliest ? shiftISO(plan.importedThrough, 1) : earliest;
       const schedule = plan.schedule ?? { base: { ...plan, cutoffPeriod: plan.cutoff, feeKind: null, feeValue: null, note: null }, revisions: [] };
-      for (const { date: executionOn, amount, cutoffPeriod, tDate } of dcaInstallments(schedule, from, today)) {
+      // Match by occurrence first. A review can have a different T from the
+      // current schedule, and a verified non-debit need not have any order.
+      const byDate = new Map(orders.filter(order => order.planId === plan.id).map(order => [order.executionOn, order]));
+      const handled = new Set(byDate.keys());
+      for (const review of plan.reviews ?? []) {
+        const date = review.executionOn;
+        handled.add(date);
+        const order = byDate.get(date);
+        if (review.outcome === "not_debited" || order?.status === "cancelled" || order?.status === "failed") continue;
+        if (review.outcome === "debited" && order) continue;
+        const first = schedule.first?.executionOn === date ? schedule.first : undefined;
+        const cutoff = order?.cutoff ?? first?.cutoff ?? dcaTermsOn(schedule, date).cutoffPeriod ?? plan.cutoff;
+        const day = order?.tDate ?? review.tDate ?? first?.tDate ?? subscriptionDate(date, cutoff, schedule.closedDays);
+        if (day !== today) continue;
+        // Provisional entries are already in "recorded". This is a flag for
+        // unresolved exposure, never another subtraction or proof of debit.
+        pendingReview = sumMoney([pendingReview, review.planned]);
+        uncertain = true;
+      }
+      for (const { date: executionOn, amount, cutoffPeriod, tDate } of dcaInstallments(schedule, from, today, [...handled])) {
         if ((tDate ?? subscriptionDate(executionOn, cutoffPeriod ?? plan.cutoff, schedule.closedDays)) !== today) continue;
-        // Any recorded outcome resolves this occurrence. Failed/cancelled
-        // orders release capacity; successful orders are counted above.
-        if (orders.some((order) => order.planId === plan.id && order.executionOn === executionOn)) continue;
         if (!plan.account || orderChannel(plan.account, plan.platformKey) !== plan.channel) uncertain = true;
         add(plan.symbol, plan.account, 0, amount, plan.platformKey);
       }
     }
     const recorded = sumMoney([...details.values()].map((detail) => detail.recorded));
     const scheduled = sumMoney([...details.values()].map((detail) => detail.scheduled));
-    const status = node.channel === "direct" ? node.fund.directTradeStatus : node.fund.agencyTradeStatus;
-    const verified = node.channel === "direct" ? node.fund.directStatus : node.fund.agencyStatus;
-    const limits = members.flatMap(({ fund, channel }) => {
-      const limit = channel === "direct" ? fund.directDailyLimit : fund.agencyDailyLimit;
-      const valid = channel === "direct" ? fund.directStatus : fund.agencyStatus;
-      const trade = channel === "direct" ? fund.directTradeStatus : fund.agencyTradeStatus;
-      return valid === "verified" && trade === "limited" && limit != null && Number.isFinite(limit) && limit >= 0 ? [limit] : [];
-    });
-    const ownLimit = node.channel === "direct" ? node.fund.directDailyLimit : node.fund.agencyDailyLimit;
-    const state = status === "paused" ? "paused" : uncertain || verified !== "verified" || status !== "limited" || ownLimit == null || !Number.isFinite(ownLimit) || ownLimit < 0 || !limits.length ? "unknown" : "ready";
-    const balance = state === "ready" ? roundMoney(decimal(Math.min(...limits)).minus(recorded).minus(scheduled).toNumber()) : null;
+    const status = node.fund[`${node.channel}TradeStatus`];
+    const limit = node.fund[`${node.channel}DailyLimit`];
+    const state = status === "paused" ? "paused" : uncertain || status !== "limited" || limit == null ? "unknown" : "ready";
+    const balance = state === "ready" && limit != null ? roundMoney(decimal(limit).minus(recorded).minus(scheduled).toNumber()) : null;
     result[node.key] = { ownPlanCount: poolPlans.filter((plan) => plan.symbol === node.fund.code && plan.channel === node.channel).length,
       shared: members.length > 1, currency: node.fund.currency, state, remaining: balance == null ? null : Math.max(0, balance),
-      excess: balance != null && balance < 0 ? -balance : 0, recorded, scheduled, details: [...details.values()] };
+      excess: balance != null && balance < 0 ? -balance : 0, recorded, scheduled, pendingReview, details: [...details.values()] };
   }
   return result;
 }

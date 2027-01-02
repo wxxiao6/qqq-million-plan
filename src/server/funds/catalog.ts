@@ -311,14 +311,14 @@ export const CATALOG_ROWS_SQL = `
       SELECT *, date(observed_at,'+8 hours') AS observed_day
       FROM quota_current WHERE effective_on > date(observed_at,'+8 hours')
     ), operational_quotes AS (
-      SELECT c.code,c.share_class,c.channel_kind,c.status,c.daily_limit,c.quota_scope,
+      SELECT c.code,c.share_class,c.channel_kind,c.status,c.daily_limit,c.quota_scope,c.currency,
              c.source_url,c.source_type,c.purchase_fee_pct,c.updated_at,c.observed_at,c.effective_on
       FROM quota_current c
       WHERE NOT EXISTS (
         SELECT 1 FROM announced a WHERE a.code=c.code AND a.share_class=c.share_class AND a.channel_kind=c.channel_kind
       )
       UNION ALL
-      SELECT o.code,o.share_class,o.channel_kind,o.status,o.daily_limit,o.quota_scope,
+      SELECT o.code,o.share_class,o.channel_kind,o.status,o.daily_limit,o.quota_scope,o.currency,
              o.source_url,o.source_type,o.purchase_fee_pct,o.created_at,o.observed_at,o.effective_on
       FROM announced a JOIN quota_observations o ON o.id=(
         SELECT id FROM quota_observations
@@ -379,8 +379,8 @@ export const CATALOG_ROWS_SQL = `
       WHERE code=f.code AND nav_date>CASE WHEN o.nav IS NULL THEN '' ELSE COALESCE(o.nav_date,'') END
       ORDER BY nav_date DESC,julianday(fetched_at) DESC,source LIMIT 1
     )
-    LEFT JOIN operational_quotes qc_agency ON qc_agency.code=f.code AND qc_agency.share_class=f.share_class AND qc_agency.channel_kind='agency'
-    LEFT JOIN operational_quotes qc_direct ON qc_direct.code=f.code AND qc_direct.share_class=f.share_class AND qc_direct.channel_kind='direct'
+    LEFT JOIN operational_quotes qc_agency ON qc_agency.code=f.code AND qc_agency.currency=f.currency AND qc_agency.share_class=f.share_class AND qc_agency.channel_kind='agency'
+    LEFT JOIN operational_quotes qc_direct ON qc_direct.code=f.code AND qc_direct.currency=f.currency AND qc_direct.share_class=f.share_class AND qc_direct.channel_kind='direct'
     -- Join the seller list after pricing the fund, so the NAV lookup runs once
     -- per fund instead of once per listed seller.
     LEFT JOIN nasdaq_fund_sales_channels c ON c.code=f.code

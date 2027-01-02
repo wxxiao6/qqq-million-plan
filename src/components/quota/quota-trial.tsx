@@ -6,6 +6,7 @@ import { FundMark } from "@/components/opaline/fund-mark";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
+import { useQuotaWindow } from "./quota-clock";
 import { calculateTrial, parseTrialCents, trialDayIssue, type TrialRule } from "@/lib/quota-trial";
 import styles from "./quota-trial.module.css";
 
@@ -51,21 +52,9 @@ function TrialPanel({ code, name, currency, day, closed, channels, facts, line, 
   line: Channel; select: (key: string) => void;
 }) {
   const rule = line.rule;
-  const [dayIssue, setDayIssue] = useState(() => trialDayIssue(day, false, new Date()));
+  const period = useQuotaWindow(day, closed ? "closed" : "current");
+  const dayIssue = period === "current" ? null : trialDayIssue(day, closed, new Date());
   const panel = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const checkDay = () => setDayIssue(trialDayIssue(day, false, new Date()));
-    const delay = Date.parse(day + "T15:00:00+08:00") - new Date().getTime();
-    // Opening the drawer can itself straddle the cutoff.
-    const timer = delay < 86400000 ? window.setTimeout(checkDay, Math.max(0, delay)) : undefined;
-    window.addEventListener("focus", checkDay);
-    document.addEventListener("visibilitychange", checkDay);
-    return () => {
-      window.clearTimeout(timer);
-      window.removeEventListener("focus", checkDay);
-      document.removeEventListener("visibilitychange", checkDay);
-    };
-  }, [day]);
 
   // On mobile the on-screen keyboard can shrink only the visual viewport.
   useEffect(() => {
@@ -88,7 +77,7 @@ function TrialPanel({ code, name, currency, day, closed, channels, facts, line, 
     };
   }, []);
 
-  const terms = rule.kind === "reference" ? dayIssue ?? rule : rule;
+  const terms = period === "expired" || rule.kind === "reference" ? dayIssue ?? rule : rule;
   return <DialogContent ref={panel} className={styles.panel} showCloseButton={false}>
     <header className={styles.head}>
       <DialogTitle className="flex items-center gap-2">{closed ? "基金详情" : "额度详情与试算"}</DialogTitle>
@@ -102,6 +91,7 @@ function TrialPanel({ code, name, currency, day, closed, channels, facts, line, 
         <div><h3 className="font-semibold">{name}</h3>
         <DialogDescription className="mt-1 text-[13px]">
           {code} · {currency === "CNY" ? "人民币" : "美元"}场外
+          {period === "reference" && " · 仅供当日参考"}
         </DialogDescription></div>
       </div>
       {facts}
@@ -121,7 +111,7 @@ function TrialPanel({ code, name, currency, day, closed, channels, facts, line, 
           <p>{terms.detail}</p>
         </section>}
       {!closed && <>
-        <div className="radar-actions">{line.action}{line.evidence}</div>
+        <div className="radar-actions">{period !== "expired" && line.action}{line.evidence}</div>
         <p className={styles.privacy}><ShieldCheck size={16} aria-hidden />仅在本页计算，不保存、不下单、不修改定投。</p>
       </>}
     </div>

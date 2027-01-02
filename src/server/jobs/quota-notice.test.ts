@@ -85,3 +85,16 @@ it("does not warn at the exact cap or for unrelated scopes, and respects non-deb
   sqlite.prepare(`INSERT INTO dca_quota_reviews(plan_id,execution_on,outcome,planned_amount,daily_limit) VALUES(?,?,'not_debited',100,5)`).run(id,today);
   expect((await notice()).conflicts).toEqual([]);
 });
+
+it("总览不得从有冲突的共用上限推断超额，即使另一份额没有计划", async () => {
+  plan("019441", true, 3);
+  plan("019441", false, 3);
+  upload("019441", "direct", "shared");
+  upload("019441", "agency", "shared");
+  expect((await notice()).conflicts).toMatchObject([{ total: 6, excess: 1 }]);
+  ingestQuotaPayload(sqlite, { schemaVersion: 1, sourceProvider: "test", observedAt: now.toISOString(), collectionRunId: runId,
+    items: [{ fundCode: "019442", channel: "agency", shareClass: "C", currency: "CNY", status: "limited",
+      dailyLimit: 10, effectiveOn: "2026-12-11", quotaScope: "shared", sourceUrl: "https://pdf.dfcfw.com/notice.pdf" }] },
+  crypto.randomUUID(), now);
+  expect((await notice()).conflicts).toEqual([]);
+});

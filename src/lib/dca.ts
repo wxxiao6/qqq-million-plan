@@ -74,6 +74,10 @@ export type DcaShareCandidate = {
   directDailyLimit?: number | null;
   agencyDailyLimit?: number | null;
   closedDays?: Record<DcaChannelKind, string[]>;
+  quotaDate?: string;
+  marketClosed?: boolean;
+  historyChannels?: DcaChannelKind[];
+  evidence?: Partial<Record<DcaChannelKind, { source: string; shared: boolean }>>;
 };
 
 export type DcaPlanView = {
@@ -95,6 +99,8 @@ export type DcaPlanView = {
   monthDay: number | null;
   startDate: string;
   nextDebitDate: string | null;
+  /** Already handled occurrences beyond a gap in the schedule. */
+  handledDates?: string[];
   cutoffPeriod?: "before_15" | "after_15";
   dueToday: boolean;
   status: DcaPlanStatus;
@@ -236,6 +242,7 @@ export function isDcaShareSelectable(
   row: DcaShareCandidate,
   channelKind: DcaChannelKind,
 ): boolean {
+  if (row.marketClosed) return false;
   const status = channelKind === "direct" ? row.directStatus : row.agencyStatus;
   const limit = channelKind === "direct" ? row.directDailyLimit : row.agencyDailyLimit;
   return status === "open" || (status === "limited" && limit != null && Number.isFinite(limit) && limit > 0);
@@ -244,7 +251,9 @@ export function isDcaShareSelectable(
 export function candidatesForChannel(
   candidates: DcaShareCandidate[],
   channelKind: DcaChannelKind,
+  mode: "now" | "history" = "now",
 ): DcaShareCandidate[] {
+  if (mode === "history") return candidates.filter(row => row.historyChannels?.includes(channelKind));
   return candidates.filter((row) => isDcaShareSelectable(row, channelKind));
 }
 
@@ -391,7 +400,7 @@ export function dcaChannelWarning(
 }
 
 export function dcaChannelWarningLabel(warning: DcaChannelWarning | null): string | null {
-  if (warning === "paused") return "该渠道当前暂停";
-  if (warning === "no_cell") return "该渠道暂无额度记录";
+  if (warning === "paused") return "该渠道当日暂停申购";
+  if (warning === "no_cell") return "该渠道当日额度待核实";
   return null;
 }

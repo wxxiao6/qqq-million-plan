@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link, { useSiteHref } from "@/components/site-navigation";
 import { Check, ChevronDown, Loader2, Search } from "lucide-react";
+import { useQuotaWindow } from "@/components/quota/quota-clock";
 import { useDcaQuotaContext } from "@/components/quota/dca-quota-context";
 import { QuotaImpactDetails, QuotaInsufficient, QuotaRuleBasis } from "@/components/quota/quota-impact-details";
 import { FormError } from "@/components/form-error";
@@ -37,8 +38,6 @@ import {
   candidatesForChannel,
   DCA_EDIT_ACCOUNT_UNRESOLVED,
   DCA_FREQUENCIES,
-  dcaChannelWarning,
-  dcaChannelWarningLabel,
   dcaFrequencyLabel,
   normalizeDcaFee,
   calculateDcaFee,
@@ -204,16 +203,18 @@ export function DcaPlanForm({
     });
   }, [account, channelKind, cutoffPeriod, feeKind, feeValue, frequency, initial, monthDay, note, open, weekday]);
 
+  const quotaDate = candidates[0]?.quotaDate ?? today;
+  const period = useQuotaWindow(quotaDate, candidates[0]?.marketClosed ? "closed" : "current", open && !initial);
   const options = useMemo(
-    () => candidatesForChannel(candidates, channelKind),
-    [candidates, channelKind],
+    () => creationMode === "now" && period === "expired" ? [] : candidatesForChannel(candidates, channelKind, creationMode),
+    [candidates, channelKind, creationMode, period],
   );
   const matchingFunds = useMemo(() => {
     const query = fundSearch.trim().toLocaleLowerCase();
     return options.filter((row) => !query || `${row.symbol} ${row.name} ${row.shareClass}`.toLocaleLowerCase().includes(query));
   }, [options, fundSearch]);
 
-  const selected = candidates.find((row) => row.key === (initial ? shareKey(initial.symbol, initial.shareClass) : share));
+  const selected = (initial ? candidates : options).find((row) => row.key === (initial ? shareKey(initial.symbol, initial.shareClass) : share));
   const { names: platformNames } = useNamedPlatforms();
   const platformKey = isNamedPlatformKey(account) ? account : null;
   const identity = initial ?? (selected && { symbol: selected.symbol, shareClass: selected.shareClass, channelKind,
@@ -227,8 +228,7 @@ export function DcaPlanForm({
       ? (selected?.directStatus ?? null)
       : (selected?.agencyStatus ?? null);
   const selectedLimit = identity?.channelKind === "direct" ? selected?.directDailyLimit : selected?.agencyDailyLimit;
-  const warning = selected ? dcaChannelWarning(cellStatus) : null;
-  const warningText = dcaChannelWarningLabel(warning);
+  const evidence = selected?.evidence?.[channelKind];
   const closedDays = selected?.closedDays?.[channelKind];
   const preview = previewDcaCreation({ frequency, startDate, appliedAt, tDate, cutoffPeriod, weekday: Number(weekday), monthDay: Number(monthDay), amount: amount === "" ? NaN : Number(amount) }, initial ? startDate : today, closedDays);
   const validEffective = isISODate(effectiveOn) && effectiveOn >= minimumEffective;
@@ -285,7 +285,7 @@ export function DcaPlanForm({
   function onChannelChange(next: DcaChannelKind) {
     setChannelKind(next);
     setAccount(defaultDcaAccount(next));
-    const nextList = candidatesForChannel(candidates, next);
+    const nextList = candidatesForChannel(candidates, next, creationMode);
     if (!nextList.some((row) => row.key === share)) {
       setShare("");
     }
@@ -428,11 +428,25 @@ export function DcaPlanForm({
                     if (event.key === "ArrowUp") { event.preventDefault(); setFundActiveIndex((index) => Math.max(index - 1, 0)); }
                     if (event.key === "Enter") { event.preventDefault(); if (fundOpen && matchingFunds.length) chooseFund(matchingFunds[fundActiveIndex]?.key ?? matchingFunds[0].key); }
                   }} placeholder="搜索基金名称或代码" className="h-12 pl-9" />
-                  {fundOpen ? <div id={`dca-fund-options-${formId}`} role="listbox" aria-label="基金搜索结果" className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-lg">{matchingFunds.length ? matchingFunds.map((row, index) => <button id={`dca-fund-option-${formId}-${index}`} type="button" role="option" aria-selected={index === fundActiveIndex} key={row.key} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseFund(row.key)} className={`flex w-full gap-3 rounded-lg px-3 py-2 text-left text-sm ${index === fundActiveIndex ? "bg-muted" : "hover:bg-muted/70"}`}><span className="shrink-0 font-mono text-copper">{row.symbol}</span><span className="min-w-0">{row.name}</span></button>) : <p className="px-3 py-4 text-sm text-muted-foreground">该渠道没有匹配的可申购基金。</p>}</div> : null}
+                  {fundOpen ? <div id={`dca-fund-options-${formId}`} role="listbox" aria-label="基金搜索结果" className="absolute z-20 mt-1 max-h-56 w-full overflow-y-auto rounded-xl border border-border bg-card p-1 shadow-lg">{matchingFunds.length ? matchingFunds.map((row, index) => <button id={`dca-fund-option-${formId}-${index}`} type="button" role="option" aria-selected={index === fundActiveIndex} key={row.key} onMouseDown={(event) => event.preventDefault()} onClick={() => chooseFund(row.key)} className={`flex w-full gap-3 rounded-lg px-3 py-2 text-left text-sm ${index === fundActiveIndex ? "bg-muted" : "hover:bg-muted/70"}`}><span className="shrink-0 font-mono text-copper">{row.symbol}</span><span className="min-w-0">{row.name}</span></button>) : <p className="px-3 py-4 text-sm text-muted-foreground">该渠道没有匹配的份额。</p>}</div> : null}
                 </div>}
               </div>
               </>}
-              {!initial && selected ? <p className="text-xs text-muted-foreground">{cellStatus === "paused" ? "暂停申购" : cellStatus === "open" ? "开放申购，限额待核实" : selectedLimit != null ? `参考日限额 ¥${selectedLimit}` : "额度待核实"}{warningText ? ` · ${warningText}` : ""}</p> : !initial ? <p className="text-xs text-muted-foreground">可从当前渠道支持的基金中选择。</p> : null}
+              {!initial && <p className="text-xs leading-relaxed text-muted-foreground" role="status">
+                {creationMode === "history" ? "补录按原平台回单核对，不套用今天的公开限额。" :
+                  period === "expired" ? "额度适用日已变更，请刷新后核对。" :
+                  period === "closed" ? "当日休市，暂无可核实的当日额度。已有计划可切换到补录。" :
+                  <>
+                    适用日 {quotaDate} · 人民币场外 · {channelLabel(channelKind)} · {period === "reference" ? "已过北京 15:00，仅供当日参考" : "北京 15:00 前"}
+                    <br />
+                    {selected ? <>
+                      {cellStatus === "open" ? "开放申购，上限未披露" : `公开日限额 ¥${selectedLimit}`}
+                      {evidence?.shared && "（共用额度）"}
+                      {evidence && <> · <a className="underline" href={evidence.source} target="_blank" rel="noreferrer">查看依据</a></>}
+                      <br />请向购买平台核对实际受理、申购归属日和扣款，其他日期需重新核实。
+                    </> : "仅列当日已核实开放或限额大于零的份额。共用上限冲突的份额待核实。"}
+                  </>}
+              </p>}
               {duplicate ? <p role="status" className="rounded-lg bg-copper/5 p-3 text-xs leading-relaxed text-copper">这个平台已有该基金的{duplicate.status === "paused" ? "暂停" : "进行中"}计划，请取消后编辑或恢复原计划。</p> : null}
             </section>
             <section className="space-y-3" aria-labelledby={`dca-schedule-heading-${formId}`}>

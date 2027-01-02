@@ -35,7 +35,7 @@ function cards(overrides: Partial<CatalogRow>, marketClosed = false, combined = 
   return load(renderToStaticMarkup(<SiteContext value="mobile">
     <FundTable rows={currentQuotaRows([original], today)} channel="agency" today={today}
       personal={{ "016452:agency": { ownPlanCount: 1, shared: true, currency: "CNY", state: "ready", remaining: 0,
-        recorded: 150, scheduled: 400, excess: 50, details: [] } }}
+        recorded: 150, pendingReview: 0, scheduled: 400, excess: 50, details: [] } }}
       sourceRows={new Map([[original.code, original]])} scopes={new Map()} rules={{}} impacts={[]} assessments={[]}
       channels={combined ? ["agency", "direct"] : undefined} marketClosed={marketClosed}
       query={{ channel: "agency", usdChannel: "direct", status: "all", sort: "quota", type: "all", q: original.code }} />

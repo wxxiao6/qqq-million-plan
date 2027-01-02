@@ -112,7 +112,7 @@
   .op-wallet { order:3; padding-top:11px; }
   .op-wallet:after { top:6px; }
   .op-wallet .op-plastic { min-height:142px; }
-  .op-wallet .op-between:last-child small:last-child { display:none; }
+  .op-wallet .op-between:last-child { padding-right:94px; flex-wrap:wrap; }
   .op-wallet b { font-size:26px; max-width:66%; }
   .op-wallet .op-pill { position:absolute; right:15px; bottom:16px; font-size:12px; padding:0 12px; min-height:40px; }
   .op-mini { order:4; }

@@ -10,7 +10,7 @@ import { isNamedPlatformKey, namedPlatformNames } from "@/lib/named-platform";
 import { loadNamedPlatforms } from "@/server/platforms/read";
 import { reviewPlans } from "@/lib/plan-review";
 import { assessQuotaImpacts, nextQuotaInstallments } from "@/lib/quota-impact";
-import { quotaRule } from "@/lib/nasdaq-quota-summary";
+import { currentQuotaRows, quotaRule } from "@/lib/nasdaq-quota-summary";
 import { salesDetails } from "@/lib/sales-channel-filter";
 import { getDcaBoard, listDcaExecutionHistory } from "@/server/dca";
 import { listNasdaqHoldingManagers } from "@/server/ledger";
@@ -33,11 +33,11 @@ export async function loadDcaPage(site: Site, searchParams: Promise<Record<strin
   const today = beijingTodayISO();
   const data = process.env.CLOUDFLARE_RUNTIME === "1" ? (async () => {
     const { getCloudflareContext } = await import("@opennextjs/cloudflare");
-    return readDcaDashboardD1((getCloudflareContext().env as unknown as { DB: ReadD1 }).DB);
+    return readDcaDashboardD1((getCloudflareContext().env as unknown as { DB: ReadD1 }).DB, owner.id);
   })() : (() => {
-    const board = getDcaBoard();
+    const board = getDcaBoard(owner.id);
     const planIds = new Set(board.plans.map((plan) => plan.id));
-    return { board, records: listDcaExecutionHistory().filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
+    return { board, records: listDcaExecutionHistory(owner.id).filter((record) => planIds.has(record.planId)), managers: listNasdaqHoldingManagers() };
   })();
   const database = await fundDatabase();
   const [{ board, records, managers }, named, quotaReviews] = await Promise.all([
@@ -47,7 +47,7 @@ export async function loadDcaPage(site: Site, searchParams: Promise<Record<strin
   const funds = params.add === "1" || installments.length ? await listNasdaqFundsForRuntime() : [];
   const rules = installments.length ? await readQuotaImpactRules(database, funds, today) : {};
   const prefill = resolveDcaAddPrefill(params, board.candidates, (candidate, channel) => {
-    const fund = funds.find((row) => row.code === candidate.symbol && row.shareClass === candidate.shareClass);
+    const fund = currentQuotaRows(funds, today).find((row) => row.code === candidate.symbol && row.shareClass === candidate.shareClass);
     if (!fund || fund.venue !== "otc" || fund.currency !== "CNY" || !isDcaShareSelectable(candidate, channel)) return false;
     const rule = quotaRule(fund, channel, today);
     return rule.state === "open" || (rule.state === "limited" && (rule.limit ?? 0) > 0);

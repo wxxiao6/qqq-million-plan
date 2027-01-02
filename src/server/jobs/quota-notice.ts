@@ -1,3 +1,5 @@
+import { currentQuotaRows, documentedQuotaPool } from "@/lib/nasdaq-quota-summary";
+import { CATALOG_ROWS_SQL, type CatalogRow } from "../funds/catalog";
 import { dcaInstallments } from "@/lib/dca-schedule";
 import { beijingTodayISO, shiftISO } from "@/lib/format";
 import { beijingClock } from "@/lib/job-schedule";
@@ -108,8 +110,20 @@ export async function readQuotaNotice(db: ReconcileD1, userId: string | null, no
   notice.gaps.sort((a, b) => b.date.localeCompare(a.date));
   if (trading(today)) {
     const { impacts } = assessQuotaImpacts({ today, rules, installments });
-    for (const { plans: members, rule, total, excess } of impacts) {
-      if (!rule.pool || rule.limit == null || new Set(members.map(m => m.id)).size < 2) continue;
+    const shared = impacts.filter(item => item.rule.pool && new Set(item.plans.map(m => m.id)).size > 1);
+    if (!shared.length) return notice;
+    // Receipts cover only the user's plans here. Before showing a numeric
+    // warning, check the full public pool, including shares without a plan.
+    const [catalog] = await db.batch([db.prepare(CATALOG_ROWS_SQL).bind()]);
+    const current = currentQuotaRows(catalog.results as CatalogRow[], today);
+    const byCode = new Map(current.map(row => [row.code, row]));
+    for (const { plans: members, rule, total, excess } of shared) {
+      const pools = new Set(members.map(({ symbol, channelKind }) => {
+        const row = byCode.get(symbol);
+        if (!row || row.currency !== "CNY" || row[`${channelKind}DailyLimit`] !== rule.limit) return null;
+        return documentedQuotaPool(row, channelKind);
+      }));
+      if (rule.limit == null || pools.has(null) || pools.size !== 1) continue;
       notice.conflicts.push({ date: today, funds: [...new Set(members.map(m => `${m.name}（${m.symbol}）`))],
         codes: [...new Set(members.map(m => m.symbol))],
         channels: [...new Set(members.map(m => m.channelKind))], total, limit: rule.limit, excess });

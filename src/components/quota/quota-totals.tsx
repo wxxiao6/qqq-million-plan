@@ -1,7 +1,9 @@
+import { quotaWindow } from "@/lib/quota-trial";
+import { QuotaClock, QuotaLabel } from "./quota-clock";
 import { formatMoney } from "@/lib/format";
 import { sumMoney } from "@/lib/decimal";
 import {
-  estimatePurchasableQuota, sharedQuotaPools, sumVerifiedQuota, type QuotaSummaryRow,
+  currentQuotaRows, estimatePurchasableQuota, hasQuotaConflict, sharedQuotaPools, sumVerifiedQuota, type QuotaSummaryRow,
 } from "@/lib/nasdaq-quota-summary";
 
 export function QuotaTotals({ rows, visibleCodes, today, typeLabel, filtered, usdCount, currency = "CNY", marketClosed }: {
@@ -17,11 +19,12 @@ export function QuotaTotals({ rows, visibleCodes, today, typeLabel, filtered, us
   if (!rows.length || !visibleCodes.size) return null;
   const date = <time dateTime={today}>{today} · 北京时间</time>;
   if (marketClosed) return <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
-    <span>{typeLabel} · 人民币场外</span>{date}
+    <span>{typeLabel} · {currency === "USD" ? "美元" : "人民币"}场外</span>{date}
   </div>;
 
   const label = currency === "USD" ? "美元" : "人民币";
   const money = (n: number) => currency === "CNY" ? formatMoney(n) : formatMoney(n).replace("¥","US$");
+  rows = currentQuotaRows(rows, today);
   const total = estimatePurchasableQuota(rows);
   const direct = sumVerifiedQuota(rows.filter((row) => row.directStatus !== "unavailable"), "direct");
   const agency = sumVerifiedQuota(rows.filter((row) => row.agencyStatus !== "unavailable"), "agency");
@@ -32,10 +35,14 @@ export function QuotaTotals({ rows, visibleCodes, today, typeLabel, filtered, us
   const directLimit = (subset ? sumVerifiedQuota(visibleRows, "direct") : direct).quotaGroups > 0;
   const agencyLimit = (subset ? sumVerifiedQuota(visibleRows, "agency") : agency).quotaGroups > 0;
   const allAmount = direct.quotaGroups || agency.quotaGroups ? money(total.total) : "—";
-  const note = !directLimit && !agencyLimit ? "暂无可计入的限额，请查看渠道状态。" :
+  const conflict = visibleRows.some(hasQuotaConflict);
+  const note = !conflict && !directLimit && !agencyLimit ? "暂无可计入的限额，请查看渠道状态。" :
     subset && directLimit !== agencyLimit ? `仅计入已核实的${directLimit ? "直销" : "代销"}限额。` : null;
 
   return <section aria-label={label + "场外额度统计"} className="radar-totals">
+    <QuotaClock day={today} initial={quotaWindow(today, false, new Date())}>
+      <p className="quota-note col-span-full">公开限额 · 适用日 {today} · <QuotaLabel reference="仅供当日参考，请重新核对申购归属日">北京时间 15:00 前可试算</QuotaLabel> · 未扣个人占用</p>
+    </QuotaClock>
     <dl className="quota-amounts">
       <div className="op-plastic">
         <dt>当前筛选小计</dt>
@@ -58,6 +65,6 @@ export function QuotaTotals({ rows, visibleCodes, today, typeLabel, filtered, us
         {usdCount > 0 && <p>美元 {usdCount} 只另列</p>}
       </div>
     </details>
-    {note && <p className="quota-note">{note}</p>}
+    {(conflict || note) && <p className="quota-note col-span-full">{conflict && "共用额度待核实，上限不一致的组未计入。"}{note}</p>}
   </section>;
 }

@@ -2,8 +2,9 @@ import { isLegalDcaAccount, resolveDcaDestination, type DcaPlanView } from "./dc
 import { nextDcaInstallment, type DcaInstallment } from "./dca-schedule";
 import { decimal, roundMoney, sumMoney } from "./decimal";
 import { beijingDateISOFromInstant, isISODate } from "./format";
-import { documentedQuotaPool, QUOTA_CHANNELS, quotaEvidenceUrl, quotaRule, type QuotaSummaryRow } from "./nasdaq-quota-summary";
+import { currentQuotaRows, documentedQuotaPool, QUOTA_CHANNELS, quotaEvidenceUrl, quotaRule, type QuotaSummaryRow } from "./nasdaq-quota-summary";
 import { purchasePlatform } from "./purchase-platform";
+import { scheduledMarketClosure } from "./us-stock-session";
 import { subscriptionDate } from "./subscription-date";
 import { defaultQuotaScope, type ChannelKind } from "./quota-math";
 
@@ -42,10 +43,11 @@ function observedRule(observation: QuotaObservation, today: string): DatedQuotaR
 }
 
 /** Today's collection is date-specific. Only independently dated notices extend into future days. */
-export function buildQuotaRuleIndex(funds: QuotaImpactFund[], observations: QuotaObservation[], today: string): QuotaRuleIndex {
+export function buildQuotaRuleIndex(funds: QuotaImpactFund[], observations: QuotaObservation[], today: string, marketClosed = false): QuotaRuleIndex {
   const index: QuotaRuleIndex = {};
-  const fundByCode = new Map(funds.filter((fund) => fund.venue === "otc").map((fund) => [fund.code, fund]));
-  for (const fund of fundByCode.values()) {
+  const fundByCode = new Map(currentQuotaRows(funds.filter((fund) => fund.venue === "otc"), today).map((fund) => [fund.code, fund]));
+  const closed = marketClosed || scheduledMarketClosure(today);
+  for (const fund of closed ? [] : fundByCode.values()) {
     for (const channel of QUOTA_CHANNELS) {
       const daily = quotaRule(fund, channel, today);
       if (daily.state === "unknown" || !daily.source) continue;
@@ -59,6 +61,7 @@ export function buildQuotaRuleIndex(funds: QuotaImpactFund[], observations: Quot
     const { code, channel, shareClass, currency, effectiveOn } = observation;
     const fund = fundByCode.get(code);
     if (!fund || fund.shareClass !== shareClass || fund.currency !== currency || effectiveOn < today) continue;
+    if (effectiveOn === today && (closed || fund[`${channel}QuotaConflict`])) continue;
     const availability = fund[`${channel}Status`];
     if (availability === "unavailable" || (observation.status !== "paused" && availability !== "verified")) continue;
     const dated = observedRule(observation, today);

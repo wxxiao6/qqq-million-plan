@@ -25,7 +25,10 @@ import {
   type DcaShareClass,
 } from "@/lib/dca";
 import { getDb } from "../db";
-import { listEffectiveQuotaCells } from "../funds/effective-quotes";
+import { listNasdaqFunds, type CatalogRow } from "../funds/catalog";
+import { quotaScopes } from "@/lib/quota-trial";
+import { currentQuotaRows, documentedQuotaPool, quotaEvidenceUrl } from "@/lib/nasdaq-quota-summary";
+import { scheduledMarketClosure } from "@/lib/us-stock-session";
 import { beijingDateISOFromInstant, beijingTodayISO, isISODate, shiftISO } from "@/lib/format";
 import { createPendingSubscription } from "../ledger/pending";
 import { dcaTermsOn, nextDcaScheduleInstallment } from "@/lib/dca-schedule";
@@ -83,19 +86,13 @@ export type UniverseRow = {
   name: string;
   currency: "CNY" | "USD";
   market_type: "otc" | "etf" | "lof";
+  market_closed?: string;
   direct_closed?: string;
   agency_closed?: string;
 };
 
-export type CellRow = {
-  symbol: string;
-  share_class: string;
-  channel_kind: DcaChannelKind;
-  status: string;
-  daily_limit: number | null;
-};
-
 export const DCA_UNIVERSE_SQL = `SELECT code AS symbol, share_class, name,
+        (SELECT json_group_array(substr(key,18)) FROM app_kv WHERE key LIKE 'us-market-closed:%') AS market_closed,
         ${closuresSql("f.code", "f.share_class", "'direct'")} AS direct_closed,
         ${closuresSql("f.code", "f.share_class", "'agency'")} AS agency_closed
        FROM nasdaq_funds f
@@ -104,30 +101,36 @@ export const DCA_UNIVERSE_SQL = `SELECT code AS symbol, share_class, name,
 
 function loadCandidates(): DcaShareCandidate[] {
   const universe = getDb().prepare(DCA_UNIVERSE_SQL).all() as UniverseRow[];
-  return buildDcaCandidates(universe, listEffectiveQuotaCells(getDb()));
+  return buildDcaCandidates(universe, listNasdaqFunds(getDb()));
 }
 
-export function buildDcaCandidates(universe: UniverseRow[], cells: CellRow[]): DcaShareCandidate[] {
-  const cellMap = new Map<string, CellRow>();
-  for (const cell of cells) {
-    cellMap.set(
-      `${cell.symbol}:${cell.share_class}:${cell.channel_kind}`,
-      cell,
-    );
-  }
-  return universe.map((row) => ({
-    symbol: row.symbol,
-    shareClass: row.share_class,
-    name: row.name,
-    key: `${row.symbol}:${row.share_class}`,
-    closedDays: { direct: JSON.parse(row.direct_closed ?? "[]"), agency: JSON.parse(row.agency_closed ?? "[]") },
-    directStatus:
-      cellMap.get(`${row.symbol}:${row.share_class}:direct`)?.status ?? null,
-    agencyStatus:
-      cellMap.get(`${row.symbol}:${row.share_class}:agency`)?.status ?? null,
-    directDailyLimit: cellMap.get(`${row.symbol}:${row.share_class}:direct`)?.daily_limit ?? null,
-    agencyDailyLimit: cellMap.get(`${row.symbol}:${row.share_class}:agency`)?.daily_limit ?? null,
-  }));
+export function buildDcaCandidates(universe: UniverseRow[], funds: CatalogRow[], today = beijingTodayISO()): DcaShareCandidate[] {
+  const closed = scheduledMarketClosure(today) || JSON.parse(universe[0]?.market_closed ?? "[]").includes(today);
+  const quotes = currentQuotaRows(funds.filter(f => f.venue === "otc" && f.currency === "CNY"), today);
+  const scopes = quotaScopes(quotes);
+  const byKey = new Map(quotes.map(f => [`${f.code}:${f.shareClass}`, f]));
+  return universe.map(row => {
+    const key = `${row.symbol}:${row.share_class}`;
+    const fund = byKey.get(key);
+    const evidence: DcaShareCandidate["evidence"] = {};
+    for (const channel of ["direct", "agency"] as const) {
+      if (closed || !fund?.[`${channel}TradeStatus`]) continue;
+      const source = quotaEvidenceUrl(fund[`${channel}QuoteSourceUrl`]);
+      const pool = documentedQuotaPool(fund, channel);
+      if (source) evidence[channel] = { source, shared: (scopes.get(pool ?? "")?.length ?? 0) > 1 };
+    }
+    return {
+      key, symbol: row.symbol, shareClass: row.share_class, name: row.name,
+      closedDays: { direct: JSON.parse(row.direct_closed ?? "[]"), agency: JSON.parse(row.agency_closed ?? "[]") },
+      quotaDate: today, marketClosed: closed, evidence,
+      // Recording historical purchases is independent of today's limit.
+      historyChannels: (["direct", "agency"] as const).filter(channel => fund && fund[`${channel}Status`] !== "unavailable"),
+      directStatus: closed ? null : fund?.directTradeStatus ?? null,
+      agencyStatus: closed ? null : fund?.agencyTradeStatus ?? null,
+      directDailyLimit: closed ? null : fund?.directDailyLimit ?? null,
+      agencyDailyLimit: closed ? null : fund?.agencyDailyLimit ?? null,
+    };
+  });
 }
 
 function cellStatusFor(
@@ -155,6 +158,7 @@ function mapPlan(row: PlanRow, candidates: DcaShareCandidate[], recordedDates: s
   const terms = dcaTermsOn(schedule, (row.ended_at && beijingDateISOFromInstant(row.ended_at)) || today);
   const from = row.imported_through ? shiftISO(row.imported_through, 1) : row.start_date;
   const nextDebitDate = nextDcaScheduleInstallment(schedule, from, recordedDates)?.date ?? null;
+  const handledDates = nextDebitDate ? recordedDates.filter(date => date > nextDebitDate) : [];
   return {
     id: row.id,
     exposure: row.exposure ?? "nasdaq",
@@ -174,6 +178,7 @@ function mapPlan(row: PlanRow, candidates: DcaShareCandidate[], recordedDates: s
     monthDay: terms.monthDay,
     startDate: row.start_date,
     nextDebitDate,
+    ...(handledDates.length && { handledDates }),
     cutoffPeriod: terms.cutoffPeriod,
     dueToday: row.status === "active" && nextDebitDate === today,
     status: row.ended_at ? "ended" : row.status,
@@ -182,7 +187,7 @@ function mapPlan(row: PlanRow, candidates: DcaShareCandidate[], recordedDates: s
     schedule: schedule.revisions.length || schedule.first || schedule.closedDays ? schedule : undefined,
     scheduleRevision: row.schedule_revision ?? 0,
     channelWarning:
-      (row.exposure ?? "nasdaq") === "nasdaq" ? dcaChannelWarning(status) : null,
+      (row.exposure ?? "nasdaq") === "nasdaq" && !candidates[0]?.marketClosed ? dcaChannelWarning(status) : null,
   };
 }
 
@@ -190,20 +195,22 @@ export function listDcaShareCandidates(): DcaShareCandidate[] {
   return loadCandidates();
 }
 
-export const DCA_PLANS_SQL = `SELECT p.id, p.exposure, p.symbol, p.share_class, f.name, p.channel_kind, p.account, p.platform_key,
+export const dcaPlansSql = (scoped: boolean) => `SELECT p.id, p.exposure, p.symbol, p.share_class, f.name, p.channel_kind, p.account, p.platform_key,
               p.amount, p.invested_total, p.fee_kind, p.fee_value, p.frequency, p.weekday,
               p.month_day, p.start_date, p.next_debit_date, p.imported_through, p.cutoff_period, p.status, p.ended_at, p.note, p.schedule_revision,
               p.first_t_date,p.first_t_source,p.first_application_on,p.first_execution_on,p.first_cutoff_period, ${dcaRevisionsSql("p")} AS revisions_json, ${closuresSql()} AS closures_json
        FROM dca_plans p LEFT JOIN nasdaq_funds f ON f.code = p.symbol
-       WHERE p.exposure = 'nasdaq' ORDER BY p.id`;
-export const DCA_RECORDED_DATES_SQL = `SELECT dca_plan_id, COALESCE(execution_on, recorded_on) AS date
-    FROM positions WHERE dca_plan_id IS NOT NULL UNION SELECT plan_id,execution_on FROM dca_quota_reviews`;
+       WHERE p.exposure = 'nasdaq' ${scoped ? 'AND p.user_id=?' : ''} ORDER BY p.id`;
+export const dcaRecordedDatesSql = (scoped: boolean) => `SELECT dca_plan_id, COALESCE(execution_on, recorded_on) AS date
+    FROM positions WHERE dca_plan_id IS NOT NULL ${scoped ? "AND user_id=?" : ""}
+    UNION SELECT r.plan_id,r.execution_on FROM dca_quota_reviews r
+    ${scoped ? "JOIN dca_plans p ON p.id=r.plan_id WHERE p.user_id=?" : ""}`;
 export type DcaRecordedDate = { dca_plan_id: number; date: string | null };
 
-export function listDcaPlans(): DcaPlanView[] {
-  const candidates = loadCandidates();
-  const rows = getDb().prepare(DCA_PLANS_SQL).all() as PlanRow[];
-  const executions = getDb().prepare(DCA_RECORDED_DATES_SQL).all() as DcaRecordedDate[];
+export function listDcaPlans(userId?: string, candidates = loadCandidates()): DcaPlanView[] {
+  const scoped = userId !== undefined;
+  const rows = getDb().prepare(dcaPlansSql(scoped)).all(...(scoped ? [userId] : [])) as PlanRow[];
+  const executions = getDb().prepare(dcaRecordedDatesSql(scoped)).all(...(scoped ? [userId, userId] : [])) as DcaRecordedDate[];
   return buildDcaPlans(rows, candidates, executions);
 }
 
@@ -228,9 +235,9 @@ export function buildDcaPlans(rows: PlanRow[], candidates: DcaShareCandidate[], 
   }));
 }
 
-export function getDcaBoard(): DcaBoard {
+export function getDcaBoard(userId?: string): DcaBoard {
   const candidates = loadCandidates();
-  const plans = listDcaPlans();
+  const plans = listDcaPlans(userId, candidates);
   return {
     plans,
     candidates,
@@ -263,17 +270,19 @@ export function listDcaFeeDetails(): DcaFeeDetail[] {
   return listDcaExecutionHistory().filter((record) => record.status === "pending" || record.status === "settled");
 }
 
-export const DCA_HISTORY_SQL = `SELECT p.id AS position_id, p.dca_plan_id, p.symbol, p.account, p.platform_key,
+export const dcaHistorySql = (scoped: boolean) => `SELECT p.id AS position_id, p.dca_plan_id, p.symbol, p.account, p.platform_key,
               p.recorded_on, p.t_date, p.execution_on, p.application_on, COALESCE(p.cash_debited, p.cost) AS cash_debited,
               COALESCE(p.fee_amount, 0) AS fee_amount, p.cost AS subscription_amount,
               p.status, p.auto_generated, (p.auto_generated=0 AND p.cash_debited IS NOT NULL) AS debit_verified, p.cutoff_period
        FROM positions p
        JOIN dca_plans d ON d.id = p.dca_plan_id AND d.exposure = 'nasdaq'
        WHERE p.status IN ('pending', 'settled', 'failed', 'cancelled')
+         ${scoped ? "AND p.user_id=? AND d.user_id=p.user_id" : ""}
        ORDER BY COALESCE(p.execution_on, p.recorded_on) DESC, p.id DESC`;
 
-export function listDcaExecutionHistory(): DcaFeeDetail[] {
-  return mapDcaHistory(getDb().prepare(DCA_HISTORY_SQL).all());
+export function listDcaExecutionHistory(userId?: string): DcaFeeDetail[] {
+  const scoped = userId !== undefined;
+  return mapDcaHistory(getDb().prepare(dcaHistorySql(scoped)).all(...(scoped ? [userId] : [])));
 }
 
 export function mapDcaHistory(rows: unknown[]): DcaFeeDetail[] {

@@ -1,6 +1,8 @@
 import { Suspense } from "react";
 import Link from "@/components/site-navigation";
 import { TemperatureLink } from "@/components/market/temperature-link";
+import { QuotaClock, QuotaLabel } from "@/components/quota/quota-clock";
+import { quotaWindow } from "@/lib/quota-trial";
 import { QuotaRefresh } from "@/components/quota/quota-refresh";
 import { HoldingsDataDialog } from "@/components/holdings/holdings-forms";
 import { OverviewAttention } from "@/components/overview/overview-attention";
@@ -19,7 +21,7 @@ import { fundDatabase } from "@/server/funds/database";
 import { readQuotaDailyStatus } from "@/server/jobs/quota-status";
 import { loadCompositeHistory } from "@/server/market/nasdaq-composite";
 import { closingQuote, formatIndex } from "@/lib/nasdaq-composite";
-import { currentQuotaRows, estimatePurchasableQuota, sumVerifiedQuota } from "@/lib/nasdaq-quota-summary";
+import { currentQuotaRows, estimatePurchasableQuota, hasQuotaConflict, sumVerifiedQuota } from "@/lib/nasdaq-quota-summary";
 import { beijingTodayISO, formatMoney } from "@/lib/format";
 import { loginHref } from "@/lib/auth-navigation";
 import { RECORD_STATE_LABELS, recordAmountLabel } from "@/lib/record-filters";
@@ -36,7 +38,7 @@ async function publicQuota() {
   const total = estimatePurchasableQuota(rows);
   const known = sumVerifiedQuota(rows,"direct").quotaGroups || sumVerifiedQuota(rows,"agency").quotaGroups;
   return { date:status.date, closed:false, text:known ? formatMoney(total.total) : "暂无可计入额度",
-    note:total.totalShares + " 只人民币份额" };
+    note:`${total.coveredShares}/${total.totalShares} 只核实限额或暂停${rows.some(hasQuotaConflict) ? " · 共用额度待核实" : ""}` };
 }
 
 async function MarketMini() {
@@ -63,9 +65,12 @@ export async function Dashboard({ mobile }: { mobile: boolean }) {
   const wallet = <div className="op-wallet">
     <Link href="/quota" className="op-plastic">
       <div className="op-between">纳指 100 · 人民币场外<i>Nasdaq</i></div>
-      <div><small>{quota?.closed ? "美股市场状态" : "今日可投额度 · 去重"}</small>
+      <div><small>{quota?.closed ? "美股市场状态" : <>公开限额汇总 · 去重 · 未扣个人占用
+        {quota && <QuotaClock day={quota.date} initial={quotaWindow(quota.date, false, new Date())}>
+          <br />适用日 {quota.date} · <QuotaLabel reference="仅供当日参考">北京 15:00 前</QuotaLabel>
+        </QuotaClock>}</>}</small>
         <b>{quota?.text ?? "暂时无法读取"}</b></div>
-      <div className="op-between"><small>{quota?.note ?? "请稍后重试"}</small><small>{quota?.date.slice(5).replace("-","/")}</small></div>
+      <div className="op-between"><small>{quota?.note ?? "请稍后重试"}</small>{quota?.closed && <small>{quota.date}</small>}</div>
     </Link>
     <Link href="/quota" className="op-pill"><Icon name="quota" />查看额度</Link>
   </div>;

@@ -24,6 +24,7 @@ export function filterDcaBySalesChannel<T extends { planId: number }>(
 /** Outstanding plan dates within a month, using the same recurrence as the ledger. */
 export function plannedDcaDates(plan: DcaPlanView, month: string, recordedDates: readonly string[] = []): string[] {
   if (plan.status !== "active" || !plan.nextDebitDate) return [];
+  if (plan.handledDates) recordedDates = [...recordedDates, ...plan.handledDates];
   const first = `${month}-01`;
   const [year, monthNumber] = month.split("-").map(Number);
   const nextMonth = monthNumber === 12 ? `${year + 1}-01-01` : `${year}-${String(monthNumber + 1).padStart(2, "0")}-01`;

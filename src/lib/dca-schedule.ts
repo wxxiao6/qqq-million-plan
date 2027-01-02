@@ -72,6 +72,7 @@ export function nextDcaScheduleInstallment(schedule: DcaSchedule, from: string, 
 /** Outstanding installment from the supplied date for an active plan. */
 export function nextDcaInstallment(plan: DcaPlanView, from?: string, recordedDates?: readonly string[]): DcaInstallment | null {
   if (plan.status !== "active" || !plan.nextDebitDate) return null;
+  if (plan.handledDates) recordedDates = [...(recordedDates ?? []), ...plan.handledDates];
   const first = from && from > plan.nextDebitDate ? from : plan.nextDebitDate;
   if (plan.schedule) return nextDcaScheduleInstallment(plan.schedule, first, recordedDates);
   if ((plan.frequency === "weekly" || plan.frequency === "biweekly") && (plan.weekday ?? 1) > 5) return null;

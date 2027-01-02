@@ -155,10 +155,12 @@ describe("今日额度口径", () => {
       directQuoteObservedAt: "2026-11-08T15:59:59Z" }, "direct", today).state).toBe("unknown");
   });
 
-  it("不把隐藏份额的共用额度重复计入筛选小计", () => {
+  it("共用上限冲突不能用较小值代替核验，隐藏份额后仍待核实", () => {
     const funds = currentQuotaRows([daily(row("001003", 30, "合并")), daily(row("001004", 20, "合并"))], today);
-    expect(sumVerifiedQuota(funds, "direct", new Set(["001003"])).total).toBe(20);
-    expect(estimatePurchasableQuota(funds).total).toBe(20);
+    expect(sumVerifiedQuota(funds, "direct", new Set(["001003"]))).toMatchObject({ quotaGroups: 0, coveredShares: 0 });
+    expect(estimatePurchasableQuota(funds)).toMatchObject({ total: 0, coveredShares: 0 });
+    expect(sharedQuotaPools(funds).size).toBe(0);
+    expect(quotaRule(funds[0], "direct", today)).toMatchObject({ state: "unknown", conflict: true, limit: null });
   });
 
   it("同名范围不会合并不同币种、来源或陈旧规则", () => {

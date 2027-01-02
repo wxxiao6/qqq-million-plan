@@ -1,6 +1,6 @@
 import { load } from "cheerio";
 import { renderToStaticMarkup } from "react-dom/server";
-import { expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { useAmountVisibility } from "@/components/amount-visibility";
 import { buildPersonalQuota, type QuotaPlan } from "@/lib/personal-quota";
 import type { CatalogRow } from "@/server/funds/catalog";
@@ -13,6 +13,9 @@ import { currentQuotaRows } from "@/lib/nasdaq-quota-summary";
 vi.mock("@/components/amount-visibility", () => ({ useAmountVisibility: vi.fn(() => true) }));
 
 const today = "2026-11-04";
+beforeEach(() => vi.useFakeTimers({ toFake: ["Date"], now: new Date(today + "T14:59:00+08:00") }));
+afterEach(() => vi.useRealTimers());
+
 const fund: CatalogRow = {
   code: "000001", name: "示例指数 A", manager: "示例基金", currency: "CNY", venue: "otc", theme: "nasdaq_100",
   shareClass: "A", productType: "index", marketType: "otc", minOrder: 1, observedOn: today,
@@ -219,17 +222,52 @@ it("keeps expired source amounts out of the group even if they still exist on th
 });
 
 it("keeps the fallback snapshot read-only without a live group, personal count or trial", () => {
-  vi.useFakeTimers();
-  try {
-    for (const day of ["2027-01-04", "2027-01-02"]) {
-      vi.setSystemTime(new Date(day + "T01:00:00Z"));
-      const $ = load(renderToStaticMarkup(<PublicQuotaSnapshot search="016452" />));
-      expect($("[role=alert]").text()).toContain("只读模式");
-      expect($(".snapshot-list tbody tr")).toHaveLength(1);
-      expect($(".radar-company,.radar-view,.radar-open,.quota-amounts")).toHaveLength(0);
-      expect($("body").text()).not.toMatch(/已定投|去重可投|试算/);
-      if (day === "2027-01-04") expect($("[role=alert]").text()).toContain("金额仅代表快照当天");
-      else expect($(".snapshot-list td")).toHaveLength(0);
+  for (const day of ["2027-01-04", "2027-01-02"]) {
+    vi.setSystemTime(new Date(day + "T01:00:00Z"));
+    const $ = load(renderToStaticMarkup(<PublicQuotaSnapshot search="016452" />));
+    expect($("[role=alert]").text()).toContain("只读模式");
+    expect($(".snapshot-list tbody tr")).toHaveLength(1);
+    expect($(".radar-company,.radar-view,.radar-open,.quota-amounts")).toHaveLength(0);
+    expect($("body").text()).not.toMatch(/已定投|去重可投|试算/);
+    if (day === "2027-01-04") expect($("[role=alert]").text()).toContain("金额仅代表快照当天");
+    else expect($(".snapshot-list td")).toHaveLength(0);
+  }
+});
+
+it("搜索后列表、公司、试算和小计一起排除冲突组，不影响其余组", () => {
+  vi.setSystemTime(new Date(today + "T14:59:00+08:00"));
+  const a = { ...fund, agencyLimitScope: "shared", directStatus: "unavailable" as const };
+  const original = [a, { ...a, code: "000002", shareClass: "C" as const, agencyDailyLimit: 50 },
+    { ...a, code: "000003", agencyLimitScope: "independent", agencyDailyLimit: 30 }];
+  const rows = currentQuotaRows(original, today);
+  const personal = buildPersonalQuota(original, [agency], [], today);
+  const item = table([], rows[0], { personal, sourceRows: new Map(original.map(r => [r.code, r])) });
+  const $ = load(renderToStaticMarkup(<>
+    <QuotaTotals rows={original} visibleCodes={new Set([a.code])} today={today} typeLabel="示例" filtered usdCount={0} />
+    {item}
+  </>));
+  expect($(".quota-amounts dd").map((_, el) => $(el).text()).get()).toEqual(["—", "¥30.00"]);
+  expect($(".company-limit strong").text()).toBe("—");
+  expect($(".radar-fund").text()).toContain("共用额度待核实");
+  expect(personal["000001:agency"].remaining).toBeNull();
+  const [line] = fundGroups(item.props)[0].rows[0].channelRows;
+  expect(line.trial).toMatchObject({ kind: "unavailable", title: "共用额度待核实" });
+  expect(renderToStaticMarkup(line.action)).not.toContain("新增定投");
+});
+
+it("适用日 14:59 可试算，15:00 仅保留公开上限参考", () => {
+  for (const time of ["14:59", "15:00"]) {
+    vi.setSystemTime(new Date(today + "T" + time + ":00+08:00"));
+    const $ = load(renderToStaticMarkup(<>
+      <QuotaTotals rows={[fund]} visibleCodes={new Set([fund.code])} today={today} typeLabel="示例" filtered usdCount={0} />
+      {table([])}
+    </>));
+    expect($(".radar-totals").text()).toContain("公开限额");
+    expect($(".radar-totals").text()).toContain(today);
+    if (time === "14:59") expect($(".radar-open").text()).toContain("试算");
+    else {
+      expect($(".radar-totals").text()).toContain("仅供当日参考");
+      expect($(".radar-company").text()).not.toMatch(/可申购|去重可投|试算/);
     }
-  } finally { vi.useRealTimers(); }
+  }
 });

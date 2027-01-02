@@ -1,7 +1,7 @@
 import type Database from "better-sqlite3";
 import { listNasdaqFunds, type CatalogRow } from "./catalog";
 
-/** All consumers read the current structured quota projection. */
+/** Legacy holdings board keeps the last observation and its own staleness label. */
 export function listEffectiveQuotaCells(database: Database.Database) {
   return effectiveQuotaCells(listNasdaqFunds(database));
 }

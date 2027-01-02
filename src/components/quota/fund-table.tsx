@@ -2,7 +2,8 @@ import { formatBeijingDateTime, formatNav, formatPercent, fundNavDisplayDate } f
 import { QuotaImpactDetails, QuotaInsufficient, QuotaRuleBasis } from "@/components/quota/quota-impact-details";
 import { EvidenceDialog } from "@/components/quota/evidence-dialog";
 import { QuotaTrial } from "@/components/quota/quota-trial";
-import { trialDayIssue, trialRule, type TrialMember } from "@/lib/quota-trial";
+import { QuotaClock, QuotaLabel } from "./quota-clock";
+import { quotaWindow, trialDayIssue, trialRule, type TrialMember } from "@/lib/quota-trial";
 import Link from "@/components/site-navigation";
 import { defaultDcaAccount } from "@/lib/dca";
 import { dcaAddHref } from "@/lib/dca-navigation";
@@ -89,9 +90,9 @@ export function fundSortLinks({ query }: FundListProps) {
   return {
     quotaSort, trackingSort,
     quota: <Link href={quotaHref(query, { sort: sort === "quota" ? "quota_asc" : "quota" })} scroll={false}
-          aria-label={`可投额度，${quotaSort ? `当前${sort === "quota" ? "降序" : "升序"}，` : ""}点击按${sort === "quota" ? "升序" : "降序"}排列`}
+          aria-label={`公开限额，${quotaSort ? `当前${sort === "quota" ? "降序" : "升序"}，` : ""}点击按${sort === "quota" ? "升序" : "降序"}排列`}
           className={`inline-flex items-center gap-1 rounded-sm hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${quotaSort ? "text-foreground" : ""}`}>
-          可投额度 <span aria-hidden="true">{sort === "quota" ? "↓" : sort === "quota_asc" ? "↑" : "↕"}</span>
+          公开限额 <span aria-hidden="true">{sort === "quota" ? "↓" : sort === "quota_asc" ? "↑" : "↕"}</span>
         </Link>,
     tracking: <Link href={quotaHref(query, { sort: sort === "tracking_asc" ? "tracking_desc" : "tracking_asc" })} scroll={false}
           aria-label={`年化跟踪误差，${trackingSort ? `当前${sort === "tracking_asc" ? "升序" : "降序"}，` : ""}点击按${sort === "tracking_asc" ? "降序" : "升序"}排列`}
@@ -115,7 +116,7 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
       const navDisplayDate = row.navDate ? fundNavDisplayDate(row.navDate) : null;
       const channelRows = displayChannels.flatMap((salesChannel) => {
         if (row[`${salesChannel}Status`] === "unavailable") return [];
-        const rule = quotaRule(original, salesChannel, today);
+        const rule = quotaRule(row, salesChannel, today);
         const showNoticeLimit = rule.current && rule.state === "unknown" &&
           original[`${salesChannel}Status`] === "unverified" &&
           original[`${salesChannel}QuoteSourceType`] === "announcement_pdf" &&
@@ -131,9 +132,9 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
         const agencySellerNames = salesChannel === "agency"
           ? row.agencySellers.slice(0, 20).map(({ name }) => ({ name }))
           : [];
-        const pool = documentedQuotaPool(original, salesChannel);
+        const pool = documentedQuotaPool(row, salesChannel);
         const shared = pool ? scopes.get(pool) ?? [] : [];
-        const scope = shared.some(item => item.channel !== shared[0].channel) ? "直销与代销共用额度" :
+        const scope = rule.conflict ? "共用额度待核实" : shared.some(item => item.channel !== shared[0].channel) ? "直销与代销共用额度" :
           shared.length > 1 ? "多个基金份额共用额度" :
             salesChannel === "direct" ? "该份额 · 基金公司直销" : "该份额 · 代销规则";
         const terms = trialRule(rule, today, original[`${salesChannel}Status`] === "verified", salesChannel, shared);
@@ -148,7 +149,7 @@ export function fundGroups({ rows, channel, channels, query: { sort }, today, so
           isPlanForRow(plan) && (!assessmentRule || assessmentRule.limit == null));
         const sharedLabel = shared.length > 1;
         const quote = marketClosed ? null : <>
-          {showNoticeLimit ? <>
+          {rule.conflict ? <span className="trade-state" data-state="unknown">共用额度待核实</span> : showNoticeLimit ? <>
             <span>公告限额 {amount(original.currency, "limited", original[`${salesChannel}DailyLimit`])}</span>
             <span className="block text-xs text-muted-foreground">销售渠道待核实</span>
           </> : <span className="trade-state" data-state={rule.state}>{amount(row.currency, rule.state, rule.limit)}</span>}
@@ -206,7 +207,8 @@ export function FundTable(props: FundListProps) {
   const showNav = funds.some(fund => fund.row.nav != null || fund.navDisplayDate != null);
   const showTracking = funds.some(fund => fund.row.trackingErrorPct != null);
   const showFees = closed && funds.some(fund => fund.channelRows.some(item => item.purchaseFee !== "—"));
-  return <div className="radar-funds" data-closed={closed}>
+  return <QuotaClock day={props.today} initial={quotaWindow(props.today, closed, new Date())}>
+    <div className="radar-funds" data-closed={closed}>
     <div className="radar-heading radar-grid">
       <span>基金名称 / 代码　{rows.length} 只</span>
       {showNav && <span className="nav-price">单位净值 / 日涨跌</span>}
@@ -217,7 +219,7 @@ export function FundTable(props: FundListProps) {
           ...(rows[0]?.currency === "USD" ? { usdChannel: ch } : { channel: ch }),
           sort: channel === ch && query.sort === "quota" ? "quota_asc" : "quota",
         })}>{CHANNEL_LABEL[ch]}额度 {channel !== ch || query.sort.startsWith("tracking") ? "↕" : query.sort === "quota" ? "↓" : "↑"}</Link>
-        {showPersonal && <small>今日预计剩余</small>}
+        {showPersonal && <small><QuotaLabel reference="个人余量参考">今日预计剩余</QuotaLabel></small>}
       </span>)}
       <span className="radar-end">{closed ? "详情" : "操作"}</span>
     </div>
@@ -232,7 +234,7 @@ export function FundTable(props: FundListProps) {
         channel:item.channel, label:item.label, quote:item.quote, rule:item.trial,
         fee:item.purchaseFee, action:item.action, evidence:item.evidence,
         usage: item.personalQuota ? <div className="radar-personal">
-          <div className="op-between">今日预计剩余<PersonalQuotaLine value={item.personalQuota} /></div>
+          <div className="op-between"><QuotaLabel reference="个人余量参考">今日预计剩余</QuotaLabel><PersonalQuotaLine value={item.personalQuota} /></div>
           <PersonalQuotaUsage value={item.personalQuota} /></div> : null,
       }));
       const preferred = channels.find(item => item.channel === channel && item.rule.kind === "reference")
@@ -271,10 +273,11 @@ export function FundTable(props: FundListProps) {
                   value={line?.personalQuota} /></span>}
               </span>;
             })}
-            <span className="radar-end">{!closed && <span>{channels.some(c => c.rule.kind === "reference") ? "试算" : "详情"}</span>}<Icon name="chev" /></span>
+            <span className="radar-end">{!closed && <span>{channels.some(c => c.rule.kind === "reference") ? <QuotaLabel reference="详情">试算</QuotaLabel> : "详情"}</span>}<Icon name="chev" /></span>
           </span>
         </QuotaTrial>
       </article>] as const;
     }))} />
-  </div>;
+    </div>
+  </QuotaClock>;
 }

@@ -4,8 +4,8 @@ import { fundDatabase } from "@/server/funds/database";
 import { readQuotaDailyStatus } from "@/server/jobs/quota-status";
 import type { FundTheme } from "@/lib/fund-theme";
 import { type FundSort, type SalesChannel } from "@/lib/nasdaq-fund-sort";
-import { currentQuotaRows, documentedQuotaPool } from "@/lib/nasdaq-quota-summary";
-import type { TrialMember } from "@/lib/quota-trial";
+import { currentQuotaRows } from "@/lib/nasdaq-quota-summary";
+import { quotaScopes } from "@/lib/quota-trial";
 import { namedPlatformNames } from "@/lib/named-platform";
 import { loadNamedPlatforms } from "@/server/platforms/read";
 import { assessQuotaImpacts, nextQuotaInstallments } from "@/lib/quota-impact";
@@ -72,27 +72,16 @@ async function loadLiveQuota(params: QuotaParams) {
   const [personal, rules, dca, named] = await Promise.all([
     user ? readPersonalQuota(db, user.id, allFunds, today) : {},
     readQuotaImpactRules(db, allFunds, today),
-    user ? loadOverviewDca() : null,
+    user ? loadOverviewDca(user.id) : null,
     user ? loadNamedPlatforms(user.id) : [],
   ]);
   const installments = dca ? nextQuotaInstallments(dca.plans, dca.records, today, dca.managers, namedPlatformNames(named)) : [];
   const { impacts, assessments } = assessQuotaImpacts({ today, rules, installments });
   const funds = currentQuotaRows(allFunds, today);
   const changes = funds.some(row => row.venue === "otc" && (row.directTradeStatus || row.agencyTradeStatus))
-    ? await readQuotaChanges(db, allFunds.filter(fund => fund.venue === "otc"), today).catch(() => null) : [];
+    ? await readQuotaChanges(db, funds.filter(fund => fund.venue === "otc"), today).catch(() => null) : [];
   const sourceRows = new Map(allFunds.map((fund) => [fund.code, fund]));
-  const scopes = new Map<string, TrialMember[]>();
-  for (const fund of funds) {
-    for (const channel of ["direct", "agency"] as const) {
-      if (fund[`${channel}TradeStatus`] !== "limited") continue;
-      const key = documentedQuotaPool(fund, channel);
-      if (!key) continue;
-      // Keep the exact pairs, including members outside the current search.
-      const pool = scopes.get(key) ?? [];
-      pool.push({ code: fund.code, shareClass: fund.shareClass, channel, limit: fund[`${channel}DailyLimit`] });
-      scopes.set(key, pool);
-    }
-  }
+  const scopes = quotaScopes(funds);
 
   const byType = funds.filter((fund) => type === "all" || fund.theme === type);
   const cnyOtc = byType.filter((fund) => fund.venue === "otc" && fund.currency === "CNY");
